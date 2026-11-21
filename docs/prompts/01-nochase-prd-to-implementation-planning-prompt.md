@@ -35,7 +35,7 @@ Read every file below completely before proposing anything. Treat them as one sp
 | Rules | `docs/research/02-invoice-state-machine.md` | Invoice states: stored lifecycle, computed position, holds |
 | Rules | `docs/research/02-safety-and-acceptance-cases.md` | 10 communication policies, AC-01 to AC-15, legal questions |
 | Rules | `docs/prd/payments-acceptance-criteria.md` | Given/When/Then stories and test tables (written in PRD v1 terms) |
-| Executable rules | `scripts/reference_rules.py` + `scripts/check_task02.py`, `check_task03.py`, `check_task04.py`, `check_nochase_prd.py`, `check_cr09.py` | Reference chase gate, money parsing and checks. **Current results: 50/50, 74/74, 63/63, 46/46, 17/17.** The build must reproduce these results in the real test suite |
+| Executable rules | `scripts/reference_rules.py` + `scripts/check_task02.py`, `check_task03.py`, `check_task04.py`, `check_nochase_prd.py`, `check_cr09.py` | Reference chase gate, money parsing and checks. **Current results: 50/50, 74/74, 63/63, 52/52, 17/17.** The build must reproduce these results in the real test suite |
 | Test data | `fixtures/sample-invoices.csv` | 20 synthetic invoices, 2 tenants, INR/USD/GBP/EUR/AUD/JPY/KWD, expected status and block reason per row |
 | Design | `docs/design/payment-wireframes.md` (W1–W12), `docs/design/ui/nochase-dashboard.html` + PNGs | Wireframes for all screens; high-fidelity mockup of the dashboard only |
 | Architecture | `docs/architecture/payments-architecture.md`, `payments-erd.mmd`, `payments-sequence.mmd` | Task 4 architecture, 16-table ERD, send sequence |

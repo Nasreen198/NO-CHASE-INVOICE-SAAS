@@ -3221,7 +3221,7 @@ The brief requires synthetic invoices and names. Synthetic data also lets us des
 Evaluation date: 2026-11-20. The fixtures use the Task 2 status names (`paid` = settled).
 
 
-- **Source:** C:/Users/Nasre/AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/scratch-workspaces/151beb4b-92a6-49ed-928a-1620817d27a0/9a3da0b1-0328-4cd7-b33b-28bf5a9497f6/scratch-2026-11-10-b66460/fixtures/sample-invoices.csv (20 rows, all synthetic)
+- **Source:** D:/NoChase/fixtures/sample-invoices.csv (20 rows, all synthetic)
 - **Amounts:** minor units, the smallest unit of each currency (2 decimals for most, 0 for JPY, 3 for KWD; see the CSV's currency_exponent column); evaluation date 2026-11-20
 
 | ID | Tenant | Customer | Cur | Due | Total | Paid | Lifecycle | Expected status | Remind? | Block reason |
@@ -3731,7 +3731,7 @@ Results as of 2026-11-22.
 | check_task02.py (fixtures + reference gate) | 50/50 |
 | check_task03.py (PRD v1 + reference tests; currency rules updated 2026-11-22) | 74/74 |
 | check_task04.py (Task 4 design + money rules) | 63/63 |
-| check_nochase_prd.py (PRD v2 structure) | 46/46 |
+| check_nochase_prd.py (PRD v2 structure) | 52/52 |
 | check_cr09.py (all ISO currencies) | 17/17 |
 
 These checks test structure and rules as written. They do not test a running product.

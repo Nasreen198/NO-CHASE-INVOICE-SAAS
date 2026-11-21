@@ -69,6 +69,20 @@ check("seven build days planned", len(days) == 7, f"{len(days)} days")
 check("no compliance certification claimed", "No compliance certification or guarantee is claimed" in t)
 check("causality caveat on payment outcomes", "cannot prove" in t)
 
+# Task 3 checklist items, inside this PRD (added 2026-11-22)
+stories = re.split(r"^#### (US-\d+)", t, flags=re.M)
+sids, sbodies = stories[1::2], stories[2::2]
+check("15 user stories in §17.6", len(set(sids)) == 15, f"{len(set(sids))} found")
+gwt = [i for i, b in zip(sids, sbodies) if not all(k in b for k in ("**Given**", "**When**", "**Then**"))]
+check("every story has Given / When / Then", not gwt, ", ".join(gwt))
+check(">= 6 edge cases in §17.6", len(set(re.findall(r"^\| (EC-\d+)", t, re.M))) >= 6)
+check("statuses and safe follow-up rules explicit (FR-06)",
+      "Stored lifecycle:" in t and "Ready to chase only if:" in t)
+check("approval, dispute and opt-out behaviour specified (FR-14, FR-15, FR-18)",
+      all(f"### {fr}:" in t for fr in ("FR-14", "FR-15", "FR-18")))
+check("founder sign-off questions before build (§16.2, owner Razeen)",
+      "### 16.2 Proposed decisions (need approval)" in t and t.count("| Razeen |") >= 5)
+
 passed = sum(results)
 print(f"\n{passed}/{len(results)} checks passed")
 sys.exit(0 if passed == len(results) else 1)

@@ -8,7 +8,7 @@ NoChase is a non-collecting invoice follow-up assistant: import → balance → 
 ## Current state
 - Research, PRD v2.1, Complete PRD v1.1, Task 2 rules, acceptance tests, wireframes, a dashboard mockup and executable reference rules exist.
 - **No application code, database or deployment exists.**
-- Reference checks pass: Task 2 50/50, Task 3 74/74, Task 4 63/63, PRD 46/46, CR-09 17/17.
+- Reference checks pass: Task 2 50/50, Task 3 74/74, Task 4 63/63, PRD 52/52, CR-09 17/17.
 
 ## Target state (end of the build)
 A working demo on free tiers, using synthetic data only:

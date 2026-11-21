@@ -1271,8 +1271,116 @@ All tables except `businesses` carry `business_id`. RLS allows access only where
 ### 17.5 Architecture diagrams
 Section 9.1 (system) and §5.2 (workflow). The larger workflow image is docs/prd/nochase-core-workflow.png.
 
-### 17.6 Acceptance criteria reference
-Detailed Given/When/Then stories and test tables: docs/prd/payments-acceptance-criteria.md (Task 3). Status names and currencies there follow PRD v1 and will be updated to v2 terms ("settled", all ISO currencies, business time zone) when v2 is approved. Executable reference rules: scripts/reference_rules.py.
+### 17.6 User stories and edge cases
+*Added to this PRD on 2026-11-22 so it stands alone. Source: `docs/prd/payments-acceptance-criteria.md` (Task 3), copied with v2 terms. The 35 acceptance tests (groups AT-DD, AT-LP, AT-DS, AT-CU, AT-XT, AT-FC, AT-AU) stay in that file; executable reference rules: `scripts/reference_rules.py`.*
+
+**Conventions:**
+- **Test data:** `fixtures/sample-invoices.csv`, tenant t-01, test time zone Australia/Sydney unless stated (the business's own time zone in the product), evaluation date 2026-11-20.
+- **Defaults:** grace 3 days, minimum gap 7 days, payment freshness 3 days, claimed-paid check 5 business days, escalation after 3 reminders.
+- **Terms:** the fixtures and Task 3 use the lifecycle name `paid`; this PRD calls it `settled` (same meaning). "Blocked" means no draft is created, or an existing draft cannot be approved or sent, and the reason is shown. Every state change, block and approval writes an audit event.
+- **[ref]** marks stories and edge cases already executed by `scripts/check_task03.py` against the reference rules.
+- **Later evaluation dates** assume payments were imported the day before; otherwise the freshness rule blocks first.
+
+#### User stories (15, Given / When / Then)
+
+#### US-01: See what needs attention today
+- **Given** tenant t-01 has the 19 t-01 fixtures loaded and payments imported on 2026-11-19
+- **When** the owner opens "Needs you today" on 2026-11-20
+- **Then** the ready-to-chase list contains exactly inv-004, inv-007, inv-015 and inv-016, each with its reason ("Overdue 7 days", "Partially paid: overdue", "Broken promise", "Hold ended")
+- **And** inv-016 also appears under "Holds ended: chase or hold again?"
+
+#### US-02: Every invoice explains itself [ref]
+- **Given** the 20 fixtures
+- **When** the status engine evaluates them on 2026-11-20
+- **Then** each invoice's display status and chase decision equal the `expected_display_status`, `expected_chase_allowed` and `expected_block_reason` columns in the CSV, with no exceptions
+
+#### US-03: Import invoices from CSV
+- **Given** a valid invoices CSV with 10 rows (USD and GBP, ISO dates, totals like `2500.00`)
+- **When** the user uploads it
+- **Then** a preview shows 10 valid rows, the new customers to be created, and 0 errors
+- **And when** the user commits, 10 invoices exist with totals in minor units (`2500.00` → 250000), an import batch is recorded, and an audit event is written per invoice
+
+#### US-04: Bad CSV rows are rejected with clear errors
+- **Given** a CSV where row 3 has currency `US$`, row 5 has due_date before issue_date, and row 8 has total `2,500.00`
+- **When** the user uploads it
+- **Then** the preview shows 3 errors, each naming the row, column and problem ("Invalid currency code", "due_date before issue_date", "Use digits and a dot, e.g. 2500.00")
+- **And** the Commit button is disabled until the file has 0 errors
+
+#### US-05: Overdue is computed, not stored [ref]
+- **Given** inv-003 (due 2026-11-20)
+- **When** it is evaluated on 2026-11-20 and again on 2026-11-21
+- **Then** it shows "Due today" (not chase-eligible) on the 20th and "Overdue (1 day)" (chase-eligible) on the 21st, with no stored status changed
+
+#### US-06: Partial payment updates the reminder amount [ref]
+- **Given** inv-007 (total 4,000.00 USD, paid 1,000.00, overdue)
+- **When** a draft is created
+- **Then** it states the outstanding balance **3,000.00 USD** and thanks the client for the 1,000.00 received
+- **And** it never states 4,000.00 as the amount owed
+
+#### US-07: Record a promise to pay [ref]
+- **Given** inv-004 is overdue and has no promise
+- **When** the user records "2,500.00 by 2026-11-27, via call" on 2026-11-20
+- **Then** the invoice shows "Promised: 2,500.00 by 2026-11-27" and is not chase-eligible through 2026-11-30 (date + 3 days grace)
+- **And** a pending draft for inv-004 is cancelled with reason "Promised"
+
+#### US-08: Broken promise is flagged once [ref]
+- **Given** inv-015 (promise 95,000 minor units by 2026-11-12, unpaid)
+- **When** it is evaluated on 2026-11-20
+- **Then** it is chase-eligible with the flag "Broken promise", and the owner receives exactly one alert for this promise
+- **And** a draft may state the agreed date factually but contains no fees or threats
+
+#### US-09: One reminder per customer
+- **Given** customer c-104 has two chase-eligible invoices (INV-004 2,500.00 USD and INV-021 600.00 USD)
+- **When** drafts are generated
+- **Then** exactly **one** draft is created for c-104, listing both invoices with their own balances and due dates
+
+#### US-10: AI draft with invented content is blocked
+- **Given** a personalised AI draft for inv-004 that says "a late fee of $50 has been added"
+- **When** the fact and policy checks run
+- **Then** approval is blocked, the reasons "Amount not in invoice record: 50.00" and "Forbidden phrase: late fee" are shown, and the template version is offered
+- **And** the AI call is recorded in the AI usage log
+
+#### US-11: Approve and send a reminder (test inbox)
+- **Given** a draft for inv-004 to `billing@northwind.example.com` with no warnings, and `sending_enabled = true`
+- **When** a Member approves it and the send runs
+- **Then** the chase gate passes, exactly one message is delivered to the test inbox, the reminder status is `sent`, `last_reminder_at` and `reminder_count` are updated, and the next action is set for 2026-11-27
+
+#### US-12: Editing after approval needs re-approval
+- **Given** an approved draft for inv-004
+- **When** the user edits one word in the body
+- **Then** the approval is invalidated (content hash changed), the status returns to `draft`, and sending is impossible until it is approved again
+
+#### US-13: Payment after approval blocks the send [ref]
+- **Given** a reminder for inv-004 approved at 09:00 on 2026-11-20
+- **When** a payments import at 14:00 records 2,500.00 USD and the send runs at 15:00
+- **Then** the send is blocked ("Not open (settled)"), the reminder status is `cancelled`, and nothing is delivered
+
+#### US-14: Dispute is a hard stop [ref]
+- **Given** inv-011 is overdue with an approved reminder
+- **When** the user records a dispute (reason "rate")
+- **Then** the approved reminder is blocked, no new drafts can be created, the display shows "Disputed", and there is no option to send anyway
+- **And when** the dispute is resolved as *rejected* with a note, the invoice is evaluated normally again
+
+#### US-15: Opt-out is a hard stop [ref]
+- **Given** inv-019, whose billing contact has opted out
+- **When** the system tries to draft a reminder
+- **Then** no draft is created ("Contact opted out"), and the owner sees the task "Choose another billing contact or handle personally"
+- **And when** the user sets another contact as billing contact, a new draft can be created and needs fresh approval
+
+#### Edge cases (10)
+
+| ID | Edge case | Expected result |
+|---|---|---|
+| EC-01 [ref] | **Overpayment:** inv-010 paid 550.00 on a 500.00 invoice | Lifecycle `settled`, display "Settled: overpaid, needs review", not chase-eligible; no refund action exists |
+| EC-02 [ref] | **Payment reversal:** inv-009 payment of 1,500.00 reversed | Lifecycle back to `open`, hold `reopened_needs_review`, not chase-eligible until a person releases it |
+| EC-03 | **Duplicate payment row** (same invoice, amount, date, reference) imported twice | Second row rejected as duplicate in the preview; balance counted once |
+| EC-04 | **Time-zone boundary:** due 2026-11-20, tenant Australia/Sydney, server time 2026-11-20 14:30 UTC (= 2026-11-21 01:30 Sydney) | Overdue (1 day): the tenant's local date is used, not UTC |
+| EC-05 | **Kill switch off:** `sending_enabled = false` and an approved reminder | Send blocked ("Sending disabled for this account"); approval kept; audit event written |
+| EC-06 | **Non-test recipient in MVP:** billing contact `ap@realclient.com` | Send blocked ("Live sending not enabled"); nothing delivered |
+| EC-07 | **Two currencies, one customer:** USD and EUR invoices for one customer both chase-eligible | One draft lists both invoices with their own currencies; no combined total |
+| EC-08 [ref] | **Hold ends on a weekend:** manual hold until Saturday 2026-11-21 | Not chase-eligible on 2026-11-21; eligible on 2026-11-22, but the send is scheduled for the next business day, Monday 2026-11-23 |
+| EC-09 | **Promise for more than the balance** | Rejected: "Promise amount cannot exceed balance (x)" |
+| EC-10 | **Send provider error** | Status `failed`, no automatic retry, "Send failed: retry?" shown; retry re-runs the chase gate |
 
 ### 17.7 Version history
 | Version | Date | Change |
@@ -1280,4 +1388,4 @@ Detailed Given/When/Then stories and test tables: docs/prd/payments-acceptance-c
 | v1 | 2026-11-19 | Task 3 payments MVP PRD (generic markets) |
 | v2.0 draft | 2026-11-19 | NoChase PRD: India market, ten features mapped to core workflow, proposed stack and architecture, P0/P1/P2, decision register |
 | v2.1 draft | 2026-11-21 | §8.1 UX reference images added (dashboard mockup). Confirmed free demo stack: Resend + Twilio WhatsApp replace Apps Script/MailApp; pg-boss replaces Render Cron; screens read directly from Supabase (RLS); OpenRouter free models; all ISO currencies (D7). Updated §9, §11, FR-16, FR-27, NFRs, risks, plan, D1/D5/D7/D9 |
-| v2.2 draft | 2026-11-22 | Launch market changed to **worldwide** (small B2B businesses anywhere, C9): India-specific framing, defaults (time zone, number format), examples (USD), legal items (five regions), redaction list, competitors ordering, D9 recommendation (EU) and open legal questions updated |
+| v2.2 draft | 2026-11-22 | §17.6 now contains the 15 user stories and 10 edge cases (copied from the Task 3 acceptance criteria in v2 terms). Launch market changed to **worldwide** (small B2B businesses anywhere, C9): India-specific framing, defaults (time zone, number format), examples (USD), legal items (five regions), redaction list, competitors ordering, D9 recommendation (EU) and open legal questions updated |

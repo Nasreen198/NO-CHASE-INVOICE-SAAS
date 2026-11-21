@@ -258,7 +258,7 @@ Results as of 2026-11-22.
 | check_task02.py (fixtures + reference gate) | 50/50 |
 | check_task03.py (PRD v1 + reference tests; currency rules updated 2026-11-22) | 74/74 |
 | check_task04.py (Task 4 design + money rules) | 63/63 |
-| check_nochase_prd.py (PRD v2 structure) | 46/46 |
+| check_nochase_prd.py (PRD v2 structure) | 52/52 |
 | check_cr09.py (all ISO currencies) | 17/17 |
 
 These checks test structure and rules as written. They do not test a running product.
