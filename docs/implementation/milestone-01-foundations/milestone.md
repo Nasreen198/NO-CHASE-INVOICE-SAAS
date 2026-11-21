@@ -9,7 +9,7 @@ A deployed, secure skeleton: login, businesses and roles, the full schema with R
 FR-01, FR-22, NFR-SEC, NFR-AUTHZ, NFR-TENANT, REQ-SEC-001, REQ-OPS-001, REQ-OPS-003, REQ-UI-001, REQ-UI-002
 
 ## Dependencies
-M0 complete: E1 (UI approval), E3 (D5, D9), E7 (D13 data model), E8, E9 (D14); Supabase project and Render account created by you.
+M0 complete. Answered 2026-11-22: E1 (UI approved), E2 (worldwide), E7 (D13 PRD names), E8, E9 (D14 dashboard users). **Still open:** E3 (Razeen's sign-off on D5 pg-boss and D9 region); Supabase project and Render account created by you.
 
 ## Scope
 - **In:** Repo layout (apps/web, apps/api, supabase/), CI, migrations for all PRD §10 tables, RLS policies, security_invoker views, Auth wiring, memberships and roles, settings + kill switch, app shell (sidebar, header, empty dashboard) in the approved design, `/health`, deploys to Render.

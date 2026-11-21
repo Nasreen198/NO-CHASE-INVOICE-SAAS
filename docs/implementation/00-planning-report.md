@@ -4,7 +4,7 @@
 - **Date:** 2026-11-22 · updated the same day: launch market decided as **worldwide** (E2 answered)
 - **Reviewer / approver:** Razeen Shaheed
 - **Status:** Planning only. **No code has been written.** Nothing in this document is approved until you (and Razeen, where marked) decide.
-- **Readiness:** 🔴 **BLOCKED for Milestone 1** (UI design gate and four blocking decisions). Planning is complete.
+- **Readiness:** 🟡 **Milestone 1 ready after two items** (updated 2026-11-22): Razeen's sign-off on D5 and D9 (E3), and the Supabase project and Render account. The UI gate and E1, E2, E7, E8, E9 are answered.
 
 ```callout
 **What was checked, and how.**
@@ -185,15 +185,15 @@ Only what blocks or materially changes the work:
 
 | # | Question | Why it matters | Recommendation | Alternatives | Blocks |
 |---|---|---|---|---|---|
-| E1 | **UI gate:** do you approve the dashboard mockup (dark, orange accent #FF4D1A, Inter) as the design system, and should the other 11 screens follow it using the wireframes W1–W12? | Milestone 1 cannot start without it (hard gate) | Approve; the other screens follow the same tokens, one screen mockup per milestone for your review before its UI is built | Provide your own references per screen | **Milestone 1** |
+| E1 | ✅ **Answered 2026-11-22: approved.** The dashboard mockup's style (dark, orange #FF4D1A, Inter) applies to all screens, following wireframes W1–W12; each milestone's screens are shown for a quick review | Hard gate | Done | — | Milestone 1 |
 | E2 | ✅ **Answered 2026-11-22: worldwide** (small B2B businesses anywhere) | Defaults, legal notes, region | Done: PRDs updated; inform Razeen | Keep India; worldwide later | Milestone 1 (defaults) |
 | E3 | **Founder sign-off** on D1 (Resend + Twilio), D5 (pg-boss), D7 (all ISO currencies), D9 (region) (Razeen) | They are "pending" | Approve as confirmed by you on 2026-11-21; D9 = EU (Frankfurt) for the worldwide launch | — | **Milestone 1** (D5, D9), Milestone 5 (D1) |
 | E4 | **Email test recipients** (H1) | Resend only sends to the account's own email without a domain | Account's own email + Resend simulation addresses; no domain in the demo | Buy a domain (~$10–15/yr, Razeen approval) | Milestone 5 |
 | E5 | **WhatsApp in the demo** (H2) | Sandbox can't use our template | P1; free-form inside the 24-hour window, labelled demo-only | Postpone WhatsApp to after the MVP; or register a real sender (Meta approval, pilot phase) | Milestone 7 |
 | E6 | **Reply capture** (H3) | Reply-To vs inbound webhook | Reply-To = business; manual / paste a reply; WhatsApp replies by webhook | Reply-To = NoChase inbound address (business no longer sees replies directly) | Milestone 6 |
-| E7 | **Data model names** (H5) | One schema for migrations, RLS and tests | PRD §10 names + join table + followup_tasks; no invoice_lines | ERD names | **Milestone 1** |
-| E8 | **Task 4 approvals A1–A10** (H4) | Pending since Task 4 | Approve A1–A6; mark A7, A9, A10 superseded; replace A8 with the AI cap (E10) | — | Milestone 1 (A2, A5) |
-| E9 | **Demo login** (M1) | Supabase email only reaches team members | Users created in the dashboard, password login | Custom SMTP (needs a domain) | Milestone 1 |
+| E7 | ✅ **Answered 2026-11-22: PRD §10 names**, plus the reminder↔invoice join table and followup_tasks; no invoice_lines (CHG-01 approved) | One schema | Done | — | Milestone 1 |
+| E8 | ✅ **Answered 2026-11-22:** A1–A6 accepted; A7, A9, A10 superseded; A8 replaced by the AI cap (CHG-04 approved; Razeen to be informed) | Pending since Task 4 | Done | — | Milestone 1 |
+| E9 | ✅ **Answered 2026-11-22: users created in the Supabase dashboard, password login** ($0) | Supabase email limits | Done | — | Milestone 1 |
 | E10 | **Defaults:** D2 any Admin/Member approves; D3 recorded payment = verified; D4 48 h expiry; D6 grace 3 / gap 7 / claim 5 business days / freshness 3 / escalation 3; D8 block whole CSV; AI cap 10 per business per day | Behaviour of the rules engine | Accept all as proposed | Change any value | Milestones 2–5 |
 
 ## F. Asset requirements
@@ -329,17 +329,16 @@ Full register: `risk-register.md`.
 | Item | Status |
 |---|---|
 | PRD analysis and plan | 🟢 Complete |
-| Blocking decisions (E1, E3, E7, E8, E9) | 🔴 Open (E2 answered: worldwide) |
-| UI design gate | 🔴 Waiting for approval |
+| Blocking decisions | 🟡 E3 open (Razeen); E1, E2, E7, E8, E9 answered 2026-11-22 |
+| UI design gate | 🟢 Approved 2026-11-22 (mockup style for all screens) |
 | Accounts (Supabase, Render) | 🔴 Not created |
-| **Overall for Milestone 1** | 🔴 **BLOCKED** |
+| **Overall for Milestone 1** | 🟡 **Ready after E3 and accounts** |
 
 ## M. Next required action
 
-1. **Answer E1** (UI design approval). This is the hard gate.
-2. **Answer E7, E8, E9 and E10** yourself or with Razeen (E2 is done: worldwide).
-3. **Ask Razeen** to sign off E3 (D1, D5, D7, D9), and tell him the market is now worldwide (C9).
-4. **Create the Supabase project and Render account** (you enter all keys; send me only the project URL and the names you used).
-5. Then I start **Milestone 1** and report against its Green Gate.
+1. ~~Answer E1, E2, E7, E8, E9~~ done 2026-11-22. E10 (rule defaults) is needed by Milestone 2.
+2. **Ask Razeen** to sign off E3 (D1, D5, D7, D9), and tell him the market is now worldwide (C9).
+3. **Create the Supabase project and Render account** (you enter all keys; send me only the project URL and the names you used).
+4. Then I start **Milestone 1** and report against its Green Gate.
 
-> "Please provide the approved UI design prompt and the reference image/design reference. Milestone 1 cannot begin until these are available."
+> **UI design gate passed on 2026-11-22:** the dashboard mockup's style is approved for all screens.
