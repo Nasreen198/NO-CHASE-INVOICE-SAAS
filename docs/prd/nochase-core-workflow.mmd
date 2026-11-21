@@ -1,0 +1,42 @@
+flowchart TD
+    classDef feat fill:#E6F1FB,stroke:#185FA5,color:#0C447C;
+    classDef dec fill:#EEEDFE,stroke:#534AB7,color:#26215C;
+    classDef term fill:#E1F5EE,stroke:#0F6E56,color:#04342C;
+    classDef stop fill:#FCEBEB,stroke:#A32D2D,color:#501313;
+
+    S([START]):::term --> IMP[1 Import invoices, customers, payments<br/>CSV]
+    IMP --> VAL{2 Data valid?}:::dec
+    VAL -- No --> ERR[Show row errors<br/>fix and re-upload] --> IMP
+    VAL -- Yes --> PAY[3 Check payment status and balance<br/>F10 Partial payments]:::feat
+    PAY --> PAID{Balance = 0?}:::dec
+    PAID -- Yes --> SETTLED([Invoice settled<br/>END for this invoice]):::term
+    PAID -- No --> WHY[4 Identify follow-up requirement<br/>F2 Why unpaid + next step]:::feat
+    WHY --> READY{5 Ready for follow-up?<br/>overdue, no hold, no dispute,<br/>no open promise, not opted out}:::dec
+    READY -- No --> HOLD[F5 Hold with reason + review date<br/>promise, dispute, claimed paid, manual]:::feat
+    HOLD --> WAIT[Wait until review date]
+    WAIT --> PAY
+    READY -- Yes --> PRI[6 Next-action decision<br/>F7 Priority list that explains itself]:::feat
+    PRI --> DRAFT[7 Prepare reminder<br/>F8 One combined reminder per client<br/>F3 Fact-checked draft]:::feat
+    DRAFT --> FACT{Facts match invoice records?}:::dec
+    FACT -- No --> FIX[Use template or fix draft] --> FACT
+    FACT -- Yes --> RCP{8 F9 Right recipient?}:::dec
+    RCP -- No --> CONTACT[Fix billing contact] --> RCP
+    RCP -- Yes --> APP{9 Business approves?}:::dec
+    APP -- Revise --> DRAFT
+    APP -- Not now --> HOLD
+    APP -- Yes --> RECHK{10 F4 Final re-check:<br/>still unpaid, balance same,<br/>no hold, recipient + approval valid?}:::dec
+    RECHK -- No --> BLOCK[Block send, show reason]:::stop --> PAY
+    RECHK -- Yes --> SEND[11 Send approved email<br/>test inbox in MVP + log]
+    SEND --> NEXT[12 Schedule next action date<br/>F5]:::feat
+    NEXT --> RESP{13 Customer response?}:::dec
+    RESP -- No reply --> WAIT
+    RESP -- Reply pasted --> F6[F6 Paste a client reply<br/>AI suggests category, user confirms]:::feat
+    F6 --> CAT{Confirmed category}:::dec
+    CAT -- Claims paid --> F1[F1 Already paid? hold<br/>verify before settling]:::feat
+    F1 --> VER{Payment verified<br/>by check date?}:::dec
+    VER -- Yes --> PAY
+    VER -- No --> HUMAN[Back to user: payment not found]:::stop --> WHY
+    CAT -- Promise / more time --> HOLD
+    CAT -- Dispute or opt-out --> STOPH[Stop reminders<br/>hold for human]:::stop --> HOLD
+    CAT -- Question --> WHY
+    RESP -- Payment recorded --> PAY

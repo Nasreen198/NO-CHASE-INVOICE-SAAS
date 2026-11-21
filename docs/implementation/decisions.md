@@ -1,0 +1,54 @@
+# Decision Register (decisions.md)
+
+Continues PRD v2.1 §16. "Developer" = Nasreen (confirmed); "Razeen" = founder approval. A developer confirmation is **not** founder approval.
+
+## Confirmed (from PRD §16.1)
+| ID | Decision | Decided by | Date |
+|---|---|---|---|
+| C1 | Core = one follow-up and recovery workflow; ten features support it | Founder brief | — |
+| C2 | The ten features are in MVP scope (P0/P1) | Founder brief | — |
+| C3 | Key-Client Switch dropped | Founder brief | — |
+| C4 | Business offerings kept separate from the build | Founder brief | — |
+| C5 | Launch market for the PRD: India (**replaced by C9**) | Developer | 2026-11-19 |
+| C6 | MVP sends to test inboxes only | Developer | 2026-11-19 |
+| C7 | Pasted replies: AI with redaction; user confirms | Developer | 2026-11-19 |
+| C8 | PRD v2 is current; v1 kept as history | Developer | 2026-11-19 |
+| C9 | Launch market: **worldwide**, small B2B service businesses anywhere (accepts CR-09 CR-1 and CR-2) | Developer (founder to be informed) | 2026-11-22 |
+
+## Open: existing proposals
+| ID | Area | Question | Recommendation | Alternatives | Blocking | Decision | Status |
+|---|---|---|---|---|---|---|---|
+| D1 | Sending | Sending path | Resend (email) + Twilio (WhatsApp) | Apps Script; own Gmail OAuth | M5 | Developer-confirmed 2026-11-21 | Founder sign-off pending |
+| D2 | Approval | Who can approve | Any Admin/Member; setting for Admin-only | Admin only | M5 | — | Proposed |
+| D3 | Payments | What counts as verified payment | A recorded payment (CSV or manual by Admin/Member), recorder logged | Bank feed (out of scope) | M3 | — | Proposed |
+| D4 | Approval | Approval expiry | 48 h | 24 h; none | M5 | — | Proposed |
+| D5 | Jobs | Scheduler | pg-boss + "Run daily job now" | Render Cron; always-on paid | M1 | Developer-confirmed 2026-11-21 | Founder sign-off pending |
+| D6 | Rules | Defaults | Grace 3, gap 7, claim 5 business days, freshness 3, escalation 3 | Change values | M3 | — | Proposed |
+| D7 | Money | Currencies | All active ISO 4217, exponent 0/2/3, no FX | INR + majors | M2 | Developer-confirmed 2026-11-21 | Founder sign-off pending |
+| D8 | Import | CSV commit rule | Block whole file on any error | Commit valid rows | M2 | — | Proposed |
+| D9 | Hosting | Supabase region | EU (Frankfurt) for the worldwide launch | US; Mumbai | M1 | — | Proposed (market decided; region is Razeen's call) |
+
+## Open: new, from the planning audit (2026-11-22)
+| ID | Area | Question | Context | Recommendation | Alternatives | Trade-off | Blocking | Decision | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| D10 | Email | Test recipients | Resend without a domain only sends to the account's own email | Account email + Resend simulation addresses | Buy a domain (~$10–15/yr) | $0 vs more realistic tests | M5 | — | Proposed |
+| D11 | WhatsApp | Demo method | Sandbox can't use custom templates | P1; free-form inside the 24 h window; "demo only" | Postpone; register a real sender | Shows the flow vs exact production behaviour | M7 | — | Proposed |
+| D12 | Replies | Reply capture | Reply-To business vs inbound webhook conflict | Reply-To business; manual/paste; Twilio webhook for WhatsApp | Reply-To NoChase inbound address | Business keeps replies vs automatic capture | M6 | — | Proposed |
+| D13 | Data | Schema naming | ERD and PRD §10 differ | PRD §10 names + draft↔invoice join table + followup_tasks; no invoice_lines | ERD names | Newer spec vs Task 4 diagram | **M1** | — | Proposed |
+| D14 | Auth | Demo login | Supabase built-in email only reaches team members (≈2/hour) | Users created in dashboard; password login | Custom SMTP (needs domain) | $0 vs invite emails | **M1** | — | Proposed |
+| D15 | AI | Usage cap | OpenRouter free = 50/day per account, shared | 10 per business per day; global stop at 45 | No cap | Fairness vs simplicity | M7 | — | Proposed (replaces Task 4 A8) |
+| D16 | UI | Design system | Only the dashboard is high-fidelity | Mockup tokens for all screens; one screen mockup reviewed per milestone | Your own references | Speed vs control | **M1** | — | Waiting for you |
+
+## Task 4 approval requests (A1–A10)
+| ID | Item | Recommendation |
+|---|---|---|
+| A1 | Wireframes W1–W12 as the screen set | Approve |
+| A2 | Data model | Replace with D13 |
+| A3 | Money as bigint minor units, no FX | Approve, with all ISO currencies (D7) |
+| A4 | Dates; Asia/Kolkata default | Approve dates; **no country default**: time zone chosen at sign-up (C9) |
+| A5 | RLS on every table; service role only in jobs | Approve, plus security_invoker views |
+| A6 | Approval hash, 48 h expiry | Approve |
+| A7 | Idempotency incl. Apps Script retry | **Superseded** (Apps Script removed); idempotency keys stay |
+| A8 | AI budget per organisation (₹500 proposed in Task 4) | **Superseded** by D15 |
+| A9 | Apps Script email path | **Superseded** by D1 |
+| A10 | Render Cron spend | **Superseded** by D5 |

@@ -1,0 +1,71 @@
+# Requirements Traceability (requirements-traceability.md)
+
+**Chain:** PRD requirement → milestone → task → code/component → test → validation result.
+
+**Status today:** nothing implemented. Code, test results and validation are filled in as each milestone is built.
+
+## Functional requirements (PRD v2.1 §6)
+| Req | Title | Feature | Priority | Milestone | Planned tests | Code / component | Result |
+|---|---|---|---|---|---|---|---|
+| FR-01 | Business account and roles | — | P0 | M1 | FR-01 AC1–3; AT-XT group; AC-15 | — | NOT RUN |
+| FR-22 | Settings and kill switch | — | P0 | M1 | FR-22 AC1–3 | — | NOT RUN |
+| FR-02 | Invoice and customer CSV import | — | P0 | M2 | US-03, US-04; FR-02 ACs | — | NOT RUN |
+| FR-03 | Import validation | — | P0 | M2 | US-04; AT-CU group; FR-03 ACs | — | NOT RUN |
+| FR-04 | Payments recording | — | P0 | M2 | FR-04 ACs; AT-LP group | — | NOT RUN |
+| FR-05 | Balance and partial payments | F10 | P0 | M2 | US-06; AC-02; AT-LP group | — | NOT RUN |
+| FR-06 | Status engine and follow-up rules | — | P0 | M3 | US-05; AT-DD group; 20 fixtures | — | NOT RUN |
+| FR-07 | Why unpaid + next step | F2 | P0 | M3 | US-02; FR-07 ACs | — | NOT RUN |
+| FR-08 | Next action and dated holds | F5 | P0 | M3 | AC-11; FR-08 ACs | — | NOT RUN |
+| FR-09 | Promise to pay | — | P0 | M3 | US-07, US-08; AC-07, AC-08 | — | NOT RUN |
+| FR-10 | "Already paid?" hold | F1 | P0 | M3 | AC-09; AT-F1-01–03 | — | NOT RUN |
+| FR-18 | Dispute and opt-out holds | — | P0 | M3 | US-14, US-15; AC-05, AC-10; AT-DS group | — | NOT RUN |
+| FR-11 | Explained priority list | F7 | P0 | M4 | AT-F7-01–02 | — | NOT RUN |
+| FR-12 | One fact-checked draft per customer | F8, F3 | P0 | M4 | US-09, US-10; AC-12, AC-13; AT-F8-01–02; AT-FC group | — | NOT RUN |
+| FR-13 | Right-recipient check | F9 | P0 | M4 | AT-F9-01–02 | — | NOT RUN |
+| FR-14 | Approval | F3 | P0 | M5 | US-11, US-12; AC-01 | — | NOT RUN |
+| FR-15 | Final re-check | F4 | P0 | M5 | US-13; AC-04, AC-06 | — | NOT RUN |
+| FR-16 | Sending (email P0; WhatsApp P1) | — | P0/P1 | M5 (email), M7 (WhatsApp) | AT-SND-01–05 | — | NOT RUN |
+| FR-17 | Response recording + paste a reply | F6 | P0 manual / P1 AI | M6 (manual), M7 (AI) | FR-17 ACs | — | NOT RUN |
+| FR-19 | Scheduling and escalation | F5 | P0 | M6 | AC-14; AT-JOB-01; AT-ESC-01 | — | NOT RUN |
+| FR-20 | Audit log | — | P0 | M6 | AT-AU group; FR-20 ACs | — | NOT RUN |
+| FR-21 | Dashboard and invoice views | — | P0 | M6 (shell from M1) | US-01; FR-21 ACs | — | NOT RUN |
+| FR-23 | AI usage control | — | P1 | M7 | To be written (D15) | — | NOT RUN |
+| FR-24 | Employee invoice assignment | — | P1 | Not planned | — | — | Deferred |
+| FR-25 | Payment-behaviour insight | — | P1 | Not planned | — | — | Deferred |
+| FR-26 | Own-Gmail OAuth | — | P2 | Not planned | — | — | Deferred |
+| FR-27 | WhatsApp (P1); Tally/Zoho sync (P2) | — | P1/P2 | M7 (WhatsApp only) | To be written before M7 | — | NOT RUN |
+
+## Non-functional requirements (PRD v2.1 §7)
+| Req | Area | Milestone | Planned verification |
+|---|---|---|---|
+| NFR-PERF | Dashboard ≤ 2 s, import ≤ 10 s | M2, M6 | Scripted timing on seeded data |
+| NFR-REL | Deterministic, idempotent, job safe to re-run | M3, M5, M6 | Idempotency tests |
+| NFR-SEC | JWT, webhook signatures, secrets, validation, rate limits | M1, M5, M7 | API + security tests |
+| NFR-PRIV | Synthetic data, redaction, no credentials | All | Redaction tests; data review |
+| NFR-AUTHZ | Roles in API and RLS | M1 | Permission tests |
+| NFR-TENANT | business_id + RLS + views | M1 onward | RLS tests through tables and views |
+| NFR-DELIV | Outbox, one send per approval, daily limit | M5 | AT-SND tests |
+| NFR-INTEG | Integer money, constraints, transactions | M2 | DB constraint tests |
+| NFR-A11Y | WCAG 2.2 AA target | M1 (tokens), M6 | axe + keyboard |
+| NFR-LOG | JSON logs, job summary | M6 | Log review |
+| NFR-BACKUP | Manual dump before demos | M7 | Demo checklist |
+
+## New requirements created by this plan (no PRD ID existed)
+| Req | Description | Source | Milestone |
+|---|---|---|---|
+| REQ-SEC-001 | Every view `security_invoker = true`; RLS tests through every view | Audit C1 | M1 |
+| REQ-SEC-002 | Verify Twilio and Resend webhook signatures before use | PRD §9.7 (made testable) | M5, M7 |
+| REQ-OPS-001 | `GET /health` + login-page warm-up + loading placeholders | PRD §9.2 | M1 |
+| REQ-OPS-002 | "Run daily job now" button (Admin) | PRD §9.6 | M6 |
+| REQ-OPS-003 | Backend connects through the Supabase session pooler | Audit M2 | M1 |
+| REQ-DATA-001 | Rules module reproduces all 20 fixture results of `reference_rules.py` (chase gate, balances, statuses, and the currency rules updated on 2026-11-22: all ISO currencies with their own decimals) | Testing strategy | M3 |
+| REQ-UI-001 | Design tokens from the approved reference in Tailwind/shadcn | UI gate | M1 |
+| REQ-UI-002 | Every status has a text label; no sideways scroll at 375 px | PRD §8.1 | M1 onward |
+| REQ-SAFE-001 | Backend recipient allowlist (account inbox, simulation addresses, joined phones) | PRD C6 + audit H1 | M5 |
+
+## Terms mapping (PRD v1 → v2)
+| v1 (Task 3 acceptance doc) | v2 / build |
+|---|---|
+| paid (lifecycle) | settled |
+| 2-decimal currency list | All active ISO currencies (D7) |
+| Australia/Sydney (test time zone) | Business time zone; tests keep Sydney where expected results depend on it |

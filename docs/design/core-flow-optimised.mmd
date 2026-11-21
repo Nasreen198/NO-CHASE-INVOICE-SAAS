@@ -1,0 +1,43 @@
+flowchart TD
+    classDef box fill:#0c2d52,stroke:#378add,color:#e6f1fb;
+    classDef dec fill:#0b1a2e,stroke:#85b7eb,color:#e6f1fb,stroke-dasharray:4 3;
+    classDef term fill:#0c447c,stroke:#85b7eb,color:#ffffff;
+    classDef wait fill:#1f2a38,stroke:#888780,color:#d3d1c7;
+
+    S([START]):::term --> U[Business uploads / imports invoices]:::box
+    U --> V{Invoice data valid?}:::dec
+    V -- No --> E[Show errors and request corrections]:::box
+    E --> U
+    V -- Yes --> ST[Store invoices and customer details]:::box
+
+    ST --> CK[Check payment status and outstanding balance]:::box
+    CK --> FP{Invoice fully paid?}:::dec
+    FP -- Yes --> PD[Update invoice as Paid]:::box
+    PD --> END([END - Invoice Settled]):::term
+
+    FP -- No --> WHY[Identify why unpaid and next step<br/>partial, promised, claimed paid, disputed, opted out, on hold]:::box
+    WHY --> RDY{Ready for follow-up?}:::dec
+    RDY -- No --> HOLD[Set hold with reason and review date]:::box
+    HOLD --> W[Wait until review / next action date]:::wait
+    W --> CK
+
+    RDY -- Yes --> PR[Rank by priority, with reason]:::box
+    PR --> PREP[Prepare one reminder per client]:::box
+    PREP --> VER[Verify invoice details and recipient]:::box
+    VER --> AP{Business approves?}:::dec
+    AP -- Revise --> PREP
+    AP -- Reject / not now --> HOLD
+    AP -- Yes --> RE[Recheck payment, balance, holds and recipient]:::box
+    RE --> SAFE{Still unpaid and safe to send?}:::dec
+    SAFE -- No --> CK
+    SAFE -- Yes --> SEND[Send payment reminder + log it]:::box
+    SEND --> NA[Schedule next action date]:::box
+    NA --> TR{Customer replied?}:::dec
+    TR -- No reply --> W
+    TR -- Payment made --> CK
+    TR -- Claims paid --> CP[Hold until payment is checked]:::box
+    TR -- Promise to pay --> PM[Record promise, wait until date + grace]:::box
+    TR -- Dispute / opt-out --> DS[Stop reminders, hold for business]:::box
+    CP --> W
+    PM --> W
+    DS --> HOLD

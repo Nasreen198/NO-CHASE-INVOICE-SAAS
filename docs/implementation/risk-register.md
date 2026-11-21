@@ -1,0 +1,25 @@
+# Risk Register (risk-register.md)
+
+Starts from PRD v2.1 §14 and adds the planning-audit findings (2026-11-22). Levels: Critical / High / Medium / Low.
+
+| ID | Risk | Type | Impact | Likelihood | Mitigation | Owner | Milestone | Status |
+|---|---|---|---|---|---|---|---|---|
+| R-01 | Views expose other tenants' rows (RLS bypass) | Security | Critical | High if not handled | security_invoker views; tests through every view | Developer | M1 | Open |
+| R-02 | Reminder sent after payment / dispute / opt-out | Product safety | High | Medium | Final re-check; freshness rule; hard stops; tests AC-04/05/10 | Developer | M5 | Open |
+| R-03 | Incorrect balance (partial, credit, reversal, currency) | Data integrity | High | Low | Integer maths; Dinero.js; fixtures; JPY/KWD tests | Developer | M2 | Open |
+| R-04 | Duplicate sends (double click, job rerun, retry) | Integrity | High | Medium | Idempotency keys; unique constraint on deliveries; job keys | Developer | M5–M6 | Open |
+| R-05 | AI invents facts or unsafe wording | Product safety | High | Medium | Facts snapshot; fact + policy check; templates default; P1 only | Developer | M7 | Open |
+| R-06 | Resend recipient restriction | Integration | High | Certain | D10: account inbox + simulation addresses | You | M5 | Open |
+| R-07 | WhatsApp sandbox can't use templates | Integration | High | Certain | D11: free-form in 24 h window; P1 | You | M7 | Open |
+| R-08 | Reply capture contradiction | Product | High | Certain | D12 / CHG-02 | You | M6 | Open |
+| R-09 | Architecture / data-model drift | Execution | High | High | D13, CHG-01, CHG-04 before M1 | You | M1 | Open |
+| R-10 | Market decision (India vs worldwide) | Product / legal | High | — | Decided: worldwide (C9, 2026-11-22); legal review per launch region | You | M1 | Closed |
+| R-11 | Render sleep: cold starts, interrupted or late jobs | Platform | Medium | High | Warm-up, small idempotent jobs, button, loading states | Developer | M1, M6 | Open |
+| R-12 | Supabase pause, no backups | Platform | Low | Medium | Demo checklist; manual dump | You | M7 | Open |
+| R-13 | Shared AI quota exhausted | Free tier | Medium | Medium | D15 caps; fallbacks | Developer | M7 | Open |
+| R-14 | Supabase Auth email limited to team members | Platform | Medium | Certain | D14 dashboard users | You | M1 | Open |
+| R-15 | Legal questions unresolved in each launch region (data protection, late-payment wording, retention) | Legal | Medium | — | Synthetic data; no fee/interest text; no compliance claims | Razeen | All | Open |
+| R-16 | 7-day timeline, one developer | Execution | High | High | P0 first; M7 optional; Green Gates | You | All | Open |
+| R-17 | Developer confirmation mistaken for founder approval | Governance | Medium | Medium | "Decided by" recorded on every decision | Developer | All | Open |
+| R-18 | Webhook spoofing (Twilio, Resend events) | Security | High | Low | Signature verification; schema checks; idempotent handlers | Developer | M5, M7 | Open |
+| R-19 | Wrong recipient | Product safety | High | Low | F9 checks; hash includes recipient; allowlist | Developer | M4–M5 | Open |

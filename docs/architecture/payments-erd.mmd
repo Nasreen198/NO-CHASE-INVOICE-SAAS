@@ -1,0 +1,199 @@
+erDiagram
+    organizations ||--o{ memberships : has
+    organizations ||--o{ customers : owns
+    organizations ||--o{ invoices : owns
+    organizations ||--o{ reminder_drafts : owns
+    organizations ||--o{ followup_tasks : owns
+    organizations ||--o{ audit_logs : records
+    organizations ||--o{ import_batches : receives
+    organizations ||--o{ ai_usage : tracks
+    customers ||--o{ invoices : billed
+    invoices ||--o{ invoice_lines : contains
+    invoices ||--o{ payments : receives
+    invoices ||--o{ promises : has
+    invoices ||--o{ invoice_holds : has
+    invoices ||--o{ followup_tasks : needs
+    customers ||--o{ reminder_drafts : addressed
+    reminder_drafts ||--o{ reminder_draft_invoices : covers
+    invoices ||--o{ reminder_draft_invoices : included
+    reminder_drafts ||--o{ approvals : approved_by
+    reminder_drafts ||--o{ send_attempts : sent_via
+
+    organizations {
+        uuid id PK
+        text name
+        text time_zone "IANA, e.g. Asia/Kolkata"
+        char3 default_currency
+        text reply_to_email
+        bool sending_enabled "default false"
+        int grace_days "default 3"
+        int min_gap_days "default 7"
+        int claim_check_business_days "default 5"
+        int freshness_days "default 3"
+        int max_reminders_before_escalation "default 3"
+        bool admin_only_approval "default false"
+        int approval_ttl_hours "default 48"
+        bigint ai_monthly_budget_minor "INR paise"
+        timestamptz payments_imported_at
+        timestamptz created_at
+    }
+    memberships {
+        uuid id PK
+        uuid organization_id FK
+        uuid user_id FK "auth.users"
+        text role "admin|member|viewer"
+        timestamptz created_at
+    }
+    customers {
+        uuid id PK
+        uuid organization_id FK
+        text name "unique per org, case-insensitive"
+        text billing_contact_name
+        text billing_email
+        bool opted_out "default false"
+        timestamptz opted_out_at
+        text opted_out_reason
+    }
+    invoices {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        text invoice_number "unique per org"
+        char3 currency "fixed after issue"
+        bigint total_minor "greater than 0"
+        date issue_date
+        date due_date
+        int terms_days
+        text po_number
+        text lifecycle "draft|open|settled|void"
+        int reminder_count
+        timestamptz last_reminder_at
+        date review_date
+        text next_action
+    }
+    invoice_lines {
+        uuid id PK
+        uuid invoice_id FK
+        text description
+        bigint amount_minor
+    }
+    payments {
+        uuid id PK
+        uuid organization_id FK
+        uuid invoice_id FK
+        text kind "payment|credit_note|reversal"
+        bigint amount_minor "greater than 0"
+        char3 currency "must equal invoice currency"
+        date paid_on
+        text reference
+        text source "csv|manual"
+        uuid recorded_by
+        text dedupe_key "unique per org"
+    }
+    promises {
+        uuid id PK
+        uuid organization_id FK
+        uuid invoice_id FK
+        bigint amount_minor
+        date promised_date
+        text channel
+        text status "open|kept|broken|cancelled"
+        uuid recorded_by
+        timestamptz recorded_at
+    }
+    invoice_holds {
+        uuid id PK
+        uuid organization_id FK
+        uuid invoice_id FK
+        text type "dispute|claimed_paid|manual|missing_po|awaiting_client_approval|wrong_contact|reopened_needs_review"
+        text reason
+        date until_date
+        text status "active|released|resolved_upheld|resolved_rejected|verified|not_found"
+        uuid created_by
+        uuid resolved_by
+        timestamptz resolved_at
+    }
+    reminder_drafts {
+        uuid id PK
+        uuid organization_id FK
+        uuid customer_id FK
+        text recipient_email
+        text subject
+        text body
+        text source "template|ai|ai_fallback_template"
+        jsonb facts_snapshot
+        text content_hash "sha256"
+        text status "draft|blocked|approved|queued|sent|failed|cancelled"
+        text block_reason
+        int reminder_number
+    }
+    reminder_draft_invoices {
+        uuid reminder_draft_id FK
+        uuid invoice_id FK
+        bigint balance_minor_at_draft
+    }
+    approvals {
+        uuid id PK
+        uuid organization_id FK
+        uuid reminder_draft_id FK
+        uuid approved_by
+        timestamptz approved_at
+        text content_hash
+        timestamptz expires_at
+        timestamptz invalidated_at
+        text invalidated_reason
+    }
+    send_attempts {
+        uuid id PK
+        uuid organization_id FK
+        uuid reminder_draft_id FK
+        text idempotency_key "unique"
+        text status "sending|sent|failed|quota_wait|blocked"
+        text error
+        timestamptz attempted_at
+    }
+    followup_tasks {
+        uuid id PK
+        uuid organization_id FK
+        uuid invoice_id FK
+        text type "review|hold_ended|broken_promise|claim_check|escalation|opt_out_contact|overpaid_review"
+        date due_on
+        text status "open|done|dismissed"
+        text dedupe_key "unique per org"
+        uuid done_by
+    }
+    import_batches {
+        uuid id PK
+        uuid organization_id FK
+        text type "invoices|payments"
+        text file_name
+        text file_sha256
+        int rows_total
+        int rows_rejected
+        jsonb errors
+        uuid committed_by
+        timestamptz committed_at
+    }
+    audit_logs {
+        bigint id PK
+        uuid organization_id FK
+        timestamptz at
+        text actor "user id or system"
+        text entity
+        uuid entity_id
+        text action
+        jsonb before
+        jsonb after
+        text reason
+    }
+    ai_usage {
+        uuid id PK
+        uuid organization_id FK
+        text purpose "draft_wording|reply_category"
+        text model
+        int tokens_in
+        int tokens_out
+        bigint cost_estimate_minor
+        text status "ok|error|blocked_budget"
+        timestamptz at
+    }

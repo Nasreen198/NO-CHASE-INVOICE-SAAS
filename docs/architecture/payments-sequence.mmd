@@ -1,0 +1,44 @@
+sequenceDiagram
+    autonumber
+    actor U as Approver (Admin/Member)
+    participant FE as React SPA
+    participant API as Fastify API
+    participant DB as Supabase Postgres (RLS)
+    participant GAS as Apps Script web app
+    participant MAIL as MailApp (test inbox)
+
+    U->>FE: Click "Approve" on draft D
+    FE->>API: POST /reminder-drafts/D/approve (JWT)
+    API->>API: Verify JWT (JWKS), load membership, check role + admin_only_approval
+    API->>DB: Load draft D, its invoices, customer (org-scoped)
+    API->>API: Recompute balances, run fact + policy checks, run chase gate
+    alt any check fails
+        API->>DB: draft.status = blocked, block_reason, audit_logs
+        API-->>FE: 409 Blocked (reason)
+    else all checks pass
+        API->>DB: INSERT approvals(content_hash, expires_at = now + 48h), audit_logs
+        API-->>FE: 200 Approved
+    end
+
+    U->>FE: Click "Send"
+    FE->>API: POST /reminder-drafts/D/send (JWT)
+    API->>DB: BEGIN, SELECT draft FOR UPDATE
+    API->>API: Final re-check (F4): approval valid + hash matches, gate G1-G11 with today's data, balances unchanged, recipient = billing contact, not opted out, on allowlist, sending_enabled
+    alt re-check fails
+        API->>DB: status = blocked (or regenerate draft if balance changed), audit_logs, COMMIT
+        API-->>FE: 409 Not sent (reason)
+    else re-check passes
+        API->>DB: INSERT send_attempts(idempotency_key = D + hash, status = sending), COMMIT
+        API->>GAS: POST signed payload (HMAC, timestamp, key)
+        GAS->>GAS: Verify signature + timestamp, allowlist, getRemainingDailyQuota()
+        alt quota 0
+            GAS-->>API: status quota_wait
+            API->>DB: send_attempts.status = quota_wait, draft stays queued
+        else ok
+            GAS->>MAIL: sendEmail(to, subject, body, name, replyTo)
+            GAS-->>API: status sent
+            API->>DB: send_attempts = sent, draft = sent, invoices reminder_count+1, last_reminder_at, review_date = today + 7, audit_logs
+        end
+        API-->>FE: Result
+    end
+    Note over API,GAS: Repeating the call with the same idempotency key returns the stored result and never sends twice

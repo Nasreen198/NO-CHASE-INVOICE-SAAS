@@ -1,0 +1,82 @@
+flowchart TD
+    classDef feat fill:#0c447c,stroke:#85b7eb,color:#ffffff;
+    classDef dec fill:#26215c,stroke:#afa9ec,color:#ffffff;
+    classDef endn fill:#085041,stroke:#5dcaa5,color:#ffffff;
+    classDef out fill:#2c2c2a,stroke:#888780,color:#d3d1c7;
+
+    subgraph OUT["Outside the 7-day MVP build (business promises)"]
+        direction LR
+        X1[Follow-Up Health Check]:::out
+        X2[Wrong-Reminder Protection Policy]:::out
+        X3[Flat Subscription Pricing Decision]:::out
+    end
+    subgraph DROP["Dropped"]
+        X4[Key-Client Switch]:::out
+    end
+
+    subgraph TRIAL["1. Trial and sign-up"]
+        S([START]):::endn --> W[Customer visits website]
+        W --> A[Create account<br/>Free pilot: all features, usage caps]
+        A --> U[Upload invoices, payments<br/>and billing contacts]
+        U --> V{Data valid?}:::dec
+        V -- No --> U2[Show errors, fix and re-upload]
+        U2 --> U
+    end
+
+    subgraph MAIN["2. Main follow-up flow"]
+        ST[Check invoice payment status<br/>FEATURE 10: Partial Payments<br/>received amount and balance]:::feat
+        ST --> PD{Fully paid?}:::dec
+        PD -- Yes --> PAID([Mark paid<br/>END FOR THIS INVOICE]):::endn
+        PD -- No --> WHY[FEATURE 2: Why Unpaid + Next Step<br/>claimed paid, promised, disputed, missing PO,<br/>approval pending, wrong contact, opted out, on hold]:::feat
+        WHY --> RDY{Ready for follow-up?}:::dec
+        RDY -- No --> HOLD[FEATURE 5: Next Action + Dated Holds<br/>hold with reason and review date]:::feat
+        HOLD --> WAIT[On review date]
+        WAIT --> ST
+        RDY -- Yes --> PR[FEATURE 7: Priority List That Explains Itself]:::feat
+        PR --> CB[FEATURE 8: One Combined Reminder per Client]:::feat
+        CB --> DR[FEATURE 3: Draft + Fact-Check<br/>template first, AI only if personalised]:::feat
+        DR --> FC{Facts match invoice?}:::dec
+        FC -- No --> TF[Use template or fix draft]
+        TF --> FC
+        FC -- Yes --> RC[FEATURE 9: Right-Recipient Check<br/>billing contact shown]:::feat
+        RC --> AP{User approves draft?}:::dec
+        AP -- Edit --> DR
+        AP -- Wrong recipient --> FIX[Correct contact]
+        FIX --> RC
+        AP -- Don't send now --> HOLD
+        AP -- Yes --> RE[FEATURE 4: Final Re-check Before Sending<br/>payment, balance, hold, claim, opt-out,<br/>recipient, approval, data age]:::feat
+        RE --> SAFE{Safe to send?}:::dec
+        SAFE -- No --> BLK[Block sending, show reason]
+        BLK --> ST
+        SAFE -- Yes --> SEND[Send approved reminder<br/>test inbox in MVP + audit log]
+        SEND --> NA[FEATURE 5: Set next action date]:::feat
+        NA --> WAIT
+    end
+
+    subgraph REPLY["3. Client reply (can happen any time)"]
+        R[Client reply received] --> P6[FEATURE 6: Paste a Client Reply<br/>AI suggests status, quotes sentence]:::feat
+        P6 --> C{User confirms status}:::dec
+        C -- Claims paid --> F1[FEATURE 1: Already Paid? Hold<br/>pause reminders, set check date]:::feat
+        F1 --> CK{Payment found<br/>by check date?}:::dec
+        CK -- No --> BK[Back to user:<br/>Payment not found, ask client?]
+        C -- Promise --> PM[Record amount + date<br/>wait until date + grace]
+        C -- Dispute / PO / wrong contact / opt-out --> HP[Hold for a person]
+        C -- Question --> Q[Add note, user replies]
+        CK -- Yes --> BACK
+        BK --> BACK
+        PM --> BACK
+        HP --> BACK
+        Q --> BACK
+        BACK[[Status updated:<br/>back to payment status check]]:::endn
+    end
+
+    V -- Yes --> ST
+    BACK -.-> ST
+    SEND -. client may reply .-> R
+    subgraph END4["4. End of free pilot"]
+        PE[Pilot period ends] --> T{Wants to purchase?}:::dec
+        T -- Yes --> PL([Choose plan, keep data]):::endn
+        T -- No --> FB[Ask optional feedback]
+        FB --> E([END]):::endn
+    end
+    MAIN -. after using the pilot .-> PE
