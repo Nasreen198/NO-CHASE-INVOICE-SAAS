@@ -12,3 +12,32 @@ Updated 2026-11-22 after implementation and validation.
 | I-1-06 | Product (from FR-01) | Inviting users by email is not possible on the free plan's built-in email (D14): demo users are added in the Supabase dashboard; extra roles are added directly in the database for now | Low | Accepted (D14) |
 | I-1-08 | Bug (fixed) | API process crashed when the cloud pooler reset an idle database connection (ECONNRESET, unhandled pool error). Fixed: pool error handler, keep-alive, 30 s idle timeout; regression test `test/db.test.ts` | High | **Fixed 2026-11-22** |
 | I-1-07 | Housekeeping | Supabase CLI v3 is available (installed v2.122); upgrade later | Low | Later |
+
+## Independent audit findings (2026-11-23, Prompt 2)
+
+| ID | Sev | Item | Status |
+|---|---|---|---|
+| V1-01 | P1 | Rows in one business could reference another business's invoices/customers/reminders; trigger failed open; view join missed business_id | **Fixed** (migration 0400: composite foreign keys, fail-closed trigger, view join, response check) + 9 tests |
+| V1-02 | P1 | `/invoices/:id` used a 2nd pool connection inside a transaction, so the pool could deadlock | **Fixed** (lookup in-transaction via `private.invoice_business`; connection and statement timeouts) + test (8 parallel on pool 2) |
+| V1-03 | P1 | Render build: `NODE_ENV=production` made `npm ci` skip TypeScript, so the API never built | **Fixed** (`npm ci --include=dev`; reproduced and verified in a clean install). **Live check pending** |
+| V1-04 | P2 | Rate limits never applied; no proxy trust | **Fixed** (plugin awaited before routes, global 300/min, 10/min sign-up, 5/min jobs, trustProxy on Render) + tests |
+| V1-05 | P2 | API connects as the database owner (bypasses RLS outside `withUser`) | **Decision needed (D17)** |
+| V1-06 | P2 | Currency/exponent not enforced | Home currency **fixed** (must be a real money currency). Invoice currency table **moved to Milestone 2, first task** |
+| V1-07 | P3 | Error shapes and 500s for client errors | **Fixed** + tests |
+| V1-08 | P3 | Missing indexes | **Fixed** (migration 0400) |
+| V1-09 | P3 | Inviting users / roles (FR-01) not implemented | **Decision needed (D18)** |
+| V1-10 | P3 | No CI | **Fixed** (`.github/workflows/ci.yml`) |
+| V1-11 | P3 | Audit trail erasable; imprecise before/after | **Fixed** (restrict on delete; `for update`; changed fields only) + tests |
+| V1-12 | P3 | Web dead ends (stuck loading, no sign-out on error, no reload on user switch, empty number became 0, raw validator text, "Step 1 of 4", free-text time zone) | **Fixed** |
+| V1-13 | P3 | Field borders 1.2:1, focus ring removed, colour-only "not available", heading jump, loading role | **Fixed** (borders 3:1, ring, "Soon" label, h2, role=status). Playwright axe: P4 open |
+| V1-14 | P3 | JWT: no algorithm allowlist, tolerance or anonymous rejection; no expired-token test; outage gave 401 | **Fixed** + 7 tests |
+| V1-15 | P3 | About 6 round trips per request | **Improved** (role + claims + timeout in one statement) |
+| V1-16 | P4 | Browser role MAINTAIN; default function EXECUTE | **Fixed** + test |
+| V1-17 | P4 | Members/Viewers can view settings read-only (AC3 says 403) | **Decision needed (D19)** |
+| V1-18 | P4 | Email format, type coercion | **Fixed** (format: email; coercion off) |
+| V1-19 | P4 | Unbounded job list; jobs could block start-up; shutdown; LAN listening; no API headers | **Fixed** |
+| V1-20 | P4 | Build silently fell back to localhost / fake key | **Fixed** (build refuses; also refuses a secret key) |
+| V1-21 | P4 | Docs said not merged/deployed | **Fixed** (docs updated) |
+| R-01 | P3 | Phone header cramped; checkbox under 24 px | **Fixed** (runtime check) |
+| R-02 | P4 | Settings very wide at 1920 px (no design above 1440) | Open |
+| R-03 | P4 | No Content-Security-Policy on the web app | Open |

@@ -36,3 +36,12 @@
 
 ## Remaining issues
 See `issues.md`: Render deploy (blocked), request latency from India to the EU database during local development, database CA certificate not yet configured.
+
+## Audit fixes (2026-11-23)
+After the independent audit (Prompt 2), fixed on branch `audit/m1-fixes`:
+- **Database (migration 0400):** composite foreign keys, fail-closed currency trigger, response invoice check, view join, indexes, audit restrict, privilege hardening.
+- **API:** in-transaction ownership lookup, connection and statement timeouts, working rate limits with proxy trust, one error shape, strict validation, precise audit, token rules, start-up order, bounded job list, shutdown, security headers.
+- **Web:** sign-in dead ends, full time-zone and currency lists, field borders 3:1, focus ring, "Soon" labels, heading order, build guard.
+- **Deploy:** Render build fix; CI.
+
+Tests: API 75/75, web 5/5. See `validation-report.md` and `issues.md`.

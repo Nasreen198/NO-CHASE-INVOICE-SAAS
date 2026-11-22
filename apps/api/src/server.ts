@@ -6,22 +6,53 @@ import { startJobs } from "./jobs.js";
 
 const config = loadConfig();
 const db = createPool(config.databaseUrl);
-const jobs = config.startJobs ? await startJobs(config.databaseUrl, (m) => console.log(m)) : undefined;
+let jobs: Awaited<ReturnType<typeof startJobs>> | undefined;
 
-const app = buildApp({
+const app = await buildApp({
   db,
   verify: createVerifier(config.supabaseUrl),
   corsOrigins: config.corsOrigins,
-  enqueueNoop: jobs?.enqueueNoop,
+  trustProxy: config.trustProxy,
+  enqueueNoop: async () => {
+    if (!jobs) throw Object.assign(new Error("jobs not ready"), { statusCode: 503 });
+    return jobs.enqueueNoop();
+  },
 });
 
-const shutdown = async () => {
-  await app.close();
-  await jobs?.stop();
-  await db.end();
+// Listen FIRST, so a job-queue problem can never keep the API (and /health) down (finding V1-19).
+await app.listen({ port: config.port, host: config.host });
+
+// Then start background jobs, retrying with back-off.
+if (config.startJobs) {
+  (async () => {
+    for (let attempt = 1; !jobs; attempt++) {
+      try {
+        jobs = await startJobs(config.databaseUrl, (m) => app.log.info(m));
+        app.log.info("background jobs started");
+      } catch (err) {
+        const wait = Math.min(60_000, 2_000 * attempt);
+        app.log.error({ err }, `background jobs failed to start (attempt ${attempt}); retrying in ${wait / 1000}s`);
+        await new Promise((r) => setTimeout(r, wait));
+      }
+    }
+  })();
+}
+
+let stopping = false;
+const shutdown = async (signal: string) => {
+  if (stopping) return;
+  stopping = true;
+  app.log.info(`${signal} received: shutting down`);
+  const force = setTimeout(() => process.exit(1), 15_000);
+  force.unref();
+  for (const step of [() => app.close(), () => jobs?.stop(), () => db.end()]) {
+    try {
+      await step();
+    } catch (err) {
+      app.log.error({ err }, "shutdown step failed");
+    }
+  }
   process.exit(0);
 };
-process.on("SIGTERM", shutdown);
-process.on("SIGINT", shutdown);
-
-await app.listen({ port: config.port, host: "0.0.0.0" });
+process.on("SIGTERM", () => void shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));

@@ -4,7 +4,7 @@ import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import type { AuthUser } from "./auth.js";
 import { withUser, type Db, type Tx } from "./db.js";
-import { ApiError, conflict, forbidden, notFound } from "./errors.js";
+import { ApiError, conflict, forbidden } from "./errors.js";
 import { writeAudit } from "./audit.js";
 
 export type Role = "admin" | "member" | "viewer";
@@ -15,27 +15,25 @@ export interface Membership {
 }
 
 export interface AppDeps {
+  /** Pool used ONLY through withUser (row-level security applies). Route handlers never query it directly. */
   db: Db;
   verify: (req: FastifyRequest) => Promise<AuthUser>;
   corsOrigins: string[];
-  /** Queue a no-op job (pg-boss); undefined when jobs are off. */
+  /** Behind Render's proxy: use the client IP from X-Forwarded-For for rate limits. */
+  trustProxy?: boolean;
+  /** Per-IP request budget per minute across the API (abuse protection). */
+  rateLimitPerMinute?: number;
+  /** Queue a no-op job (pg-boss); undefined while jobs are not running. */
   enqueueNoop?: () => Promise<string | null>;
 }
 
-const SETTINGS_FIELDS = {
-  name: { type: "string", minLength: 1, maxLength: 200 },
-  time_zone: { type: "string", minLength: 1, maxLength: 64 },
-  home_currency: { type: "string", pattern: "^[A-Z]{3}$" },
-  reply_to_email: { type: ["string", "null"], maxLength: 254 },
-  grace_days: { type: "integer", minimum: 0, maximum: 14 },
-  min_gap_days: { type: "integer", minimum: 3, maximum: 30 },
-  claim_check_days: { type: "integer", minimum: 1, maximum: 20 },
-  freshness_days: { type: "integer", minimum: 1, maximum: 7 },
-  escalation_after: { type: "integer", minimum: 1, maximum: 10 },
-  admin_only_approval: { type: "boolean" },
-  sending_enabled: { type: "boolean" },
-} as const;
-const SETTINGS_COLUMNS = Object.keys(SETTINGS_FIELDS);
+// ISO 4217 codes that are not money (precious metals, SDR, test/no-currency codes).
+const NOT_MONEY = new Set(["XAU", "XAG", "XPD", "XPT", "XDR", "XTS", "XXX", "XBA", "XBB", "XBC", "XBD", "XSU", "XUA"]);
+const KNOWN_CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
+
+export function isMoneyCurrency(code: string): boolean {
+  return /^[A-Z]{3}$/.test(code) && KNOWN_CURRENCIES.has(code) && !NOT_MONEY.has(code);
+}
 
 function isValidTimeZone(tz: string): boolean {
   try {
@@ -46,6 +44,52 @@ function isValidTimeZone(tz: string): boolean {
   }
 }
 
+const SETTINGS_FIELDS = {
+  name: { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" },
+  time_zone: { type: "string", minLength: 1, maxLength: 64 },
+  home_currency: { type: "string", pattern: "^[A-Z]{3}$" },
+  reply_to_email: { anyOf: [{ type: "string", format: "email", maxLength: 254 }, { type: "null" }] },
+  grace_days: { type: "integer", minimum: 0, maximum: 14 },
+  min_gap_days: { type: "integer", minimum: 3, maximum: 30 },
+  claim_check_days: { type: "integer", minimum: 1, maximum: 20 },
+  freshness_days: { type: "integer", minimum: 1, maximum: 7 },
+  escalation_after: { type: "integer", minimum: 1, maximum: 10 },
+  admin_only_approval: { type: "boolean" },
+  sending_enabled: { type: "boolean" },
+} as const;
+const SETTINGS_COLUMNS = Object.keys(SETTINGS_FIELDS);
+
+/** Friendly field names for validation messages shown to users. */
+const FIELD_LABELS: Record<string, string> = {
+  name: "Business name", time_zone: "Time zone", home_currency: "Home currency", reply_to_email: "Reply-to email",
+  grace_days: "Promise grace", min_gap_days: "Minimum gap", claim_check_days: "'Client says paid' check",
+  freshness_days: "Payment data freshness", escalation_after: "Escalate after",
+  admin_only_approval: "Admin-only approval", sending_enabled: "Sending",
+};
+
+function validateBusinessFields(body: Record<string, unknown>) {
+  if (typeof body.time_zone === "string" && !isValidTimeZone(body.time_zone)) {
+    throw new ApiError(400, "validation_failed", "Time zone is not recognised.", { field: "time_zone" });
+  }
+  if (typeof body.home_currency === "string" && !isMoneyCurrency(body.home_currency)) {
+    throw new ApiError(400, "validation_failed", "Home currency is not a recognised currency.", { field: "home_currency" });
+  }
+  if (typeof body.name === "string") body.name = body.name.trim();
+}
+
+/** Postgres error codes mapped to client errors (anything else stays a 500). */
+function mapDbError(code: string | undefined): ApiError | null {
+  switch (code) {
+    case "23505": return new ApiError(409, "conflict", "That already exists.");
+    case "23503": return new ApiError(400, "invalid_reference", "A referenced record was not found.");
+    case "23514": case "23502": case "22P02": case "22001": case "22003":
+      return new ApiError(400, "validation_failed", "Some values are not allowed.");
+    case "57014": return new ApiError(503, "timeout", "The request took too long. Try again.");
+    case "42501": return forbidden();
+    default: return null;
+  }
+}
+
 async function loadMembership(tx: Tx): Promise<Membership | null> {
   const { rows } = await tx.query<{ business_id: string; role: Role }>(
     "select business_id, role from public.memberships where user_id = private.current_user_id()",
@@ -53,29 +97,61 @@ async function loadMembership(tx: Tx): Promise<Membership | null> {
   return rows[0] ? { businessId: rows[0].business_id, role: rows[0].role } : null;
 }
 
-export function buildApp(deps: AppDeps): FastifyInstance {
+export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: process.env.NODE_ENV === "test" ? false : { level: process.env.LOG_LEVEL ?? "info" },
-    ajv: { customOptions: { removeAdditional: false } },
+    trustProxy: deps.trustProxy ?? false,
+    bodyLimit: 64 * 1024,
+    // Strict types: "5" is not an integer, 1 is not a boolean. Unknown fields are rejected by each schema.
+    ajv: { customOptions: { removeAdditional: false, coerceTypes: false, allErrors: false } },
   });
 
-  app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PATCH"] });
-  app.register(rateLimit, { global: false });
+  // Plugins are awaited BEFORE routes are declared, so per-route rate limits attach (finding V1-04).
+  await app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PATCH"] });
+  await app.register(rateLimit, {
+    global: true,
+    max: deps.rateLimitPerMinute ?? 300,
+    timeWindow: "1 minute",
+    errorResponseBuilder: (_req, ctx) => ({
+      statusCode: 429, code: "rate_limited", message: "Too many requests. Try again shortly.", details: { retryAfter: ctx.after },
+    }),
+  });
 
+  // Basic security headers on every API response.
+  app.addHook("onSend", async (_req, reply, payload) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("Cache-Control", "no-store");
+    return payload;
+  });
+
+  // One error shape for everything: { code, message, details } (PRD §9.8; finding V1-07).
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof ApiError) {
       return reply.status(err.statusCode).send({ code: err.code, message: err.message, details: err.details ?? null });
     }
-    const e = err as { validation?: unknown; statusCode?: number; message: string };
+    const e = err as { validation?: Array<{ instancePath?: string; params?: Record<string, unknown> }>; statusCode?: number; code?: string; message: string };
     if (e.validation) {
-      return reply.status(400).send({ code: "validation_failed", message: e.message, details: e.validation });
+      const first = e.validation[0];
+      const field = (first?.instancePath ?? "").replace(/^\//, "") || String(first?.params?.missingProperty ?? first?.params?.additionalProperty ?? "");
+      const label = FIELD_LABELS[field] ?? field;
+      const message = first?.params?.additionalProperty ? `Unknown field: ${field}.` : label ? `${label}: please check this value.` : "Some values are not valid.";
+      return reply.status(400).send({ code: "validation_failed", message, details: { field } });
     }
     if (e.statusCode === 429) {
       return reply.status(429).send({ code: "rate_limited", message: "Too many requests. Try again shortly.", details: null });
     }
+    if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
+      const code = e.code === "FST_ERR_CTP_INVALID_JSON_BODY" || e.code === "FST_ERR_CTP_EMPTY_JSON_BODY" ? "invalid_json" : "bad_request";
+      return reply.status(e.statusCode).send({ code, message: e.statusCode === 413 ? "Request too large." : "The request could not be read.", details: null });
+    }
+    const mapped = mapDbError(e.code);
+    if (mapped) return reply.status(mapped.statusCode).send({ code: mapped.code, message: mapped.message, details: null });
     app.log.error(err);
     return reply.status(500).send({ code: "internal_error", message: "Something went wrong.", details: null });
   });
+
+  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ code: "not_found", message: "Not found", details: null }));
 
   /** Runs `fn` as the signed-in user, with their membership (or null). */
   async function asUser<T>(req: FastifyRequest, fn: (tx: Tx, user: AuthUser, m: Membership | null) => Promise<T>) {
@@ -89,8 +165,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return m;
   }
 
-  // ---- health (no auth; called by the login page to wake the free server) ----
-  app.get("/health", async () => ({ status: "ok", service: "nochase-api", time: new Date().toISOString() }));
+  // ---- health (no auth, no database; called by the login page to wake the free server) ----
+  app.get("/health", { config: { rateLimit: false } }, async () => ({ status: "ok", service: "nochase-api", time: new Date().toISOString() }));
 
   // ---- who am I ----
   app.get("/me", async (req) =>
@@ -124,22 +200,22 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       asUser(req, async (tx, user, m) => {
         if (m) throw conflict("already_member", "You already belong to a business (one per user in the MVP).");
         const body = req.body as { name: string; time_zone: string; home_currency: string; reply_to_email?: string | null };
-        if (!isValidTimeZone(body.time_zone)) {
-          throw new ApiError(400, "validation_failed", "Unknown time zone", { field: "time_zone" });
-        }
+        validateBusinessFields(body as unknown as Record<string, unknown>);
         const id = randomUUID();
         await tx.query(
           "insert into public.businesses (id, name, time_zone, home_currency, reply_to_email) values ($1, $2, $3, $4, $5)",
-          [id, body.name.trim(), body.time_zone, body.home_currency, body.reply_to_email ?? null],
+          [id, body.name, body.time_zone, body.home_currency, body.reply_to_email ?? null],
         );
         await tx.query("insert into public.memberships (user_id, business_id, role) values ($1, $2, 'admin')", [user.id, id]);
-        await writeAudit(tx, { businessId: id, actor: user.id, entity: "business", entityId: id, action: "created", after: body });
+        const { rows } = await tx.query("select id, name, time_zone, home_currency, reply_to_email from public.businesses where id = $1", [id]);
+        await writeAudit(tx, { businessId: id, actor: user.id, entity: "business", entityId: id, action: "created", after: rows[0] });
         reply.status(201);
-        return { business: { id, name: body.name.trim(), time_zone: body.time_zone, home_currency: body.home_currency }, membership: { role: "admin" } };
+        return { business: rows[0], membership: { role: "admin" } };
       }),
   );
 
   // ---- settings (FR-22) ----
+  // Members and Viewers may READ settings (shown read-only); only Admins may change them (decision pending, V1-17).
   app.get("/settings", async (req) =>
     asUser(req, async (tx, _user, m) => {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
@@ -155,43 +231,51 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       asUser(req, async (tx, user, m) => {
         const mm = requireRole(m, ["admin"]);
         const changes = req.body as Record<string, unknown>;
-        if (typeof changes.time_zone === "string" && !isValidTimeZone(changes.time_zone)) {
-          throw new ApiError(400, "validation_failed", "Unknown time zone", { field: "time_zone" });
-        }
-        const cols = Object.keys(changes);
-        const { rows: beforeRows } = await tx.query(`select ${cols.join(", ")} from public.businesses where id = $1`, [mm.businessId]);
-        const sets = cols.map((c, i) => `${c} = $${i + 2}`).join(", ");
+        validateBusinessFields(changes);
+        // Column names come only from SETTINGS_FIELDS (schema rejects anything else).
+        const cols = Object.keys(changes).filter((c) => SETTINGS_COLUMNS.includes(c));
+        // Lock the row so "before" is exact even with two admins saving at once (V1-11).
+        const { rows: beforeRows } = await tx.query(`select ${SETTINGS_COLUMNS.join(", ")} from public.businesses where id = $1 for update`, [mm.businessId]);
+        const before = beforeRows[0] as Record<string, unknown>;
+        const changed = cols.filter((c) => before[c] !== changes[c]);
+        if (changed.length === 0) return before;
+        const sets = changed.map((c, i) => `${c} = $${i + 2}`).join(", ");
         const { rows } = await tx.query(
           `update public.businesses set ${sets} where id = $1 returning ${SETTINGS_COLUMNS.join(", ")}`,
-          [mm.businessId, ...cols.map((c) => changes[c])],
+          [mm.businessId, ...changed.map((c) => changes[c])],
         );
+        const after = rows[0] as Record<string, unknown>;
         await writeAudit(tx, {
-          businessId: mm.businessId, actor: user.id, entity: "settings", entityId: mm.businessId,
-          action: "updated", before: beforeRows[0], after: changes,
+          businessId: mm.businessId, actor: user.id, entity: "settings", entityId: mm.businessId, action: "updated",
+          before: Object.fromEntries(changed.map((c) => [c, before[c]])),
+          after: Object.fromEntries(changed.map((c) => [c, after[c]])),
         });
-        return rows[0];
+        return after;
       }),
   );
 
   // ---- foreign IDs return 404 and are logged as a security event (FR-01 AC3) ----
-  app.get("/invoices/:id", async (req, reply) =>
-    asUser(req, async (tx, user, m) => {
-      const mm = requireRole(m, ["admin", "member", "viewer"]);
-      const { id } = req.params as { id: string };
-      if (!/^[0-9a-f-]{36}$/i.test(id)) throw notFound();
-      const { rows } = await tx.query("select * from public.invoices where id = $1", [id]);
-      if (rows[0]) return rows[0];
-      const { rows: owner } = await deps.db.query<{ business_id: string }>("select business_id from public.invoices where id = $1", [id]);
-      if (owner[0] && owner[0].business_id !== mm.businessId) {
-        await writeAudit(tx, {
-          businessId: mm.businessId, actor: user.id, entity: "security", entityId: id,
-          action: "cross_tenant_access_refused", reason: "invoice belongs to another business",
-        });
-      }
-      // Reply 404 without throwing, so the transaction commits and the security event is kept.
-      reply.status(404);
-      return { code: "not_found", message: "Not found", details: null };
-    }),
+  app.get(
+    "/invoices/:id",
+    { schema: { params: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } } } },
+    async (req, reply) =>
+      asUser(req, async (tx, user, m) => {
+        const mm = requireRole(m, ["admin", "member", "viewer"]);
+        const { id } = req.params as { id: string };
+        const { rows } = await tx.query("select * from public.invoices where id = $1", [id]);
+        if (rows[0]) return rows[0];
+        // Ownership lookup inside the same transaction (no second pool connection: finding V1-02).
+        const { rows: owner } = await tx.query<{ business_id: string | null }>("select private.invoice_business($1) as business_id", [id]);
+        if (owner[0]?.business_id && owner[0].business_id !== mm.businessId) {
+          await writeAudit(tx, {
+            businessId: mm.businessId, actor: user.id, entity: "security", entityId: id,
+            action: "cross_tenant_access_refused", reason: "invoice belongs to another business",
+          });
+        }
+        // Reply 404 without throwing, so the transaction commits and the security event is kept.
+        reply.status(404);
+        return { code: "not_found", message: "Not found", details: null };
+      }),
   );
 
   // ---- write routes built in later milestones: role guard is in place now ----
@@ -215,7 +299,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }
 
   // ---- background jobs: proves pg-boss works end to end (M1-T11) ----
-  app.post("/jobs/noop", async (req) =>
+  app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>
     asUser(req, async (_tx, _user, m) => {
       requireRole(m, ["admin"]);
       if (!deps.enqueueNoop) throw new ApiError(503, "jobs_off", "Background jobs are not running.");

@@ -24,7 +24,7 @@ beforeAll(async () => {
   const st = localStack();
   db = createPool(st.dbUrl);
   owner = ownerPool();
-  app = buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [] });
+  app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [] });
   await app.ready();
   [adminA, adminB, viewerA, memberA, outsider] = await Promise.all(
     ["admin-a", "admin-b", "viewer-a", "member-a", "outsider"].map((l) => createUser(l)),

@@ -20,8 +20,9 @@ function Item({ item }: { item: NavItem }) {
   const Icon = item.icon;
   if (!item.ready) {
     return (
-      <span className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-dim" title="Coming in a later milestone">
+      <span className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-dim" aria-disabled="true">
         <Icon size={16} /> {item.label}
+        <span className="ml-auto rounded bg-card px-1.5 text-[10px] text-dim">Soon</span>
       </span>
     );
   }
@@ -65,17 +66,18 @@ export function AppShell() {
         </div>
       </aside>
       <div className="flex min-w-0 flex-col gap-2.5">
-        <header className="flex items-center gap-4 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:px-5">
-          <div className="min-w-0">
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
+          <div className="min-w-0 flex-1">
             <h1 className="truncate text-[17px] font-semibold">{me?.business?.name ?? "NoChase"}</h1>
-            <p className="text-xs text-muted">
+            <p className="truncate text-xs text-muted">
               {me?.membership?.role ? `Signed in as ${me.user.email ?? "user"} · ${me.membership.role}` : ""}
             </p>
           </div>
-          <nav className="ml-auto flex gap-2 md:hidden" aria-label="Mobile navigation">
-            <NavLink to="/" className="rounded-lg bg-card2 px-3 py-1.5 text-xs">Dashboard</NavLink>
-            <NavLink to="/settings" className="rounded-lg bg-card2 px-3 py-1.5 text-xs">Settings</NavLink>
-            <button onClick={signOut} className="rounded-lg bg-card2 px-3 py-1.5 text-xs">Log out</button>
+          {/* Phones: the menu gets its own full-width row under the title, with 36 px tall buttons. */}
+          <nav className="flex w-full gap-2 md:hidden" aria-label="Mobile navigation">
+            <NavLink to="/" end className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Dashboard</NavLink>
+            <NavLink to="/settings" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
+            <button onClick={signOut} className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>
           <div className="ml-auto hidden h-[34px] w-[34px] place-items-center rounded-full bg-gradient-to-br from-accent2 to-warn font-bold text-[#111] md:grid" aria-hidden>
             {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}

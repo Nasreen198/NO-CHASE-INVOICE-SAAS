@@ -50,4 +50,6 @@ Requirements: Node 22+ (tested on 24), a Supabase project **used only for tests*
 
 Tests: `npm run test -w @nochase/api` (against the test project; refuses to run against the demo project) and `npm run test -w @nochase/web`.
 
+CI (`.github/workflows/ci.yml`) reproduces Render's install and build on every push and runs the tests that need no database secrets.
+
 Docker is optional: without `apps/api/.env.test`, the API tests fall back to a local Supabase started with `npx supabase start`.

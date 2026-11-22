@@ -3,7 +3,7 @@
  * jsdom cannot measure colour contrast, so contrast is checked separately against the design tokens
  * (see milestone-01 validation report).
  */
-import { render, waitFor } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,6 +75,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
   it("settings page inside the app shell has no violations", async () => {
     const { container, findByLabelText } = render(inShell(<Settings />));
     await findByLabelText("Promise grace (days)");
-    await waitFor(async () => expect(await violations(container)).toEqual([]));
-  });
+    // The page has ~700 dropdown options (all time zones and currencies), so one scan takes a few seconds.
+    expect(await violations(container)).toEqual([]);
+  }, 30_000);
 });

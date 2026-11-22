@@ -8,7 +8,7 @@ import { Onboarding } from "./pages/Onboarding";
 import { Settings } from "./pages/Settings";
 
 function Gate() {
-  const { session, me, loading, error, refreshMe } = useAuth();
+  const { session, me, loading, error, refreshMe, signOut } = useAuth();
   if (loading) return <Loading />;
   if (!session) return <Login />;
   if (!me) {
@@ -16,7 +16,12 @@ function Gate() {
       <main className="grid min-h-full place-items-center p-4">
         <Panel className="max-w-sm">
           {error ? <ErrorNote>{error}</ErrorNote> : <p className="text-muted">Loading your account…</p>}
-          {error ? <button className="mt-3 text-[12.5px] text-accent2 underline" onClick={() => void refreshMe()}>Try again</button> : null}
+          {error ? (
+            <div className="mt-3 flex gap-4 text-[12.5px]">
+              <button className="text-accent2 underline" onClick={() => void refreshMe()}>Try again</button>
+              <button className="text-muted underline" onClick={() => void signOut()}>Sign out</button>
+            </div>
+          ) : null}
         </Panel>
       </main>
     );
@@ -36,7 +41,7 @@ function Gate() {
 function Loading() {
   return (
     <main className="grid min-h-full place-items-center">
-      <div className="h-8 w-8 animate-pulse rounded-lg bg-accent" aria-label="Loading" />
+      <div role="status" className="h-8 w-8 animate-pulse rounded-lg bg-accent" aria-label="Loading" />
     </main>
   );
 }

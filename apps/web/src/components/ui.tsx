@@ -28,7 +28,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   <input
     ref={ref}
     className={cn(
-      "w-full rounded-lg border border-line bg-card px-3 py-2 text-[13px] text-ink placeholder:text-dim focus:border-accent2 focus:outline-none disabled:opacity-60",
+      "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink placeholder:text-dim focus:border-accent2 disabled:opacity-60",
       className,
     )}
     {...props}
@@ -42,10 +42,10 @@ export function Panel({ className, children }: { className?: string; children: R
 
 export function PanelTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
-    <h3 className="mb-2.5 flex items-center justify-between text-xs font-medium text-muted">
+    <h2 className="mb-2.5 flex items-center justify-between text-xs font-medium text-muted">
       <span>{children}</span>
       {aside ? <span className="text-[11px] text-dim">{aside}</span> : null}
-    </h3>
+    </h2>
   );
 }
 

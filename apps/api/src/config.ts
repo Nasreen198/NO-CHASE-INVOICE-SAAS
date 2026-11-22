@@ -15,6 +15,10 @@ export interface Config {
   corsOrigins: string[];
   /** Start pg-boss workers (off in unit tests that don't need jobs). */
   startJobs: boolean;
+  /** Address to listen on: all interfaces on Render, this computer only in local development. */
+  host: string;
+  /** Trust X-Forwarded-For from Render's proxy (needed for per-client rate limits). */
+  trustProxy: boolean;
 }
 
 export function loadConfig(): Config {
@@ -28,5 +32,7 @@ export function loadConfig(): Config {
       .split(",").map((s) => s.trim()).filter(Boolean)
       .map((s) => (/^https?:\/\//.test(s) ? s : `https://${s}`).replace(/\/$/, "")),
     startJobs: process.env.START_JOBS !== "false",
+    host: process.env.HOST ?? (process.env.RENDER || process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1"),
+    trustProxy: process.env.TRUST_PROXY ? process.env.TRUST_PROXY === "true" : Boolean(process.env.RENDER),
   };
 }
