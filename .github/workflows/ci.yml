@@ -1,0 +1,65 @@
+# CI: reproduces Render's builds and runs the tests that need no database secrets.
+# (Database tests run against the private test project from a developer machine; see README.)
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Same as Render: NODE_ENV=production during install and build (audit V1-03).
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install (as Render does)
+        run: npm ci --include=dev
+
+      - name: Type-check API and web
+        run: npm run typecheck
+
+      - name: API tests that need no database (token rules, pool robustness)
+        working-directory: apps/api
+        run: npx vitest run test/auth.test.ts test/db.test.ts
+        env:
+          NODE_ENV: test
+
+      - name: Web tests (components, accessibility)
+        working-directory: apps/web
+        run: npx vitest run
+        env:
+          NODE_ENV: test
+
+      - name: Build API (as Render does)
+        run: npm run build -w @nochase/api
+
+      - name: Build web (as Render does, with placeholder public settings)
+        run: npm run build -w @nochase/web
+        env:
+          VITE_SUPABASE_URL: https://placeholder.supabase.co
+          VITE_SUPABASE_ANON_KEY: sb_publishable_placeholder
+          VITE_API_URL: https://nochase-api.onrender.com
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Reference checks (rules, fixtures, PRD structure)
+        run: |
+          python scripts/check_task02.py
+          python scripts/check_task03.py
+          python scripts/check_nochase_prd.py
+          python scripts/check_cr09.py

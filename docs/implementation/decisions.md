@@ -54,3 +54,12 @@ Continues PRD v2.1 §16. "Developer" = Nasreen (confirmed); "Razeen" = founder a
 | A8 | AI budget per organisation (₹500 proposed in Task 4) | **Superseded** by D15 |
 | A9 | Apps Script email path | **Superseded** by D1 |
 | A10 | Render Cron spend | **Superseded** by D5 |
+
+## Open: from the Milestone 1 audit (2026-11-23)
+| ID | Area | Question | Recommendation | Alternatives | Blocking | Decision | Status |
+|---|---|---|---|---|---|---|---|
+| D17 | Security | How should the API log in to the database? (V1-05) | A dedicated login role for the API (member of `api_user`, no RLS bypass); owner login only for migrations and jobs | Keep owner login + `withUser` discipline | M1 gate | — | Waiting for you |
+| D18 | Product | When are "invite users / change roles" (FR-01) built? (V1-09) | Milestone 6 (with audit and dashboard), as an Admin "Team" page adding dashboard-created users | Now (extend M1); M7 | M1 gate (scheduling only) | — | Waiting for you |
+| D19 | Product | Can Members and Viewers see Settings? (V1-17) | Yes, read-only (they see the kill switch state); only Admins change | 403 for non-Admins (as FR-22 AC3 literally says) | No | — | Waiting for you |
+| D20 | Privacy | Inter font from Google Fonts sends visitors' IPs to Google | Self-host Inter (new package `@fontsource/inter`) | Keep Google Fonts; system fonts | No | — | Waiting for you |
+| D21 | Dependencies | Approve libraries added in M1: jose, @fastify/cors, @fastify/rate-limit, react-router-dom, lucide-react, clsx, tailwind-merge, axe-core, jsdom, tsx; hand-written shadcn-style components | Approve (open source, MIT, no hosted services) | Replace any | No | — | Waiting for you |

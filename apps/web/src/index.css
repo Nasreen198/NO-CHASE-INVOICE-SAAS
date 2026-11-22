@@ -15,6 +15,7 @@
   --color-warn: #f5c518;
   --color-ok: #3ecf8e;
   --color-grey: #6b6b74;
+  --color-field: #66666f; /* form field borders: 3:1 against the field (WCAG 1.4.11; audit V1-13) */
   --color-on-accent: #111111; /* small text on the orange accent: 5.7:1 (white was 3.3:1) */
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-panel: 14px;

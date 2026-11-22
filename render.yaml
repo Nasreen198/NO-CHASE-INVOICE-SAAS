@@ -11,7 +11,8 @@ services:
     plan: free
     region: frankfurt            # closest Render region to the database (Supabase West EU, Ireland)
     branch: main
-    buildCommand: npm ci && npm run build -w @nochase/api
+    # --include=dev: NODE_ENV=production (below) also applies at build time and would skip TypeScript (audit V1-03).
+    buildCommand: npm ci --include=dev && npm run build -w @nochase/api
     startCommand: npm run start -w @nochase/api
     healthCheckPath: /health
     autoDeploy: true
@@ -36,7 +37,7 @@ services:
     name: nochase-web
     runtime: static
     branch: main
-    buildCommand: npm ci && npm run build -w @nochase/web
+    buildCommand: npm ci --include=dev && npm run build -w @nochase/web
     staticPublishPath: apps/web/dist
     autoDeploy: true
     routes:

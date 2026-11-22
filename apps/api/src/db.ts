@@ -31,6 +31,8 @@ export function createPool(databaseUrl: string, max = 5): Db {
     keepAlive: true,
     // Close idle connections before the cloud pooler drops them.
     idleTimeoutMillis: 30_000,
+    // Never wait forever for a free connection (finding V1-02): fail the request instead.
+    connectionTimeoutMillis: 10_000,
   });
   // An idle connection can be reset by the server or pooler (ECONNRESET). Without this handler,
   // node-postgres re-emits the error and Node exits the whole process. The pool replaces the connection.
@@ -48,8 +50,11 @@ export async function withUser<T>(db: Db, claims: Record<string, unknown>, fn: (
   const client = await db.connect();
   try {
     await client.query("begin");
-    await client.query("set local role api_user");
-    await client.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+    // One round trip: switch to api_user, attach the JWT claims, cap statement time (all transaction-local).
+    await client.query(
+      "select set_config('role', 'api_user', true), set_config('request.jwt.claims', $1, true), set_config('statement_timeout', '10s', true)",
+      [JSON.stringify(claims)],
+    );
     const result = await fn(client);
     await client.query("commit");
     return result;

@@ -35,7 +35,9 @@ flowchart LR
 4. **Sending allowlist:** the backend refuses every recipient that isn't the Resend account email, a Resend simulation address or a joined sandbox phone, even if the kill switch is on.
 5. **Idempotency:** `draft_id:content_hash` on every provider call; pg-boss job keys `business-id:date`.
 6. **AI:** redaction first; per-business cap (D15); templates and manual forms work with AI off.
-7. **Money and dates:** bigint minor units + ISO exponent; decimal strings in JSON; `date` / `timestamptz`; business time zone for "today".
+7. **Composite references (2026-11-23):** every reference between tables includes `business_id`, so the database itself refuses cross-business links (audit V1-01).
+8. **Current deviation:** the API logs in to the database as the owner and switches to `api_user` per request; a restricted login is proposed (decision D17).
+9. **Money and dates:** bigint minor units + ISO exponent; decimal strings in JSON; `date` / `timestamptz`; business time zone for "today".
 
 ## Data model (proposed, D13 / CHG-01)
 Tables follow PRD §10:

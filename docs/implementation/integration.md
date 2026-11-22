@@ -28,6 +28,11 @@
 | Monitoring | Render logs; structured JSON logs; job summary on the dashboard |
 | Cost if upgraded | Starter (always on): founder approval |
 
+**Render facts learned in Milestone 1 (2026-11-22/23):**
+- `fromService ... property: host` gives the *internal* service name (e.g. `nochase-api`), not the public `onrender.com` address. Public URLs are set explicitly in `render.yaml`.
+- Service environment variables also apply at **build** time: with `NODE_ENV=production`, `npm ci` skips devDependencies (TypeScript), so builds use `npm ci --include=dev`. CI reproduces this.
+- Render sets `RENDER=true`; the API then listens on all interfaces and trusts Render's proxy for client IPs (rate limits).
+
 ## Resend (email)
 | Item | Detail |
 |---|---|

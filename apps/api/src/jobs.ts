@@ -21,6 +21,7 @@ export async function startJobs(databaseUrl: string, log: (msg: string) => void)
   await boss.work("noop", async (jobs) => {
     for (const job of jobs) {
       done.push(job.id);
+      if (done.length > 100) done.shift(); // keep memory bounded
       log(`noop job ${job.id} done`);
     }
   });
