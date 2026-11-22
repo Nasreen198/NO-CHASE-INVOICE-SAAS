@@ -1,0 +1,31 @@
+@import "tailwindcss";
+
+/* Design tokens from the approved mockup (docs/design/ui/nochase-dashboard.html, decision D16). */
+@theme {
+  --color-bg: #0b0b0c;
+  --color-panel: #141416;
+  --color-card: #1b1b1e;
+  --color-card2: #222226;
+  --color-line: #2a2a2f;
+  --color-ink: #f3f3f4;
+  --color-muted: #8b8b93;
+  --color-dim: #5d5d66;
+  --color-accent: #ff4d1a;
+  --color-accent2: #ff7a45;
+  --color-warn: #f5c518;
+  --color-ok: #3ecf8e;
+  --color-grey: #6b6b74;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius-panel: 14px;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--color-accent2); outline-offset: 2px; }
