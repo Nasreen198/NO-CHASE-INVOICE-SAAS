@@ -1,0 +1,88 @@
+import { NavLink, Outlet } from "react-router-dom";
+import { CheckSquare, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
+import type { ComponentType } from "react";
+import { useAuth } from "../auth/AuthProvider";
+import { cn } from "../lib/cn";
+
+interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number }>; ready: boolean }
+const NAV: NavItem[] = [
+  { to: "/", label: "Dashboard", icon: LayoutGrid, ready: true },
+  { to: "/invoices", label: "Invoices", icon: FileText, ready: false },
+  { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: false },
+  { to: "/payments", label: "Payments", icon: CreditCard, ready: false },
+  { to: "/clients", label: "Clients", icon: Users, ready: false },
+  { to: "/replies", label: "Replies", icon: MessageSquare, ready: false },
+  { to: "/import", label: "Import CSV", icon: Upload, ready: false },
+  { to: "/audit", label: "Audit log", icon: ClipboardList, ready: false },
+];
+
+function Item({ item }: { item: NavItem }) {
+  const Icon = item.icon;
+  if (!item.ready) {
+    return (
+      <span className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-dim" title="Coming in a later milestone">
+        <Icon size={16} /> {item.label}
+      </span>
+    );
+  }
+  return (
+    <NavLink
+      to={item.to}
+      end
+      className={({ isActive }) =>
+        cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")
+      }
+    >
+      <Icon size={16} /> {item.label}
+    </NavLink>
+  );
+}
+
+export function AppShell() {
+  const { me, signOut } = useAuth();
+  return (
+    <div className="grid min-h-full gap-2.5 p-2.5 md:grid-cols-[230px_1fr]">
+      <aside className="hidden flex-col gap-1 rounded-[var(--radius-panel)] bg-panel px-4 py-5 md:flex" aria-label="Main navigation">
+        <div className="mb-6 flex items-center gap-2.5 text-xl font-bold tracking-tight">
+          <span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-[15px] text-white">N</span>
+          NoChase
+        </div>
+        <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} />)}</nav>
+        <div className="mt-auto flex flex-col gap-0.5">
+          <div className="mb-2.5 rounded-xl bg-card p-3 text-[11px] text-muted">
+            <b className="mb-0.5 block text-xs text-ink">Demo mode</b>
+            Test inboxes and sandbox phones only. Synthetic data.
+          </div>
+          <NavLink
+            to="/settings"
+            className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}
+          >
+            <Settings size={16} /> Settings
+          </NavLink>
+          <button onClick={signOut} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted hover:text-ink">
+            <LogOut size={16} /> Log out
+          </button>
+        </div>
+      </aside>
+      <div className="flex min-w-0 flex-col gap-2.5">
+        <header className="flex items-center gap-4 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:px-5">
+          <div className="min-w-0">
+            <h1 className="truncate text-[17px] font-semibold">{me?.business?.name ?? "NoChase"}</h1>
+            <p className="text-xs text-muted">
+              {me?.membership?.role ? `Signed in as ${me.user.email ?? "user"} · ${me.membership.role}` : ""}
+            </p>
+          </div>
+          <nav className="ml-auto flex gap-2 md:hidden" aria-label="Mobile navigation">
+            <NavLink to="/" className="rounded-lg bg-card2 px-3 py-1.5 text-xs">Dashboard</NavLink>
+            <NavLink to="/settings" className="rounded-lg bg-card2 px-3 py-1.5 text-xs">Settings</NavLink>
+            <button onClick={signOut} className="rounded-lg bg-card2 px-3 py-1.5 text-xs">Log out</button>
+          </nav>
+          <div className="ml-auto hidden h-[34px] w-[34px] place-items-center rounded-full bg-gradient-to-br from-accent2 to-warn font-bold text-[#111] md:grid" aria-hidden>
+            {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}
+          </div>
+        </header>
+        <Outlet />
+      </div>
+    </div>
+  );
+}

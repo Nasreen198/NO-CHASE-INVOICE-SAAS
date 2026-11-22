@@ -1,0 +1,65 @@
+# Render Blueprint for the NoChase demo (free plans only, $0/month).
+# Creates two services from this repository. Secret values (sync: false) are typed into
+# Render's dashboard by you when the Blueprint is created; they are never stored in git.
+# Both services deploy from the `main` branch.
+
+services:
+  # ---- API: Fastify + pg-boss (free web service; sleeps after 15 min idle) ----
+  - type: web
+    name: nochase-api
+    runtime: node
+    plan: free
+    region: frankfurt            # closest Render region to the database (Supabase West EU, Ireland)
+    branch: main
+    buildCommand: npm ci && npm run build -w @nochase/api
+    startCommand: npm run start -w @nochase/api
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL          # demo project URL, e.g. https://<demo-ref>.supabase.co
+        sync: false
+      - key: DATABASE_URL          # demo project "Session pooler" connection string (port 5432)
+        sync: false
+      - key: DATABASE_CA_CERT      # optional: Supabase CA certificate (PEM text) to verify the database server
+        sync: false
+      - key: CORS_ORIGINS          # the web app's address (host is enough)
+        fromService:
+          type: web
+          name: nochase-web
+          property: host
+
+  # ---- Web app: React + Vite static site (free; never sleeps) ----
+  - type: web
+    name: nochase-web
+    runtime: static
+    branch: main
+    buildCommand: npm ci && npm run build -w @nochase/web
+    staticPublishPath: apps/web/dist
+    autoDeploy: true
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_SUPABASE_URL     # demo project URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY  # demo project PUBLISHABLE key (safe in the browser). Never the secret key.
+        sync: false
+      - key: VITE_API_URL          # the API's address (host is enough)
+        fromService:
+          type: web
+          name: nochase-api
+          property: host

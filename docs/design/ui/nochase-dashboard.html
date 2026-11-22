@@ -9,7 +9,7 @@
 <style>
 :root{
   --bg:#0b0b0c; --panel:#141416; --card:#1b1b1e; --card2:#222226; --line:#2a2a2f;
-  --text:#f3f3f4; --muted:#8b8b93; --dim:#5d5d66;
+  --text:#f3f3f4; --muted:#8b8b93; --dim:#82828b; --on-accent:#111111;
   --accent:#ff4d1a; --accent2:#ff7a45; --yellow:#f5c518; --grey:#6b6b74; --green:#3ecf8e;
   --r:14px;
 }
@@ -24,7 +24,7 @@ body{background:var(--bg);color:var(--text);font:13px/1.4 Inter,system-ui,sans-s
 .nav a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:13px}
 .nav a svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8}
 .nav a.on{background:var(--card2);color:var(--text)}
-.nav a .badge{margin-left:auto;background:var(--accent);color:#fff;font-size:10px;font-weight:600;padding:1px 7px;border-radius:20px}
+.nav a .badge{margin-left:auto;background:var(--accent);color:var(--on-accent);font-size:10px;font-weight:600;padding:1px 7px;border-radius:20px}
 .sub{margin:2px 0 6px 36px;border-left:1px solid var(--line);padding-left:10px}
 .sub a{display:block;padding:5px 8px;color:var(--dim);font-size:12px;text-decoration:none;border-radius:6px}
 .sub a.on{color:var(--text);background:var(--card)}
@@ -49,7 +49,7 @@ main{display:flex;flex-direction:column;gap:10px;min-width:0}
 .big{font-size:34px;font-weight:600;letter-spacing:-1px;line-height:1}
 .big sup{font-size:14px;color:var(--muted);font-weight:500;margin-left:3px}
 .hot{background:var(--accent)!important}
-.hot h3,.hot h3 span{color:#ffe3d8}
+.hot h3,.hot h3 span{color:var(--on-accent)}
 .dots{position:absolute;right:14px;bottom:16px;display:flex;gap:3px;align-items:flex-end}
 .dots i{width:4px;background:rgba(255,255,255,.85);border-radius:2px}
 .stripes{display:flex;gap:2px;align-items:flex-end;height:46px;margin-top:14px}
@@ -65,7 +65,7 @@ main{display:flex;flex-direction:column;gap:10px;min-width:0}
 .arch{flex:1;border-radius:60px 60px 6px 6px;background:var(--card2);position:relative;display:flex;flex-direction:column;justify-content:flex-start;padding:12px 10px}
 .arch.a{background:var(--accent)}
 .arch.g{background:#3a3a42}
-.arch small{font-size:10px;color:var(--muted)} .arch.a small{color:#ffe3d8}
+.arch small{font-size:10px;color:var(--muted)} .arch.a small{color:var(--on-accent)} .arch.a b{color:var(--on-accent)}
 .arch b{font-size:15px}
 .legend-row{display:flex;justify-content:space-between;margin-top:8px;color:var(--dim);font-size:10px}
 .legend-row span{flex:1;text-align:center}
@@ -82,7 +82,7 @@ main{display:flex;flex-direction:column;gap:10px;min-width:0}
 .li .nm b{display:block;font-size:12px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .li .nm small{color:var(--dim);font-size:10.5px}
 .pill{font-size:10.5px;font-weight:600;padding:4px 9px;border-radius:20px;background:var(--card2);white-space:nowrap}
-.pill.a{background:var(--accent);color:#fff}
+.pill.a{background:var(--accent);color:var(--on-accent)}
 .pill.y{background:rgba(245,197,24,.15);color:var(--yellow)}
 .pill.g{background:rgba(62,207,142,.14);color:var(--green)}
 .btn{background:var(--text);color:#111;border:0;border-radius:8px;padding:7px 12px;font:600 11.5px Inter;cursor:pointer}
@@ -139,7 +139,7 @@ main{display:flex;flex-direction:column;gap:10px;min-width:0}
       <div class="card hot">
         <h3>Needs you today <span>›</span></h3>
         <div class="big">7</div>
-        <div style="font-size:11px;color:#ffe3d8;margin-top:8px">4 drafts to approve · 2 promises broken · 1 "says paid"</div>
+        <div style="font-size:11px;color:var(--on-accent);margin-top:8px">4 drafts to approve · 2 promises broken · 1 "says paid"</div>
         <div class="dots"><i style="height:8px"></i><i style="height:14px"></i><i style="height:10px"></i><i style="height:18px"></i><i style="height:12px"></i><i style="height:20px"></i></div>
       </div>
       <!-- recovery -->

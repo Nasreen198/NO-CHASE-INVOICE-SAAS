@@ -4,7 +4,7 @@
 
 NoChase is an invoice follow-up assistant for small B2B service businesses worldwide. It imports invoices and payments, works out the exact balance, decides whether a reminder is appropriate today, prepares one fact-checked reminder per client, gets a person's approval, re-checks everything just before sending, and tracks the reply or payment until the invoice is settled.
 
-- **Status:** planning complete; the build has not started (Milestone 1 is waiting for design approval and decisions; see `docs/implementation/00-planning-report.md`).
+- **Status:** Milestone 1 (foundations) built and tested on branch `milestone-01-foundations`; deploy waiting for a Render account. Plan: `docs/implementation/`.
 - **Project:** supervised internship at Webverse Arena OPC Private Limited. Developer: Nasreen Banu A. Reviewer and approver: Razeen Shaheed.
 - **Data:** synthetic only. No real customer data or real sending.
 
@@ -37,3 +37,17 @@ python scripts/check_cr09.py
 ## Confirmed tech stack (demo phase, free tiers)
 
 React + Vite + TypeScript, Tailwind + shadcn/ui, Render (static site + free web service), Node.js + Fastify, pg-boss, Supabase Postgres + Auth with row-level security, OpenRouter free models, Resend (email), Twilio (WhatsApp sandbox).
+
+## Running the app locally
+
+Requirements: Node 22+ (tested on 24), a Supabase project **used only for tests** (`nochase-test`).
+
+1. `npm install`
+2. Copy `apps/api/env.test.example` to `apps/api/.env.test` and fill it in from the test project (never commit it).
+3. Apply the database migrations to the test project: `npx supabase db push --db-url "<session pooler URL>"`.
+4. Create `apps/api/.env` (`SUPABASE_URL`, `DATABASE_URL`, `CORS_ORIGINS`, `PORT=8787`) and `apps/web/.env.local` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` = publishable key, `VITE_API_URL=http://127.0.0.1:8787`). Both files are git-ignored.
+5. `npm run dev:api` and `npm run dev:web`, then open http://localhost:5173.
+
+Tests: `npm run test -w @nochase/api` (against the test project; refuses to run against the demo project) and `npm run test -w @nochase/web`.
+
+Docker is optional: without `apps/api/.env.test`, the API tests fall back to a local Supabase started with `npx supabase start`.

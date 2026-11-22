@@ -31,3 +31,10 @@ supabase/.branches/
 .DS_Store
 Thumbs.db
 *.log
+supabase/signing_keys.json
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# local debug scripts
+.scratch/

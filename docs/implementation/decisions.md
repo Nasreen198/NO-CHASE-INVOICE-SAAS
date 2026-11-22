@@ -22,11 +22,11 @@ Continues PRD v2.1 §16. "Developer" = Nasreen (confirmed); "Razeen" = founder a
 | D2 | Approval | Who can approve | Any Admin/Member; setting for Admin-only | Admin only | M5 | — | Proposed |
 | D3 | Payments | What counts as verified payment | A recorded payment (CSV or manual by Admin/Member), recorder logged | Bank feed (out of scope) | M3 | — | Proposed |
 | D4 | Approval | Approval expiry | 48 h | 24 h; none | M5 | — | Proposed |
-| D5 | Jobs | Scheduler | pg-boss + "Run daily job now" | Render Cron; always-on paid | M1 | Developer-confirmed 2026-11-21 | Founder sign-off pending |
+| D5 | Jobs | Scheduler | pg-boss + "Run daily job now" | Render Cron; always-on paid | M1 | Developer-confirmed 2026-11-21; **build proceeds provisionally** (developer, 2026-11-22) | Razeen to confirm later |
 | D6 | Rules | Defaults | Grace 3, gap 7, claim 5 business days, freshness 3, escalation 3 | Change values | M3 | — | Proposed |
 | D7 | Money | Currencies | All active ISO 4217, exponent 0/2/3, no FX | INR + majors | M2 | Developer-confirmed 2026-11-21 | Founder sign-off pending |
 | D8 | Import | CSV commit rule | Block whole file on any error | Commit valid rows | M2 | — | Proposed |
-| D9 | Hosting | Supabase region | EU (Frankfurt) for the worldwide launch | US; Mumbai | M1 | — | Proposed (market decided; region is Razeen's call) |
+| D9 | Hosting | Supabase region | EU (Frankfurt) for the worldwide launch | US; Mumbai | M1 | **EU, West EU (Ireland) `eu-west-1`, provisional** (developer, 2026-11-22: the demo project was created there; same EU reasoning as Frankfurt). If Razeen picks another region, the demo project is recreated (synthetic data only) | Razeen to confirm later |
 
 ## Open: new, from the planning audit (2026-11-22)
 | ID | Area | Question | Context | Recommendation | Alternatives | Trade-off | Blocking | Decision | Status |
@@ -37,7 +37,7 @@ Continues PRD v2.1 §16. "Developer" = Nasreen (confirmed); "Razeen" = founder a
 | D13 | Data | Schema naming | ERD and PRD §10 differ | PRD §10 names + draft↔invoice join table + followup_tasks; no invoice_lines | ERD names | Newer spec vs Task 4 diagram | **M1** | **PRD §10 names** (developer, 2026-11-22) | Decided |
 | D14 | Auth | Demo login | Supabase built-in email only reaches team members (≈2/hour) | Users created in dashboard; password login | Custom SMTP (needs domain) | $0 vs invite emails | **M1** | **Dashboard-created users, password login** (developer, 2026-11-22) | Decided |
 | D15 | AI | Usage cap | OpenRouter free = 50/day per account, shared | 10 per business per day; global stop at 45 | No cap | Fairness vs simplicity | M7 | — | Proposed (replaces Task 4 A8) |
-| D16 | UI | Design system | Only the dashboard is high-fidelity | Mockup tokens for all screens; one screen mockup reviewed per milestone | Your own references | Speed vs control | **M1** | **Approved: mockup style for all screens, following W1–W12** (developer, 2026-11-22) | Decided |
+| D16 | UI | Design system | Only the dashboard is high-fidelity | Mockup tokens for all screens; one screen mockup reviewed per milestone | Your own references | Speed vs control | **M1** | **Approved: mockup style for all screens, following W1–W12** (developer, 2026-11-22). **Contrast fix approved 2026-11-22:** dim text `#5d5d66` → `#82828b`; small text on orange → `#111111`; large numbers stay white (WCAG AA) | Decided |
 
 ## Task 4 approval requests (A1–A10)
 *Decided by the developer on 2026-11-22 as recommended below (E8); Razeen to be informed.*
