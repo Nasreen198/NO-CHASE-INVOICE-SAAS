@@ -23,8 +23,10 @@ export function loadConfig(): Config {
     port: Number(process.env.PORT ?? 8787),
     databaseUrl: required("DATABASE_URL"),
     supabaseUrl,
+    // Entries may be full origins or bare hosts (Render's Blueprint passes the web app's host without a scheme).
     corsOrigins: (process.env.CORS_ORIGINS ?? "http://127.0.0.1:5173,http://localhost:5173")
-      .split(",").map((s) => s.trim()).filter(Boolean),
+      .split(",").map((s) => s.trim()).filter(Boolean)
+      .map((s) => (/^https?:\/\//.test(s) ? s : `https://${s}`).replace(/\/$/, "")),
     startJobs: process.env.START_JOBS !== "false",
   };
 }
