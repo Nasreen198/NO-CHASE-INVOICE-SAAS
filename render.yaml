@@ -26,11 +26,10 @@ services:
         sync: false
       - key: DATABASE_CA_CERT      # optional: Supabase CA certificate (PEM text) to verify the database server
         sync: false
-      - key: CORS_ORIGINS          # the web app's address (host is enough)
-        fromService:
-          type: web
-          name: nochase-web
-          property: host
+      # The web app's PUBLIC address. (Render's `fromService ... host` gives the internal
+      # service name, not the public URL, so it can't be used here.)
+      - key: CORS_ORIGINS
+        value: https://nochase-web.onrender.com
 
   # ---- Web app: React + Vite static site (free; never sleeps) ----
   - type: web
@@ -58,8 +57,6 @@ services:
         sync: false
       - key: VITE_SUPABASE_ANON_KEY  # demo project PUBLISHABLE key (safe in the browser). Never the secret key.
         sync: false
-      - key: VITE_API_URL          # the API's address (host is enough)
-        fromService:
-          type: web
-          name: nochase-api
-          property: host
+      # The API's PUBLIC address (see note on CORS_ORIGINS above).
+      - key: VITE_API_URL
+        value: https://nochase-api.onrender.com
