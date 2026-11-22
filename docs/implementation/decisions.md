@@ -26,7 +26,7 @@ Continues PRD v2.1 §16. "Developer" = Nasreen (confirmed); "Razeen" = founder a
 | D6 | Rules | Defaults | Grace 3, gap 7, claim 5 business days, freshness 3, escalation 3 | Change values | M3 | — | Proposed |
 | D7 | Money | Currencies | All active ISO 4217, exponent 0/2/3, no FX | INR + majors | M2 | Developer-confirmed 2026-11-21 | Founder sign-off pending |
 | D8 | Import | CSV commit rule | Block whole file on any error | Commit valid rows | M2 | — | Proposed |
-| D9 | Hosting | Supabase region | EU (Frankfurt) for the worldwide launch | US; Mumbai | M1 | **EU (Frankfurt), provisional** (developer, 2026-11-22); if Razeen picks another region, the demo project is recreated (synthetic data only) | Razeen to confirm later |
+| D9 | Hosting | Supabase region | EU (Frankfurt) for the worldwide launch | US; Mumbai | M1 | **EU, West EU (Ireland) `eu-west-1`, provisional** (developer, 2026-11-22: the demo project was created there; same EU reasoning as Frankfurt). If Razeen picks another region, the demo project is recreated (synthetic data only) | Razeen to confirm later |
 
 ## Open: new, from the planning audit (2026-11-22)
 | ID | Area | Question | Context | Recommendation | Alternatives | Trade-off | Blocking | Decision | Status |

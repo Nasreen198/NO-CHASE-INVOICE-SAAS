@@ -35,3 +35,6 @@ supabase/signing_keys.json
 
 # TypeScript build cache
 *.tsbuildinfo
+
+# local debug scripts
+.scratch/

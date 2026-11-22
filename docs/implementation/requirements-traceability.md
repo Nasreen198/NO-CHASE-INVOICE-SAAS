@@ -2,13 +2,13 @@
 
 **Chain:** PRD requirement → milestone → task → code/component → test → validation result.
 
-**Status today:** nothing implemented. Code, test results and validation are filled in as each milestone is built.
+**Status (2026-11-22):** Milestone 1 implemented on branch `milestone-01-foundations` (🟡, deploy blocked). Other milestones not started.
 
 ## Functional requirements (PRD v2.1 §6)
 | Req | Title | Feature | Priority | Milestone | Planned tests | Code / component | Result |
 |---|---|---|---|---|---|---|---|
-| FR-01 | Business account and roles | — | P0 | M1 | FR-01 AC1–3; AT-XT group; AC-15 | — | NOT RUN |
-| FR-22 | Settings and kill switch | — | P0 | M1 | FR-22 AC1–3 | — | NOT RUN |
+| FR-01 | Business account and roles | — | P0 | M1 | FR-01 AC1–3; AT-XT group; AC-15 | `supabase/migrations/*`, `apps/api/src/app.ts` (/businesses, /me, role guard), `apps/web/src/pages/Onboarding.tsx` | PASS 2026-11-22 (M1-T01..T05) |
+| FR-22 | Settings and kill switch | — | P0 | M1 | FR-22 AC1–3 | `app.ts` (/settings), `pages/Settings.tsx` | PASS 2026-11-22 (M1-T06..T08) |
 | FR-02 | Invoice and customer CSV import | — | P0 | M2 | US-03, US-04; FR-02 ACs | — | NOT RUN |
 | FR-03 | Import validation | — | P0 | M2 | US-04; AT-CU group; FR-03 ACs | — | NOT RUN |
 | FR-04 | Payments recording | — | P0 | M2 | FR-04 ACs; AT-LP group | — | NOT RUN |
@@ -53,14 +53,14 @@
 ## New requirements created by this plan (no PRD ID existed)
 | Req | Description | Source | Milestone |
 |---|---|---|---|
-| REQ-SEC-001 | Every view `security_invoker = true`; RLS tests through every view | Audit C1 | M1 |
+| REQ-SEC-001 | Every view `security_invoker = true`; RLS tests through every view | Audit C1 | M1 · **PASS 2026-11-22 (M1-T03, T04)** |
 | REQ-SEC-002 | Verify Twilio and Resend webhook signatures before use | PRD §9.7 (made testable) | M5, M7 |
-| REQ-OPS-001 | `GET /health` + login-page warm-up + loading placeholders | PRD §9.2 | M1 |
+| REQ-OPS-001 | `GET /health` + login-page warm-up + loading placeholders | PRD §9.2 | M1 · **PASS 2026-11-22 (M1-T10)** |
 | REQ-OPS-002 | "Run daily job now" button (Admin) | PRD §9.6 | M6 |
-| REQ-OPS-003 | Backend connects through the Supabase session pooler | Audit M2 | M1 |
+| REQ-OPS-003 | Backend connects through the Supabase session pooler | Audit M2 | M1 · **PASS 2026-11-22 (M1-T11, cloud session pooler)** |
 | REQ-DATA-001 | Rules module reproduces all 20 fixture results of `reference_rules.py` (chase gate, balances, statuses, and the currency rules updated on 2026-11-22: all ISO currencies with their own decimals) | Testing strategy | M3 |
-| REQ-UI-001 | Design tokens from the approved reference in Tailwind/shadcn | UI gate | M1 |
-| REQ-UI-002 | Every status has a text label; no sideways scroll at 375 px | PRD §8.1 | M1 onward |
+| REQ-UI-001 | Design tokens from the approved reference in Tailwind/shadcn | UI gate | M1 · **PASS 2026-11-22 (tokens in apps/web/src/index.css)** |
+| REQ-UI-002 | Every status has a text label; no sideways scroll at 375 px | PRD §8.1 | M1 onward · **PASS 2026-11-22 (M1-T12; contrast issue I-1-03 open)** |
 | REQ-SAFE-001 | Backend recipient allowlist (account inbox, simulation addresses, joined phones) | PRD C6 + audit H1 | M5 |
 
 ## Terms mapping (PRD v1 → v2)

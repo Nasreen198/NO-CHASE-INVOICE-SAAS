@@ -174,7 +174,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   );
 
   // ---- foreign IDs return 404 and are logged as a security event (FR-01 AC3) ----
-  app.get("/invoices/:id", async (req) =>
+  app.get("/invoices/:id", async (req, reply) =>
     asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
       const { id } = req.params as { id: string };
@@ -188,7 +188,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           action: "cross_tenant_access_refused", reason: "invoice belongs to another business",
         });
       }
-      throw notFound();
+      // Reply 404 without throwing, so the transaction commits and the security event is kept.
+      reply.status(404);
+      return { code: "not_found", message: "Not found", details: null };
     }),
   );
 

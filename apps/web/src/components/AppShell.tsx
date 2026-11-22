@@ -75,6 +75,7 @@ export function AppShell() {
           <nav className="ml-auto flex gap-2 md:hidden" aria-label="Mobile navigation">
             <NavLink to="/" className="rounded-lg bg-card2 px-3 py-1.5 text-xs">Dashboard</NavLink>
             <NavLink to="/settings" className="rounded-lg bg-card2 px-3 py-1.5 text-xs">Settings</NavLink>
+            <button onClick={signOut} className="rounded-lg bg-card2 px-3 py-1.5 text-xs">Log out</button>
           </nav>
           <div className="ml-auto hidden h-[34px] w-[34px] place-items-center rounded-full bg-gradient-to-br from-accent2 to-warn font-bold text-[#111] md:grid" aria-hidden>
             {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}

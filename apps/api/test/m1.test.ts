@@ -231,14 +231,21 @@ describe("M1-T10: health endpoint for the warm-up call", () => {
 });
 
 describe("M1-T11: pg-boss runs a job once", () => {
-  it("a queued no-op job completes", async () => {
+  it("a queued no-op job completes exactly once (on whichever worker picks it up)", async () => {
     const jobs = await startJobs(localStack().dbUrl, () => undefined);
     try {
       const id = await jobs.enqueueNoop();
       expect(id).toBeTruthy();
-      const deadline = Date.now() + 20_000;
-      while (!jobs.completed.includes(id!) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 250));
-      expect(jobs.completed.filter((x) => x === id)).toHaveLength(1);
+      // Another worker (e.g. a running dev API) may take the job: that is correct behaviour,
+      // so the check is the job's state in the database, not this process's own list.
+      let job = await jobs.boss.getJobById("noop", id!);
+      const deadline = Date.now() + 30_000;
+      while (job?.state !== "completed" && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 500));
+        job = await jobs.boss.getJobById("noop", id!);
+      }
+      expect(job?.state).toBe("completed");
+      expect(job?.retryCount).toBe(0);
     } finally {
       await jobs.stop();
     }
