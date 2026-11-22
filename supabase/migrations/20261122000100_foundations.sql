@@ -20,9 +20,6 @@ begin
 end $$;
 grant api_user to postgres;
 grant usage on schema public to api_user;
-grant usage on schema auth to api_user;
-grant execute on function auth.uid() to api_user;
-grant execute on function auth.jwt() to api_user;
 
 -- ---------- enums ----------
 create type public.member_role as enum ('admin', 'member', 'viewer');
@@ -62,17 +59,23 @@ create table public.memberships (
 );
 create index on public.memberships (business_id);
 
--- helpers (security definer, in a schema the API layer does not expose)
+-- helpers (in a schema the Data API does not expose)
+-- current_user_id(): the signed-in user's id from the JWT claims. Same result as auth.uid(), but works for
+-- api_user too without access to Supabase's internal auth schema (which differs between local and cloud).
+create or replace function private.current_user_id() returns uuid
+  language sql stable set search_path = '' as
+$$ select nullif(current_setting('request.jwt.claims', true)::json ->> 'sub', '')::uuid $$;
+
 create or replace function private.my_business_id() returns uuid
   language sql stable security definer set search_path = '' as
-$$ select business_id from public.memberships where user_id = (select auth.uid()) $$;
+$$ select business_id from public.memberships where user_id = (select private.current_user_id()) $$;
 
 create or replace function private.my_role() returns public.member_role
   language sql stable security definer set search_path = '' as
-$$ select role from public.memberships where user_id = (select auth.uid()) $$;
+$$ select role from public.memberships where user_id = (select private.current_user_id()) $$;
 
 grant usage on schema private to authenticated, api_user;
-grant execute on function private.my_business_id(), private.my_role() to authenticated, api_user;
+grant execute on function private.current_user_id(), private.my_business_id(), private.my_role() to authenticated, api_user;
 
 -- ---------- customers and contacts ----------
 create table public.customers (
@@ -340,14 +343,14 @@ create policy "api: admins update own business" on public.businesses
   for update to api_user using (id = (select private.my_business_id()) and (select private.my_role()) = 'admin')
   with check (id = (select private.my_business_id()));
 create policy "api: any signed-in user creates a business" on public.businesses
-  for insert to api_user with check ((select auth.uid()) is not null);
+  for insert to api_user with check ((select private.current_user_id()) is not null);
 
 -- memberships: members see their own business's members; the API adds the creator as admin
 create policy "members read own memberships" on public.memberships
-  for select to authenticated, api_user using (business_id = (select private.my_business_id()) or user_id = (select auth.uid()));
+  for select to authenticated, api_user using (business_id = (select private.my_business_id()) or user_id = (select private.current_user_id()));
 create policy "api: creator becomes admin of a new business" on public.memberships
   for insert to api_user with check (
-    user_id = (select auth.uid()) and role = 'admin'
+    user_id = (select private.current_user_id()) and role = 'admin'
     and not exists (select 1 from public.memberships m where m.business_id = memberships.business_id)
   );
 
@@ -381,7 +384,7 @@ alter table public.audit_events enable row level security;
 create policy "members read own audit" on public.audit_events
   for select to authenticated, api_user using (business_id = (select private.my_business_id()));
 create policy "api: append audit" on public.audit_events
-  for insert to api_user with check (business_id = (select private.my_business_id()) and actor = (select auth.uid()));
+  for insert to api_user with check (business_id = (select private.my_business_id()) and actor = (select private.current_user_id()));
 grant select on public.audit_events to authenticated;
 grant select, insert on public.audit_events to api_user;
 grant usage on sequence public.audit_events_id_seq to api_user;

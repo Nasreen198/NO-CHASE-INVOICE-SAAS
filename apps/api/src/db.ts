@@ -3,8 +3,28 @@ import pg from "pg";
 export type Db = pg.Pool;
 export type Tx = pg.PoolClient;
 
-export function createPool(databaseUrl: string): Db {
-  return new pg.Pool({ connectionString: databaseUrl, max: 5 });
+/**
+ * TLS for cloud databases. If DATABASE_CA_CERT (Supabase's CA certificate, PEM text) is set, the server
+ * certificate is verified; otherwise the connection is encrypted but the server is not verified (demo only).
+ */
+export function sslFor(url: string): pg.ConnectionConfig["ssl"] {
+  const local = url.includes("127.0.0.1") || url.includes("localhost");
+  if (local) return undefined;
+  const ca = process.env.DATABASE_CA_CERT;
+  if (ca) return { ca, rejectUnauthorized: true };
+  if (process.env.NODE_ENV !== "test") {
+    console.warn("DATABASE_CA_CERT not set: database connection is encrypted but the server certificate is not verified");
+  }
+  return { rejectUnauthorized: false };
+}
+
+/** Strip sslmode from the URL so the explicit ssl setting above is the one that applies. */
+function cleanUrl(url: string): string {
+  return url.replace(/([?&])sslmode=[^&]*&?/, "$1").replace(/[?&]$/, "");
+}
+
+export function createPool(databaseUrl: string, max = 5): Db {
+  return new pg.Pool({ connectionString: cleanUrl(databaseUrl), max, ssl: sslFor(databaseUrl) });
 }
 
 /**

@@ -48,7 +48,7 @@ function isValidTimeZone(tz: string): boolean {
 
 async function loadMembership(tx: Tx): Promise<Membership | null> {
   const { rows } = await tx.query<{ business_id: string; role: Role }>(
-    "select business_id, role from public.memberships where user_id = auth.uid()",
+    "select business_id, role from public.memberships where user_id = private.current_user_id()",
   );
   return rows[0] ? { businessId: rows[0].business_id, role: rows[0].role } : null;
 }

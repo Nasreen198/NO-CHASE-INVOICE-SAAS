@@ -1,11 +1,17 @@
 /**
- * Test helpers for the LOCAL Supabase stack (`npx supabase start`, Docker).
- * Never point these at the cloud project: they create users and data.
+ * Test helpers. Tests run against a Supabase project used ONLY for tests:
+ *   - preferred (no Docker): a free cloud project "nochase-test", configured in apps/api/.env.test
+ *     (copy apps/api/env.test.example; that file is git-ignored and holds the test project's keys);
+ *   - alternative: the local Docker stack (`npx supabase start`) when no .env.test exists.
+ * Guards: the test project must be named explicitly and must not be the demo project.
+ * These helpers create users and data, so never point them at a project with real data.
  */
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import pg from "pg";
+import { createPool } from "../src/db.js";
 
 export interface LocalStack {
   apiUrl: string;
@@ -16,16 +22,40 @@ export interface LocalStack {
 
 let cached: LocalStack | undefined;
 
-export function localStack(): LocalStack {
-  if (cached) return cached;
+function fromEnvFile(): LocalStack | undefined {
+  const file = resolve(import.meta.dirname, "../.env.test");
+  if (!existsSync(file)) return undefined;
+  process.loadEnvFile(file);
+  const e = process.env;
+  const ref = e.TEST_PROJECT_REF ?? "";
+  const apiUrl = (e.TEST_SUPABASE_URL ?? "").replace(/\/$/, "");
+  if (e.TEST_DATA_ALLOWED !== "yes") throw new Error("Set TEST_DATA_ALLOWED=yes in .env.test to confirm this is a test-only project");
+  if (!ref || !apiUrl.includes(ref)) throw new Error("TEST_SUPABASE_URL must contain TEST_PROJECT_REF");
+  if (e.DEMO_PROJECT_REF && e.DEMO_PROJECT_REF === ref) throw new Error("Refusing to run tests against the demo project");
+  for (const k of ["TEST_DATABASE_URL", "TEST_ANON_KEY", "TEST_SERVICE_ROLE_KEY"]) {
+    if (!e[k]) throw new Error(`Missing ${k} in .env.test`);
+  }
+  if (!e.TEST_DATABASE_URL!.includes(ref)) throw new Error("TEST_DATABASE_URL must belong to the test project");
+  return { apiUrl, dbUrl: e.TEST_DATABASE_URL!, anonKey: e.TEST_ANON_KEY!, serviceKey: e.TEST_SERVICE_ROLE_KEY! };
+}
+
+function fromDocker(): LocalStack {
   const root = resolve(import.meta.dirname, "../../..");
   const out = execSync("npx supabase status -o json", { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const s = JSON.parse(out.slice(out.indexOf("{"))) as Record<string, string>;
   const apiUrl = s.API_URL ?? "";
-  const dbUrl = s.DB_URL ?? "";
-  if (!apiUrl.includes("127.0.0.1") && !apiUrl.includes("localhost")) throw new Error("Refusing to run tests against a non-local Supabase");
-  cached = { apiUrl, dbUrl, anonKey: s.ANON_KEY ?? s.PUBLISHABLE_KEY ?? "", serviceKey: s.SERVICE_ROLE_KEY ?? s.SECRET_KEY ?? "" };
+  if (!apiUrl.includes("127.0.0.1") && !apiUrl.includes("localhost")) throw new Error("Refusing: Docker stack is not local");
+  return { apiUrl, dbUrl: s.DB_URL ?? "", anonKey: s.ANON_KEY ?? s.PUBLISHABLE_KEY ?? "", serviceKey: s.SERVICE_ROLE_KEY ?? s.SECRET_KEY ?? "" };
+}
+
+export function localStack(): LocalStack {
+  cached ??= fromEnvFile() ?? fromDocker();
   return cached;
+}
+
+/** Same TLS rules as the app (see src/db.ts). */
+export function poolFor(url: string, max = 3): pg.Pool {
+  return createPool(url, max);
 }
 
 export const runId = randomUUID().slice(0, 8);
@@ -37,7 +67,12 @@ export async function createUser(label: string): Promise<{ id: string; email: st
   const password = `pw-${randomUUID()}`;
   const admin = await fetch(`${st.apiUrl}/auth/v1/admin/users`, {
     method: "POST",
-    headers: { apikey: st.serviceKey, Authorization: `Bearer ${st.serviceKey}`, "Content-Type": "application/json" },
+    // New-style secret keys (sb_secret_...) go only in `apikey`; legacy service_role JWTs also as Bearer.
+    headers: {
+      apikey: st.serviceKey,
+      ...(st.serviceKey.startsWith("sb_") ? {} : { Authorization: `Bearer ${st.serviceKey}` }),
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify({ email, password, email_confirm: true }),
   });
   if (!admin.ok) throw new Error(`create user failed: ${admin.status} ${await admin.text()}`);
@@ -54,7 +89,7 @@ export async function createUser(label: string): Promise<{ id: string; email: st
 
 /** Owner connection (bypasses RLS) for seeding and inspection only. */
 export function ownerPool(): pg.Pool {
-  return new pg.Pool({ connectionString: localStack().dbUrl, max: 3 });
+  return poolFor(localStack().dbUrl);
 }
 
 /** Run a query as the browser would: role `authenticated` with the user's claims. */
