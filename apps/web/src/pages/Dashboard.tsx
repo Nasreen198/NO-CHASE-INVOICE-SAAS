@@ -11,9 +11,9 @@ export function Dashboard() {
   return (
     <div className="grid gap-2.5 lg:grid-cols-[1fr_1fr_2fr]">
       <Panel className="bg-accent">
-        <PanelTitle aside={<span className="text-[#ffe3d8]">›</span>}><span className="text-[#ffe3d8]">Needs you today</span></PanelTitle>
-        <p className="text-[34px] font-semibold leading-none tracking-tight">0</p>
-        <p className="mt-2 text-[11px] text-[#ffe3d8]">Nothing yet. Import invoices to get started.</p>
+        <PanelTitle aside={<span className="text-on-accent">›</span>}><span className="text-on-accent">Needs you today</span></PanelTitle>
+        <p className="text-[34px] font-semibold leading-none tracking-tight text-white">0</p>
+        <p className="mt-2 text-[11px] text-on-accent">Nothing yet. Import invoices to get started.</p>
       </Panel>
       <Panel>
         <PanelTitle aside="30 days">Paid after reminder</PanelTitle>

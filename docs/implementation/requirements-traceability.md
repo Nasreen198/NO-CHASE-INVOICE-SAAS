@@ -60,7 +60,7 @@
 | REQ-OPS-003 | Backend connects through the Supabase session pooler | Audit M2 | M1 · **PASS 2026-11-22 (M1-T11, cloud session pooler)** |
 | REQ-DATA-001 | Rules module reproduces all 20 fixture results of `reference_rules.py` (chase gate, balances, statuses, and the currency rules updated on 2026-11-22: all ISO currencies with their own decimals) | Testing strategy | M3 |
 | REQ-UI-001 | Design tokens from the approved reference in Tailwind/shadcn | UI gate | M1 · **PASS 2026-11-22 (tokens in apps/web/src/index.css)** |
-| REQ-UI-002 | Every status has a text label; no sideways scroll at 375 px | PRD §8.1 | M1 onward · **PASS 2026-11-22 (M1-T12; contrast issue I-1-03 open)** |
+| REQ-UI-002 | Every status has a text label; no sideways scroll at 375 px | PRD §8.1 | M1 onward · **PASS 2026-11-22 (M1-T12, T13; contrast fixed, I-1-03)** |
 | REQ-SAFE-001 | Backend recipient allowlist (account inbox, simulation addresses, joined phones) | PRD C6 + audit H1 | M5 |
 
 ## Terms mapping (PRD v1 → v2)

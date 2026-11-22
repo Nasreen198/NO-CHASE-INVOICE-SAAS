@@ -24,7 +24,20 @@ function cleanUrl(url: string): string {
 }
 
 export function createPool(databaseUrl: string, max = 5): Db {
-  return new pg.Pool({ connectionString: cleanUrl(databaseUrl), max, ssl: sslFor(databaseUrl) });
+  const pool = new pg.Pool({
+    connectionString: cleanUrl(databaseUrl),
+    max,
+    ssl: sslFor(databaseUrl),
+    keepAlive: true,
+    // Close idle connections before the cloud pooler drops them.
+    idleTimeoutMillis: 30_000,
+  });
+  // An idle connection can be reset by the server or pooler (ECONNRESET). Without this handler,
+  // node-postgres re-emits the error and Node exits the whole process. The pool replaces the connection.
+  pool.on("error", (err) => {
+    console.warn(`database connection dropped (will reconnect): ${err.message}`);
+  });
+  return pool;
 }
 
 /**

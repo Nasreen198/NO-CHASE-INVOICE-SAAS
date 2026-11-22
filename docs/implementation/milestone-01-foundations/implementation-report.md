@@ -30,6 +30,9 @@
 3. **Security event lost:** the cross-tenant audit event was rolled back with the 404 error. The route now replies 404 without throwing, so the event is committed.
 4. **Job test assumption:** with a second worker running, another process completed the job. The test now checks the job state in the database (correct "runs once" behaviour).
 5. **No log-out on phones:** added to the phone menu.
+6. **API crash on a dropped idle connection (ECONNRESET):** the cloud pooler closes idle connections; without a pool error handler Node exits. Fixed (error handler, keep-alive, idle timeout) with a regression test.
+7. **Colour contrast:** three mockup colours failed WCAG AA for small text. Fixed with your approval (dim `#82828b`, near-black `#111` on orange); mockup file updated to match.
+8. **"Failed to fetch" message:** replaced with a plain explanation when the server can't be reached.
 
 ## Remaining issues
-See `issues.md`: colour contrast (needs your decision), Render deploy (blocked), request latency from India to the EU database during local development, database CA certificate not yet configured.
+See `issues.md`: Render deploy (blocked), request latency from India to the EU database during local development, database CA certificate not yet configured.

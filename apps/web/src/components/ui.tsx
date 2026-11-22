@@ -5,7 +5,7 @@ import { cn } from "../lib/cn";
 type Variant = "primary" | "accent" | "ghost";
 const variants: Record<Variant, string> = {
   primary: "bg-ink text-[#111] hover:bg-white",
-  accent: "bg-accent text-white hover:bg-accent2",
+  accent: "bg-accent text-on-accent hover:bg-accent2",
   ghost: "bg-card2 text-ink hover:bg-line",
 };
 
@@ -63,7 +63,7 @@ export function Field({ label, hint, children, htmlFor }: { label: string; hint?
 export function Pill({ tone = "neutral", children }: { tone?: "neutral" | "accent" | "warn" | "ok"; children: ReactNode }) {
   const tones = {
     neutral: "bg-card2 text-ink",
-    accent: "bg-accent text-white",
+    accent: "bg-accent text-on-accent",
     warn: "bg-warn/15 text-warn",
     ok: "bg-ok/15 text-ok",
   };

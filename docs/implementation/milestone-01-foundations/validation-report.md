@@ -31,5 +31,7 @@
 - **Regressions:** none; earlier checks unchanged.
 - **Risk for later milestones:** every new view must be `security_invoker` and every new table needs explicit SELECT grants and policies (pattern documented in the migration). Cloud latency during local development makes screens feel slow (1–3 s); expected to drop sharply once the API runs in the EU.
 
-## Decision needed from you
-- **Colour contrast (issue I-1-03):** three colours from the approved mockup fail WCAG AA for small text. See issues.md for the proposed minimal fix.
+## Follow-up fixes (2026-11-22, same day)
+- **Colour contrast (I-1-03):** resolved with your approval; all text colour pairs now meet WCAG AA.
+- **API crash on dropped idle connection (I-1-08):** fixed, with a regression test.
+- **Network error message:** now plain language.
