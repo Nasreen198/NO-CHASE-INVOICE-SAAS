@@ -12,9 +12,11 @@
 - **Approver:** Razeen Shaheed.
 
 ## Executive Result
-**🔴 MILESTONE FAILED: DO NOT PROCEED** (for now). Two things are still open:
-1. **Live deploy not yet verified (V1-03).** The cause is confirmed and fixed: Render's build left out TypeScript. A clean install reproduced it, and the fix was verified the same way. But the live API has not been seen answering yet.
-2. **One decision is needed (V1-05):** how the API connects to the database.
+**🔴 MILESTONE FAILED: DO NOT PROCEED** (for now), with only two items left:
+1. **One decision is needed (D17 / V1-05):** how the API logs in to the database. This decides how every Milestone 2 write route is built.
+2. **One live sign-in by Nasreen** with a demo user, to confirm the full sign-in flow on the deployed site.
+
+**The live deploy is now verified (V1-03 fixed, 2026-11-23).** After the fixes were merged, Render rebuilt the API, and it answered within about 60 seconds. The live website shows "Server ready". Anonymous live checks pass: 401 with the agreed error shape, CORS allows only the real site, clean 404s, rate-limit headers, and API security headers.
 
 Everything else that needed no decision is fixed and tested: the cross-business database links (P1), the pool deadlock (P1) and the broken rate limits (P2) among them. Once the redeploy answers and V1-05 is decided, a short re-audit is expected to reach 🟡.
 
@@ -33,14 +35,14 @@ Everything else that needed no decision is fixed and tested: the cross-business 
 | NFR-AUTHZ | `requireRole` plus RLS `my_role()` | M1-T02/T07 | PASS | Probes and tests |
 | NFR-TENANT | business_id, RLS, composite foreign keys, `security_invoker` view | M1-T03/T04, V1-01 tests | PASS (after fix) | See FR-01 AC3 |
 | REQ-SEC-001: views `security_invoker`; RLS through views | `invoice_balances` | M1-T04 | PASS | Catalog check; view join now also checks business_id |
-| REQ-OPS-001: `/health`, warm-up, loading states | `/health` (no database, no rate limit), `Login.tsx` | M1-T10 | PASS (code) / **BLOCKED (live)** | Live API not yet answering (V1-03) |
+| REQ-OPS-001: `/health`, warm-up, loading states | `/health` (no database, no rate limit), `Login.tsx` | M1-T10 | PASS (live) | Live `/health` 200; live login page shows "Server ready" (2026-11-23) |
 | REQ-OPS-003: session pooler, pg-boss | `jobs.ts`, `db.ts` | M1-T11 | PASS | Job completes once with two workers running |
 | REQ-UI-001: tokens in Tailwind / shadcn | `index.css` @theme, `ui.tsx` | — | PARTIAL | Tokens match; hand-written primitives instead of shadcn/ui CLI (needs approval, see assumptions) |
 | REQ-UI-002: text labels; no sideways scroll at 375 px | Pills, "Soon" labels, layouts | M1-T12/T13 | PASS | Five viewport widths checked; status never shown by colour alone |
 | Milestone scope: CI | `.github/workflows/ci.yml` | — | PASS (after fix) | Reproduces Render's install and build; runs tests that need no database secrets |
-| Milestone scope: deploy to Render | `render.yaml` | — | **FAIL until the live check passes** | V1-03 |
+| Milestone scope: deploy to Render | `render.yaml` | — | PASS (anonymous checks) / sign-in pending | API and website live; signed-in live flow needs Nasreen's demo login |
 
-**Summary:** 13 of 18 PASS (4 of them after fixes), 3 PARTIAL, 1 NOT IMPLEMENTED (pending a decision), 1 FAIL (live deploy, fix awaiting verification).
+**Summary:** 15 of 18 PASS (5 of them after fixes), 2 PARTIAL (pending decisions D19 and the shadcn/dependency approval D21), 1 NOT IMPLEMENTED (pending decision D18). The live sign-in check is still to do.
 
 ## Functional Testing
 - **API:** 75/75 tests (47 original, 20 audit regressions, 7 token rules, 1 pool robustness), run against the test project.
@@ -67,8 +69,8 @@ Everything else that needed no decision is fixed and tested: the cross-business 
 - **Supabase database:** through the session pooler with TLS. The server certificate is **not yet verified**, because `DATABASE_CA_CERT` isn't set (I-1-05).
 - **pg-boss:** runs exactly once across workers; starts after the API is listening, with retries.
 - **Render:**
-  - The static site is live, with security headers and SPA routing.
-  - The API is not live yet (V1-03).
+  - Both services are live: the static site (security headers, SPA routing) and the API (health, CORS restricted to the site, rate limits, security headers).
+  - The build fix (V1-03) is verified live.
   - The Blueprint's internal-hostname mistake was found and fixed on 2026-11-22.
 - **Docs:** `integration.md` updated with the Render facts.
 
@@ -170,7 +172,7 @@ Waiting for Nasreen or Razeen:
 
 ## Issues Fixed
 - **P1:** V1-01 (cross-business links), V1-02 (deadlock).
-- **V1-03:** the build fix, reproduced and verified locally; live check pending.
+- **V1-03:** the build fix, reproduced in a clean install and **verified live** on 2026-11-23.
 - **P2:** V1-04 (rate limits).
 - **Partly fixed:**
   - V1-06: home currency checked; invoice currency → M2
@@ -180,14 +182,14 @@ Waiting for Nasreen or Razeen:
 - **Fixed:** V1-07, V1-08, V1-10, V1-11, V1-14, V1-16, V1-18, V1-19, V1-20, V1-21, the phone header and the checkbox.
 
 ## Remaining Issues
-- **P1 V1-03:** live verification after the redeploy.
+- **Live sign-in:** one sign-in on the deployed site by Nasreen with a demo user.
 - **P2 V1-05:** decision.
 - **P2 V1-06:** the invoice currency table, carried into M2 as its first task.
 - **P3 V1-09:** decision.
 - **P4:** V1-17 (decision); the CA certificate (I-1-05); Content-Security-Policy; the 1920 px width; axe in Playwright; fonts (decision).
 
 ## Risk Assessment
-- **Highest risk if the next milestone started now:** the live API is unverified (V1-03), so nothing can be shown live.
+- **Highest risk if the next milestone started now:** Milestone 2 adds the first write routes, and how they reach the database depends on D17.
 - **Data-safety risk:** now low. The database refuses cross-business links, and imports in M2 will rely on that.
 - **Security posture:** depends on V1-05. If the API keeps the owner login, one missing `withUser` in a later route would bypass RLS.
 
@@ -198,9 +200,9 @@ Updated in `requirements-traceability.md`: FR-01 (partial: invites), FR-22 (part
 🔴 **MILESTONE FAILED: DO NOT PROCEED**
 
 **To re-run the audit:**
-1. The fixes are merged and Render has redeployed, and `https://nochase-api.onrender.com/health` answers.
-2. Nasreen signs in once on the live site with a demo user.
-3. A decision is taken on V1-05 (and ideally on V1-09, V1-17 and the assumptions).
+1. ~~The fixes are merged and Render has redeployed, and the live API answers~~ **Done 2026-11-23.**
+2. Nasreen signs in once on the live site with a demo user, created in the demo project's Supabase dashboard.
+3. A decision on **D17** (and ideally on D18–D21).
 
 ## Permission to Proceed
 **NO**
