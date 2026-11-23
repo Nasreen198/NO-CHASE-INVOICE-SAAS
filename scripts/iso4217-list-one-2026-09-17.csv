@@ -1,0 +1,179 @@
+code,minor_units,is_fund,name
+AED,2,N,UAE Dirham
+AFN,2,N,Afghani
+ALL,2,N,Lek
+AMD,2,N,Armenian Dram
+AOA,2,N,Kwanza
+ARS,2,N,Argentine Peso
+AUD,2,N,Australian Dollar
+AWG,2,N,Aruban Florin
+AZN,2,N,Azerbaijan Manat
+BAM,2,N,Convertible Mark
+BBD,2,N,Barbados Dollar
+BDT,2,N,Taka
+BHD,3,N,Bahraini Dinar
+BIF,0,N,Burundi Franc
+BMD,2,N,Bermudian Dollar
+BND,2,N,Brunei Dollar
+BOB,2,N,Boliviano
+BOV,2,Y,Mvdol
+BRL,2,N,Brazilian Real
+BSD,2,N,Bahamian Dollar
+BTN,2,N,Ngultrum
+BWP,2,N,Pula
+BYN,2,N,Belarusian Ruble
+BZD,2,N,Belize Dollar
+CAD,2,N,Canadian Dollar
+CDF,2,N,Congolese Franc
+CHE,2,Y,WIR Euro
+CHF,2,N,Swiss Franc
+CHW,2,Y,WIR Franc
+CLF,4,Y,Unidad de Fomento
+CLP,0,N,Chilean Peso
+CNY,2,N,Yuan Renminbi
+COP,2,N,Colombian Peso
+COU,2,Y,Unidad de Valor Real
+CRC,2,N,Costa Rican Colon
+CUP,2,N,Cuban Peso
+CVE,2,N,Cabo Verde Escudo
+CZK,2,N,Czech Koruna
+DJF,0,N,Djibouti Franc
+DKK,2,N,Danish Krone
+DOP,2,N,Dominican Peso
+DZD,2,N,Algerian Dinar
+EGP,2,N,Egyptian Pound
+ERN,2,N,Nakfa
+ETB,2,N,Ethiopian Birr
+EUR,2,N,Euro
+FJD,2,N,Fiji Dollar
+FKP,2,N,Falkland Islands Pound
+GBP,2,N,Pound Sterling
+GEL,2,N,Lari
+GHS,2,N,Ghana Cedi
+GIP,2,N,Gibraltar Pound
+GMD,2,N,Dalasi
+GNF,0,N,Guinean Franc
+GTQ,2,N,Quetzal
+GYD,2,N,Guyana Dollar
+HKD,2,N,Hong Kong Dollar
+HNL,2,N,Lempira
+HTG,2,N,Gourde
+HUF,2,N,Forint
+IDR,2,N,Rupiah
+ILS,2,N,New Israeli Sheqel
+INR,2,N,Indian Rupee
+IQD,3,N,Iraqi Dinar
+IRR,2,N,Iranian Rial
+ISK,0,N,Iceland Krona
+JMD,2,N,Jamaican Dollar
+JOD,3,N,Jordanian Dinar
+JPY,0,N,Yen
+KES,2,N,Kenyan Shilling
+KGS,2,N,Som
+KHR,2,N,Riel
+KMF,0,N,Comorian Franc
+KPW,2,N,North Korean Won
+KRW,0,N,Won
+KWD,3,N,Kuwaiti Dinar
+KYD,2,N,Cayman Islands Dollar
+KZT,2,N,Tenge
+LAK,2,N,Lao Kip
+LBP,2,N,Lebanese Pound
+LKR,2,N,Sri Lanka Rupee
+LRD,2,N,Liberian Dollar
+LSL,2,N,Loti
+LYD,3,N,Libyan Dinar
+MAD,2,N,Moroccan Dirham
+MDL,2,N,Moldovan Leu
+MGA,2,N,Malagasy Ariary
+MKD,2,N,Denar
+MMK,2,N,Kyat
+MNT,2,N,Tugrik
+MOP,2,N,Pataca
+MRU,2,N,Ouguiya
+MUR,2,N,Mauritius Rupee
+MVR,2,N,Rufiyaa
+MWK,2,N,Malawi Kwacha
+MXN,2,N,Mexican Peso
+MXV,2,Y,Mexican Unidad de Inversion (UDI)
+MYR,2,N,Malaysian Ringgit
+MZN,2,N,Mozambique Metical
+NAD,2,N,Namibia Dollar
+NGN,2,N,Naira
+NIO,2,N,Cordoba Oro
+NOK,2,N,Norwegian Krone
+NPR,2,N,Nepalese Rupee
+NZD,2,N,New Zealand Dollar
+OMR,3,N,Rial Omani
+PAB,2,N,Balboa
+PEN,2,N,Sol
+PGK,2,N,Kina
+PHP,2,N,Philippine Peso
+PKR,2,N,Pakistan Rupee
+PLN,2,N,Zloty
+PYG,0,N,Guarani
+QAR,2,N,Qatari Rial
+RON,2,N,Romanian Leu
+RSD,2,N,Serbian Dinar
+RUB,2,N,Russian Ruble
+RWF,0,N,Rwanda Franc
+SAR,2,N,Saudi Riyal
+SBD,2,N,Solomon Islands Dollar
+SCR,2,N,Seychelles Rupee
+SDG,2,N,Sudanese Pound
+SEK,2,N,Swedish Krona
+SGD,2,N,Singapore Dollar
+SHP,2,N,Saint Helena Pound
+SLE,2,N,Leone
+SOS,2,N,Somali Shilling
+SRD,2,N,Surinam Dollar
+SSP,2,N,South Sudanese Pound
+STN,2,N,Dobra
+SVC,2,N,El Salvador Colon
+SYP,2,N,Syrian Pound
+SZL,2,N,Lilangeni
+THB,2,N,Baht
+TJS,2,N,Somoni
+TMT,2,N,Turkmenistan New Manat
+TND,3,N,Tunisian Dinar
+TOP,2,N,Pa’anga
+TRY,2,N,Turkish Lira
+TTD,2,N,Trinidad and Tobago Dollar
+TWD,2,N,New Taiwan Dollar
+TZS,2,N,Tanzanian Shilling
+UAH,2,N,Hryvnia
+UGX,0,N,Uganda Shilling
+USD,2,N,US Dollar
+USN,2,Y,US Dollar (Next day)
+UYI,0,Y,Uruguay Peso en Unidades Indexadas (UI)
+UYU,2,N,Peso Uruguayo
+UYW,4,Y,Unidad Previsional
+UZS,2,N,Uzbekistan Sum
+VED,2,N,Bolívar Soberano
+VES,2,N,Bolívar Soberano
+VND,0,N,Dong
+VUV,0,N,Vatu
+WST,2,N,Tala
+XAD,2,Y,Arab Accounting Dinar
+XAF,0,N,CFA Franc BEAC
+XAG,N.A.,N,Silver
+XAU,N.A.,N,Gold
+XBA,N.A.,N,Bond Markets Unit European Composite Unit (EURCO)
+XBB,N.A.,N,Bond Markets Unit European Monetary Unit (E.M.U.-6)
+XBC,N.A.,N,Bond Markets Unit European Unit of Account 9 (E.U.A.-9)
+XBD,N.A.,N,Bond Markets Unit European Unit of Account 17 (E.U.A.-17)
+XCD,2,N,East Caribbean Dollar
+XCG,2,N,Caribbean Guilder
+XDR,N.A.,N,SDR (Special Drawing Right)
+XOF,0,N,CFA Franc BCEAO
+XPD,N.A.,N,Palladium
+XPF,0,N,CFP Franc
+XPT,N.A.,N,Platinum
+XSU,N.A.,N,Sucre
+XTS,N.A.,N,Codes specifically reserved for testing purposes
+XUA,N.A.,N,ADB Unit of Account
+XXX,N.A.,N,The codes assigned for transactions where no currency is involved
+YER,2,N,Yemeni Rial
+ZAR,2,N,Rand
+ZMW,2,N,Zambian Kwacha
+ZWG,2,N,Zimbabwe Gold

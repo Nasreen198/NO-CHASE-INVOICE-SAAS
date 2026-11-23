@@ -17,7 +17,7 @@
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
-    "checks": "python scripts/check_task02.py && python scripts/check_task03.py && python scripts/check_task04.py && python scripts/check_nochase_prd.py && python scripts/check_cr09.py"
+    "checks": "python scripts/check_task02.py && python scripts/check_task03.py && python scripts/check_task04.py && python scripts/check_nochase_prd.py && python scripts/check_cr09.py && python scripts/gen_currencies.py --check"
   },
   "devDependencies": {
     "supabase": "^2.40.0"

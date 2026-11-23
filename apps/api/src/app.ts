@@ -7,6 +7,7 @@ import type { AuthUser } from "./auth.js";
 import { withUser, type Db, type Tx } from "./db.js";
 import { ApiError, conflict, forbidden } from "./errors.js";
 import { writeAudit } from "./audit.js";
+import { isMoneyCurrency } from "./currencies.js";
 
 export type Role = "admin" | "member" | "viewer";
 
@@ -32,13 +33,8 @@ export interface AppDeps {
   enqueueNoop?: () => Promise<string | null>;
 }
 
-// ISO 4217 codes that are not money (precious metals, SDR, test/no-currency codes).
-const NOT_MONEY = new Set(["XAU", "XAG", "XPD", "XPT", "XDR", "XTS", "XXX", "XBA", "XBB", "XBC", "XBD", "XSU", "XUA"]);
-const KNOWN_CURRENCIES = new Set(Intl.supportedValuesOf("currency"));
-
-export function isMoneyCurrency(code: string): boolean {
-  return /^[A-Z]{3}$/.test(code) && KNOWN_CURRENCIES.has(code) && !NOT_MONEY.has(code);
-}
+// Money currencies come from the official ISO 4217 list (audit V1-06); the database enforces the same list.
+export { isMoneyCurrency };
 
 function isValidTimeZone(tz: string): boolean {
   try {

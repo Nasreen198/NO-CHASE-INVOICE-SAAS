@@ -1,6 +1,5 @@
-/** Time zones and currencies from the browser's own data (no country default; D7, C9). */
-
-const NOT_MONEY = new Set(["XAU", "XAG", "XPD", "XPT", "XDR", "XTS", "XXX", "XBA", "XBB", "XBC", "XBD", "XSU", "XUA"]);
+/** Time zones from the browser; currencies from the official ISO 4217 list (no country default; D7, C9). */
+import { ISO_CURRENCIES } from "./currencies";
 
 export function browserTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -13,10 +12,8 @@ export function timeZones(current?: string): string[] {
   return [...new Set([...extra, ...all])];
 }
 
-/** All ISO 4217 money currencies the browser knows, labelled with their names. */
+/** All ISO 4217 money currencies (same list as the database), labelled with the browser's names for them. */
 export function currencies(): Array<{ code: string; label: string }> {
   const names = new Intl.DisplayNames(undefined, { type: "currency" });
-  return Intl.supportedValuesOf("currency")
-    .filter((c) => !NOT_MONEY.has(c))
-    .map((code) => ({ code, label: `${code} · ${names.of(code) ?? code}` }));
+  return Object.keys(ISO_CURRENCIES).map((code) => ({ code, label: `${code} · ${names.of(code) ?? code}` }));
 }
