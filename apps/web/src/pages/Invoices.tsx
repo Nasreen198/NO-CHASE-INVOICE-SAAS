@@ -3,23 +3,18 @@ import { Link } from "react-router-dom";
 import { Download, Upload } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
-import { api, ApiError, download, type InvoiceListItem, type Lifecycle } from "../lib/api";
+import { api, ApiError, download, type InvoiceListItem, type InvoiceRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
 
 const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
 
-/** Status as text + colour (REQ-UI-002). Settled with a negative balance is flagged for review (FR-04). */
-function StatusPill({ i }: { i: InvoiceListItem }) {
-  if (i.lifecycle === "settled" && i.balance_minor.startsWith("-")) return <Pill tone="warn">Overpaid: needs review</Pill>;
-  const map: Record<Lifecycle, [string, "neutral" | "accent" | "warn" | "ok"]> = {
-    draft: ["Draft", "neutral"], open: ["Open", "accent"], settled: ["Paid", "ok"], void: ["Void", "neutral"],
-  };
-  const [label, tone] = map[i.lifecycle];
-  return <Pill tone={tone}>{label}</Pill>;
+/** Status from the rules engine: always text plus colour, never colour alone (REQ-UI-002). */
+export function StatusPill({ i }: { i: Pick<InvoiceRow, "status"> }) {
+  return <Pill tone={i.status.tone}>{i.status.label}</Pill>;
 }
 
 /** Today in the business's time zone, as YYYY-MM-DD (the server checks the same way; V2-17). */
-function todayIn(timeZone: string | undefined): string {
+export function todayIn(timeZone: string | undefined): string {
   try {
     return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   } catch {
@@ -29,7 +24,7 @@ function todayIn(timeZone: string | undefined): string {
 const PAGE = 100;
 
 /** FR-04: record a payment, credit note or reversal against one invoice. */
-function PaymentForm({ invoice, onDone, onCancel }: { invoice: InvoiceListItem; onDone: (msg: string) => void; onCancel: () => void }) {
+export function PaymentForm({ invoice, onDone, onCancel }: { invoice: InvoiceListItem; onDone: (msg: string) => void; onCancel: () => void }) {
   const { me } = useAuth();
   const today = todayIn(me?.business?.time_zone);
   const [kind, setKind] = useState("payment");
@@ -63,6 +58,7 @@ function PaymentForm({ invoice, onDone, onCancel }: { invoice: InvoiceListItem; 
           <option value="payment">Payment</option>
           <option value="credit_note">Credit note</option>
           <option value="reversal">Reversal (payment bounced)</option>
+          <option value="credit_reversal">Credit note reversal (undo a wrong credit note)</option>
         </select>
       </Field>
       <Field label={`Amount (${invoice.currency})`} htmlFor={`a-${id}`} hint={invoice.currency_exponent ? `Digits and a dot, up to ${invoice.currency_exponent} decimals` : "Whole numbers only"}>
@@ -87,7 +83,7 @@ function PaymentForm({ invoice, onDone, onCancel }: { invoice: InvoiceListItem; 
 export function Invoices() {
   const { me } = useAuth();
   const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
-  const [items, setItems] = useState<InvoiceListItem[] | null>(null);
+  const [items, setItems] = useState<InvoiceRow[] | null>(null);
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
@@ -107,7 +103,7 @@ export function Invoices() {
     if (q.trim()) params.set("q", q.trim());
     if (status) params.set("status", status);
     try {
-      const r = await api<{ items: InvoiceListItem[]; total: number }>(`/invoices?${params}`);
+      const r = await api<{ items: InvoiceRow[]; total: number }>(`/invoices?${params}`);
       if (ticket !== latest.current) return;
       setItems(r.items);
       setTotal(r.total);
@@ -154,7 +150,7 @@ export function Invoices() {
       ) : null}
       {items && items.length > 0 ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] border-collapse text-left text-[12.5px]">
+          <table className="w-full min-w-[900px] border-collapse text-left text-[12.5px]">
             <caption className="sr-only">Invoices with their balance in each invoice's own currency</caption>
             <thead className="text-[11px] text-dim">
               <tr>
@@ -165,7 +161,7 @@ export function Invoices() {
                 <th scope="col" className="py-2 pr-3 text-right font-medium">Paid</th>
                 <th scope="col" className="py-2 pr-3 text-right font-medium">Credits</th>
                 <th scope="col" className="py-2 pr-3 text-right font-medium">Balance</th>
-                <th scope="col" className="py-2 pr-3 font-medium">Status</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Status and next step</th>
                 {canWrite ? <th scope="col" className="py-2 font-medium"><span className="sr-only">Actions</span></th> : null}
               </tr>
             </thead>
@@ -177,14 +173,17 @@ export function Invoices() {
                 return (
                   <Fragment key={i.id}>
                     <tr className="border-t border-line align-middle">
-                      <td className="py-2.5 pr-3 font-medium">{i.invoice_number}</td>
+                      <td className="py-2.5 pr-3 font-medium"><Link to={`/invoices/${i.id}`} className="underline decoration-line underline-offset-2 hover:text-accent2">{i.invoice_number}</Link></td>
                       <td className="max-w-[220px] truncate py-2.5 pr-3 text-muted" title={i.customer_name}>{i.customer_name}</td>
                       <td className="py-2.5 pr-3 text-muted">{i.due_date ?? "–"}</td>
                       <td className="py-2.5 pr-3 text-right tabular-nums">{formatMoney(i.total_minor, i.currency, i.currency_exponent)}</td>
                       <td className="py-2.5 pr-3 text-right tabular-nums text-muted">{formatMoney(received, i.currency, i.currency_exponent)}</td>
-                      <td className="py-2.5 pr-3 text-right tabular-nums text-muted">{i.credit_minor === "0" ? "–" : formatMoney(i.credit_minor, i.currency, i.currency_exponent)}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums text-muted">{(() => { const c = (BigInt(i.credit_minor) - BigInt(i.credit_reversed_minor)).toString(); return c === "0" ? "–" : formatMoney(c, i.currency, i.currency_exponent); })()}</td>
                       <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{formatMoney(i.balance_minor, i.currency, i.currency_exponent)}</td>
-                      <td className="py-2.5 pr-3"><StatusPill i={i} /></td>
+                      <td className="max-w-[260px] py-2.5 pr-3">
+                        <StatusPill i={i} />
+                        <p className="mt-1 text-[11px] leading-snug text-muted">{i.next_step}</p>
+                      </td>
                       {canWrite ? (
                         <td className="py-2.5 text-right">
                           {issued ? <Button variant="ghost" className="px-2.5 py-1.5 text-xs" aria-expanded={paying === i.id} onClick={() => setPaying(paying === i.id ? null : i.id)}>Record payment</Button> : null}

@@ -13,6 +13,12 @@ interface CurrencyOutstanding {
   invoices: number;
   buckets: Record<BucketKey, Bucket>;
 }
+interface NeedsYou {
+  today: string;
+  payments_fresh_on: string | null;
+  count: number;
+  items: Array<{ id: string; invoice_number: string; customer_name: string; next_step: string; status: { label: string } }>;
+}
 export interface Outstanding { today: string; home_currency: string; invoice_count: number; currencies: CurrencyOutstanding[] }
 type BucketKey = "not_due" | "d1_30" | "d31_60" | "d61_90" | "d90_plus";
 
@@ -55,9 +61,11 @@ export function Dashboard() {
   const home = me?.business?.home_currency ?? "USD";
   const [data, setData] = useState<Outstanding | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [needs, setNeeds] = useState<NeedsYou | null>(null);
 
   useEffect(() => {
     api<Outstanding>("/dashboard/outstanding").then(setData).catch((e) => setError(e instanceof Error ? e.message : "Could not load the figures"));
+    api<NeedsYou>("/needs-you-today").then(setNeeds).catch(() => setNeeds(null));
   }, []);
 
   const homeRow = data?.currencies.find((c) => c.currency === home);
@@ -67,11 +75,18 @@ export function Dashboard() {
   return (
     <div className="grid gap-2.5 lg:grid-cols-[1fr_1fr_2fr]">
       <Panel className="bg-accent">
-        <PanelTitle aside={<span className="text-on-accent">›</span>}><span className="text-on-accent">Needs you today</span></PanelTitle>
-        <p className="text-[34px] font-semibold leading-none tracking-tight text-white">–</p>
-        <p className="mt-2 text-[11px] text-on-accent">
-          {hasInvoices ? "Which invoices to chase today comes with the rules engine (next milestone)." : "Import invoices to get started."}
-        </p>
+        <PanelTitle aside={<Link to="/invoices" className="text-on-accent" aria-label="See all invoices">›</Link>}><span className="text-on-accent">Needs you today</span></PanelTitle>
+        <p className="text-[34px] font-semibold leading-none tracking-tight text-white">{needs ? needs.count : "–"}</p>
+        {needs && needs.count > 0 ? (
+          <ul className="mt-3 flex flex-col gap-1.5 text-[11.5px] text-on-accent">
+            {needs.items.slice(0, 3).map((i) => (
+              <li key={i.id}><Link to={`/invoices/${i.id}`} className="font-semibold underline">{i.invoice_number}</Link> · {i.next_step}</li>
+            ))}
+            {needs.count > 3 ? <li>and {needs.count - 3} more</li> : null}
+          </ul>
+        ) : (
+          <p className="mt-2 text-[11px] text-on-accent">{hasInvoices ? "Nothing needs you today." : "Import invoices to get started."}</p>
+        )}
       </Panel>
       <Panel>
         <PanelTitle aside="30 days">Paid after reminder</PanelTitle>

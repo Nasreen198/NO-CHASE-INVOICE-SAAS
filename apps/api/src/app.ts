@@ -9,6 +9,7 @@ import { ApiError, conflict, forbidden, notFound } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { isMoneyCurrency } from "./currencies.js";
 import { LoggedNotFound, registerM2 } from "./routes-m2.js";
+import { registerM3 } from "./routes-m3.js";
 
 export type Role = "admin" | "member" | "viewer";
 
@@ -316,6 +317,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---- Milestone 2: import, payments, invoice list ----
   registerM2(app, { asUser, requireRole });
+  // ---- Milestone 3: rules engine, holds, promises, disputes ----
+  registerM3(app, { asUser, requireRole });
 
   // ---- write routes built in later milestones: role guard is in place now ----
   const later: Array<[string, string, string]> = [

@@ -366,7 +366,7 @@ function snapshot(r: InvoiceRow) {
 
 export const PAYMENT_COLUMNS = ["invoice_number", "amount", "currency", "paid_on", "kind", "reference"] as const;
 const PAYMENT_REQUIRED = ["invoice_number", "amount", "currency", "paid_on"] as const;
-export type PaymentKind = "payment" | "credit_note" | "reversal";
+export type PaymentKind = "payment" | "credit_note" | "reversal" | "credit_reversal";
 
 export interface PaymentRow {
   row: number; invoice_number: string; kind: PaymentKind; amount_minor: bigint; currency: string; exponent: Exponent;
@@ -382,7 +382,7 @@ export function validatePaymentRecords(records: CsvRecord[], today: string) {
     const err = (column: string | null, message: string) => errors.push({ row, column, message });
     for (const c of PAYMENT_REQUIRED) if (!v(c)) err(c, `${c} is required`);
     const kind = (v("kind").toLowerCase() || "payment") as PaymentKind;
-    if (!["payment", "credit_note", "reversal"].includes(kind)) err("kind", "kind must be payment, credit_note or reversal");
+    if (!["payment", "credit_note", "reversal", "credit_reversal"].includes(kind)) err("kind", "kind must be payment, credit_note, reversal or credit_reversal");
     const cur = v("currency") ? checkCurrency(v("currency")) : null;
     if (cur && "error" in cur) err("currency", cur.error);
     let amount: bigint | null = null;
@@ -424,11 +424,15 @@ export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[
   );
   const inv = new Map(invs.map((i) => [i.invoice_number, i]));
   const ids = invs.map((i) => i.id);
-  const { rows: bal } = await tx.query<{ invoice_id: string; balance_minor: string; paid_minor: string; reversed_minor: string }>(
-    "select invoice_id, balance_minor::text, paid_minor::text, reversed_minor::text from public.invoice_balances where invoice_id = any($1::uuid[])",
+  const { rows: bal } = await tx.query<{ invoice_id: string; balance_minor: string; paid_minor: string; reversed_minor: string; credit_minor: string; credit_reversed_minor: string }>(
+    `select invoice_id, balance_minor::text, paid_minor::text, reversed_minor::text, credit_minor::text, credit_reversed_minor::text
+       from public.invoice_balances where invoice_id = any($1::uuid[])`,
     [ids],
   );
-  const state = new Map(bal.map((b) => [b.invoice_id, { balance: BigInt(b.balance_minor), paid: BigInt(b.paid_minor), reversed: BigInt(b.reversed_minor) }]));
+  const state = new Map(bal.map((b) => [b.invoice_id, {
+    balance: BigInt(b.balance_minor), paid: BigInt(b.paid_minor), reversed: BigInt(b.reversed_minor),
+    credit: BigInt(b.credit_minor), creditReversed: BigInt(b.credit_reversed_minor),
+  }]));
   const { rows: prior } = await tx.query<{ k: string }>(
     `select invoice_id || '|' || kind || '|' || amount_minor || '|' || paid_on || '|' || coalesce(reference, '') as k
        from public.payments where invoice_id = any($1::uuid[])`,
@@ -453,9 +457,14 @@ export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[
     if (r.kind === "reversal" && r.amount_minor > s.paid - s.reversed) {
       err("amount", `Reversal is more than the payments recorded (${money(s.paid - s.reversed)})`); continue;
     }
+    // D27: a credit note entered by mistake can be reversed, up to the credits recorded.
+    if (r.kind === "credit_reversal" && r.amount_minor > s.credit - s.creditReversed) {
+      err("amount", `Credit note reversal is more than the credit notes recorded (${money(s.credit - s.creditReversed)})`); continue;
+    }
     seen.add(key);
+    if (r.kind === "credit_reversal") { s.creditReversed += r.amount_minor; s.balance += r.amount_minor; }
     if (r.kind === "payment") { s.paid += r.amount_minor; s.balance -= r.amount_minor; }
-    if (r.kind === "credit_note") s.balance -= r.amount_minor;
+    if (r.kind === "credit_note") { s.credit += r.amount_minor; s.balance -= r.amount_minor; }
     if (r.kind === "reversal") { s.reversed += r.amount_minor; s.balance += r.amount_minor; }
     if (r.kind === "payment" && s.balance < 0n) warnings.push({ row: r.row, message: `${r.invoice_number} will be overpaid by ${money(-s.balance)}: needs review` });
     payments.push({ ...r, invoice_id: i.id });
@@ -479,7 +488,7 @@ export async function applyPayments(tx: Tx, businessId: string, actor: string, s
     `insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
      select $1, $2, 'payment', x.id, 'recorded', x.after from unnest($3::text[], $4::jsonb[]) as x(id, after)`,
     [businessId, actor, rows.map((r) => r.id),
-     p.map((x) => JSON.stringify({ invoice_number: x.invoice_number, kind: x.kind, amount: toDecimal(x.amount_minor, x.exponent), currency: x.currency, paid_on: x.paid_on, reference: x.reference, source }))],
+     p.map((x) => JSON.stringify({ invoice_id: x.invoice_id, invoice_number: x.invoice_number, kind: x.kind, amount: toDecimal(x.amount_minor, x.exponent), currency: x.currency, paid_on: x.paid_on, reference: x.reference, source }))],
   );
   await syncLifecycle(tx, businessId, actor, [...new Set(p.map((x) => x.invoice_id))]);
   return rows;
@@ -489,6 +498,45 @@ export async function applyPayments(tx: Tx, businessId: string, actor: string, s
  * FR-05: an issued invoice is settled exactly when its balance is ≤ 0, and open otherwise.
  * A settled invoice that reopens (e.g. after a reversal) gets a "reopened, needs review" hold (FR-04 edge case).
  */
+/**
+ * FR-10: a payment recorded after a "client says paid" claim closes the claim (verified when the invoice is settled).
+ * FR-09: an open promise is kept once payments recorded since it reach the promised amount (or settle the invoice).
+ */
+async function closeClaimsAndPromises(tx: Tx, businessId: string, actor: string, invoiceIds: string[]) {
+  const { rows: claims } = await tx.query<{ id: string; invoice_id: string; note: string }>(
+    `update public.holds h set released_at = now(),
+            release_note = case when i.lifecycle = 'settled' then 'Verified: payment recorded' else 'Closed: part payment recorded' end
+       from public.invoices i
+      where h.invoice_id = i.id and h.business_id = $1 and h.invoice_id = any($2::uuid[]) and h.type = 'claimed_paid'
+        and h.released_at is null
+        and exists (select 1 from public.payments p where p.invoice_id = h.invoice_id and p.kind = 'payment' and p.created_at >= h.created_at)
+      returning h.id, h.invoice_id, h.release_note as note`,
+    [businessId, invoiceIds],
+  );
+  const { rows: kept } = await tx.query<{ id: string; invoice_id: string }>(
+    `update public.promises pr set status = 'kept', closed_at = now()
+       from public.invoices i
+      where pr.invoice_id = i.id and pr.business_id = $1 and pr.invoice_id = any($2::uuid[]) and pr.status = 'open'
+        and (i.lifecycle = 'settled'
+             or (pr.amount_minor is not null and pr.amount_minor <= (
+                  select coalesce(sum(p.amount_minor), 0) from public.payments p
+                   where p.invoice_id = pr.invoice_id and p.kind = 'payment' and p.created_at >= pr.created_at)))
+      returning pr.id, pr.invoice_id`,
+    [businessId, invoiceIds],
+  );
+  const events = [
+    ...claims.map((c) => ({ entity: "hold", id: c.id, action: "hold_released", after: { invoice_id: c.invoice_id, type: "claimed_paid", note: c.note } })),
+    ...kept.map((k) => ({ entity: "promise", id: k.id, action: "promise_kept", after: { invoice_id: k.invoice_id } })),
+  ];
+  if (events.length) {
+    await tx.query(
+      `insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
+       select $1, $2, x.entity, x.id, x.action, x.after from unnest($3::text[], $4::text[], $5::text[], $6::jsonb[]) as x(entity, id, action, after)`,
+      [businessId, actor, events.map((e) => e.entity), events.map((e) => e.id), events.map((e) => e.action), events.map((e) => JSON.stringify(e.after))],
+    );
+  }
+}
+
 export async function syncLifecycle(tx: Tx, businessId: string, actor: string, invoiceIds: string[]) {
   const { rows } = await tx.query<{ id: string; lifecycle: string }>(
     `with b as (
@@ -510,6 +558,7 @@ export async function syncLifecycle(tx: Tx, businessId: string, actor: string, i
       [businessId, actor, reopened],
     );
   }
+  await closeClaimsAndPromises(tx, businessId, actor, invoiceIds);
   // FR-04: an overpaid invoice is settled and flagged for a person to review (one open task per invoice; V2-12).
   await tx.query(
     `insert into public.followup_tasks (business_id, invoice_id, kind, note)

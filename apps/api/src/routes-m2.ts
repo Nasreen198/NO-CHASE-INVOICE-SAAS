@@ -8,6 +8,7 @@ import { ApiError } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { csvCell } from "./csv.js";
 import { toDecimal } from "./money.js";
+import { evaluateInvoices, evaluationJson } from "./status.js";
 import {
   applyInvoicePlan, applyPayments, businessToday, planInvoiceImport, planPayments, readInvoiceCsv, readPaymentCsv,
   validatePaymentRecords, type InvoicePlan, type PaymentPlan, type RowError,
@@ -101,7 +102,7 @@ async function saveBatch(tx: Tx, businessId: string, actor: string, type: "invoi
 
 const LIST_SQL = `
   select i.id, i.invoice_number, c.name as customer_name, k.email as contact_email, i.currency, i.currency_exponent,
-         i.total_minor::text, b.paid_minor::text, b.credit_minor::text, b.reversed_minor::text, b.balance_minor::text,
+         i.total_minor::text, b.paid_minor::text, b.credit_minor::text, b.reversed_minor::text, b.credit_reversed_minor::text, b.balance_minor::text,
          i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text as lifecycle
     from public.invoices i
     join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
@@ -112,7 +113,7 @@ const LIST_SQL = `
      and ($3::text is null or i.lifecycle::text = $3)`;
 
 /** A foreign id gives 404 like an unknown one, and is logged as a security event (FR-01 AC3; V2-16). */
-async function notFoundLogged(tx: Tx, fn: "invoice_business" | "batch_business", id: string, businessId: string, actor: string): Promise<never> {
+export async function notFoundLogged(tx: Tx, fn: "invoice_business" | "batch_business", id: string, businessId: string, actor: string): Promise<never> {
   const { rows } = await tx.query<{ business_id: string | null }>(`select private.${fn}($1) as business_id`, [id]);
   if (rows[0]?.business_id && rows[0].business_id !== businessId) {
     await writeAudit(tx, {
@@ -242,9 +243,12 @@ export function registerM2(app: FastifyInstance, h: M2Helpers) {
       const offset = Math.max(Number.parseInt(q.offset ?? "0", 10) || 0, 0);
       const search = q.q?.trim() ? `%${q.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
       const status = q.status && ["draft", "open", "settled", "void"].includes(q.status) ? q.status : null;
-      const { rows } = await tx.query(`${LIST_SQL} order by i.due_date nulls last, i.invoice_number limit $4 offset $5`, [mm.businessId, search, status, limit, offset]);
+      const { rows } = await tx.query<{ id: string }>(`${LIST_SQL} order by i.due_date nulls last, i.invoice_number limit $4 offset $5`, [mm.businessId, search, status, limit, offset]);
+      // Milestone 3: each row carries its computed status, reason and next step (FR-06, FR-07).
+      const ev = await evaluateInvoices(tx, mm.businessId, rows.map((r) => r.id));
+      const items = rows.map((r) => ({ ...r, ...evaluationJson(ev.get(r.id)!) }));
       const { rows: count } = await tx.query<{ n: number }>(`select count(*)::int as n from (${LIST_SQL}) x`, [mm.businessId, search, status]);
-      return { items: rows, total: count[0]!.n, limit, offset };
+      return { items, total: count[0]!.n, limit, offset };
     }),
   );
 

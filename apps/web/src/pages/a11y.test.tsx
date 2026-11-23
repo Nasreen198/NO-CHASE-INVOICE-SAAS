@@ -36,11 +36,24 @@ const invoiceList = {
   items: [
     { id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", contact_email: "ap@harbor.example.com",
       currency: "USD", currency_exponent: 2, total_minor: "400000", paid_minor: "100000", credit_minor: "0", reversed_minor: "0", balance_minor: "300000",
-      issue_date: "2026-10-01", due_date: "2026-10-31", po_number: null, lifecycle: "open" },
+      issue_date: "2026-10-01", due_date: "2026-10-31", po_number: null, lifecycle: "open", credit_reversed_minor: "0", status: { code: "partially_paid_overdue", label: "Partially paid: overdue", tone: "accent" }, reason: "No reason recorded", next_step: "Ready to chase: draft a reminder", review_date: "2026-11-23", needs_you_today: true, chase: { allowed: true, reason: "" }, position: "overdue", days_late: 23, active_holds: [] },
     { id: "22222222-2222-2222-2222-222222222222", invoice_number: "INV-016", customer_name: "Sakura Works", contact_email: null,
       currency: "JPY", currency_exponent: 0, total_minor: "125000", paid_minor: "0", credit_minor: "0", reversed_minor: "0", balance_minor: "125000",
-      issue_date: "2026-10-10", due_date: "2026-11-09", po_number: null, lifecycle: "settled" },
+      issue_date: "2026-10-10", due_date: "2026-11-09", po_number: null, lifecycle: "settled", credit_reversed_minor: "0", status: { code: "paid", label: "Paid", tone: "ok" }, reason: "Paid", next_step: "Nothing to do", review_date: null, needs_you_today: false, chase: { allowed: false, reason: "Not open (paid)" }, position: "overdue", days_late: 14, active_holds: [] },
   ],
+};
+
+const needsYou = {
+  today: "2026-11-23", payments_fresh_on: "2026-11-23", count: 1,
+  items: [{ id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", next_step: "Ready to chase: draft a reminder", status: { label: "Partially paid: overdue" } }],
+};
+const detail = {
+  ...invoiceList.items[0], customer_id: "c1", customer_name: "Harbor Logistics",
+  holds: [{ id: "h1", type: "claimed_paid", reason: "Client says paid on 2026-11-20; reference UTR 1", until: "2026-11-27", created_at: "2026-11-20" }],
+  dispute: { id: "d1", reason: "rate", note: "12 hours, not 14", created_at: "2026-11-21" },
+  promise: null,
+  contact: { id: "k1", name: "AP", email: "ap@harbor.example.com", opted_out: false, opted_out_at: null },
+  timeline: [{ at: "2026-11-20T10:00:00", text: "Imported", by: null, reason: null }, { at: "2026-11-21T09:00:00", text: "Dispute opened: rate/hours", by: null, reason: null }],
 };
 
 vi.mock("../auth/AuthProvider", () => ({
@@ -49,7 +62,8 @@ vi.mock("../auth/AuthProvider", () => ({
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/settings" ? settings : path.startsWith("/invoices") ? invoiceList : path === "/dashboard/outstanding" ? outstanding : me)),
+  api: vi.fn(async (path: string) => (path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
+    : path === "/dashboard/outstanding" ? outstanding : path === "/needs-you-today" ? needsYou : me)),
 }));
 
 const { Login } = await import("./Login");
@@ -59,6 +73,7 @@ const { Settings } = await import("./Settings");
 const { AppShell } = await import("../components/AppShell");
 const { Invoices } = await import("./Invoices");
 const { Import } = await import("./Import");
+const { InvoiceDetail } = await import("./InvoiceDetail");
 
 async function violations(container: HTMLElement) {
   const r = await axe.run(container, {
@@ -114,6 +129,16 @@ describe("M1-T13 accessibility (axe-core)", () => {
 
   it("import page inside the app shell has no violations", async () => {
     const { container } = render(inShell(<Import />));
+    expect(await violations(container)).toEqual([]);
+  });
+
+  it("invoice detail (holds, dispute, actions, history) has no violations", async () => {
+    const { container, findByText } = render(
+      <MemoryRouter initialEntries={["/invoices/11111111-1111-1111-1111-111111111111"]}>
+        <Routes><Route element={<AppShell />}><Route path="invoices/:id" element={<InvoiceDetail />} /></Route></Routes>
+      </MemoryRouter>,
+    );
+    await findByText("Why it's unpaid");
     expect(await violations(container)).toEqual([]);
   });
 });

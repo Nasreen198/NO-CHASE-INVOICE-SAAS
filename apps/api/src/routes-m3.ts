@@ -1,0 +1,391 @@
+/**
+ * Milestone 3 routes: holds, promises, disputes, contact opt-out and billing contact, payment-data confirmation,
+ * "Needs you today". Roles are checked before the body is read. Every change writes an audit event that names
+ * the invoice, so the invoice timeline (FR-07) can show it.
+ * Hard stops (FR-18): there is no route that removes a dispute except resolving it, none that undoes an opt-out,
+ * and a "client says paid" hold can be released by a person only after its check date.
+ */
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Tx } from "./db.js";
+import { ApiError } from "./errors.js";
+import { writeAudit } from "./audit.js";
+import { applyPayments, isIsoDate, planPayments, validatePaymentRecords } from "./imports.js";
+import { toDecimal } from "./money.js";
+import { addBusinessDays, addDays, DISPUTE_REASONS } from "./rules.js";
+import { businessContext, evaluateInvoices, evaluationJson } from "./status.js";
+import { notFoundLogged } from "./routes-m2.js";
+
+type Role = "admin" | "member" | "viewer";
+interface Membership { businessId: string; role: Role }
+interface AuthUser { id: string }
+export interface M3Helpers {
+  asUser: <T>(req: FastifyRequest, fn: (tx: Tx, user: AuthUser, m: Membership | null) => Promise<T>) => Promise<T>;
+  requireRole: (m: Membership | null, roles: Role[]) => Membership;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>".]+(\.[^\s@,;<>".]+)+$/;
+const HOLD_TYPES = ["manual", "claimed_paid", "missing_po", "awaiting_client_approval", "wrong_contact"] as const;
+const WRITE_LIMIT = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
+
+const bad = (message: string, field?: string) => new ApiError(400, "validation_failed", message, field ? { field } : undefined);
+const conflict = (code: string, message: string) => new ApiError(409, code, message);
+
+/** Reads a JSON object body with only the allowed string/boolean fields. */
+function readBody(req: FastifyRequest, allowed: Record<string, "string" | "boolean">): Record<string, string | boolean | undefined> {
+  const b = req.body as Record<string, unknown> | null | undefined;
+  if (b !== undefined && b !== null && (typeof b !== "object" || Array.isArray(b))) throw bad("The request body must be a JSON object.");
+  const out: Record<string, string | boolean | undefined> = {};
+  for (const [k, v] of Object.entries(b ?? {})) {
+    if (!(k in allowed)) throw bad(`Unknown field: ${k}.`, k);
+    if (v === null || v === undefined) continue;
+    if (typeof v !== allowed[k]) throw bad(`${k}: please check this value.`, k);
+    out[k] = typeof v === "string" ? v.trim() : (v as boolean);
+  }
+  return out;
+}
+const str = (v: string | boolean | undefined) => (typeof v === "string" && v !== "" ? v : undefined);
+function idParam(req: FastifyRequest, name = "id"): string {
+  const id = (req.params as Record<string, string>)[name] ?? "";
+  if (!UUID.test(id)) throw bad("Id: please check this value.", name);
+  return id;
+}
+
+interface InvoiceRow { id: string; invoice_number: string; customer_id: string; lifecycle: string; balance_minor: string; currency: string; currency_exponent: number }
+async function loadInvoice(tx: Tx, id: string, m: Membership, actor: string, lock = true): Promise<InvoiceRow> {
+  const { rows } = await tx.query<InvoiceRow>(
+    `select i.id, i.invoice_number, i.customer_id, i.lifecycle::text, b.balance_minor::text, i.currency::text, i.currency_exponent
+       from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+      where i.id = $1 and i.business_id = $2`, [id, m.businessId]);
+  if (!rows[0]) await notFoundLogged(tx, "invoice_business", id, m.businessId, actor);
+  if (lock) await tx.query("select 1 from public.invoices where id = $1 for update", [id]);
+  return rows[0]!;
+}
+function requireOpenUnpaid(i: InvoiceRow, what: string) {
+  if (i.lifecycle !== "open" || BigInt(i.balance_minor) <= 0n) throw conflict("not_open", `${what} is only possible on an issued invoice with money owed.`);
+}
+
+/** Plain-language timeline (FR-07 AC3): payments plus every audited change, in date order. */
+async function timeline(tx: Tx, invoiceId: string) {
+  const { rows } = await tx.query<{ at: string; entity: string; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; reason: string | null; actor: string | null }>(
+    `select a.at::text as at, a.entity, a.action, a.before, a.after, a.reason, a.actor::text as actor
+       from public.audit_events a
+      where (a.entity = 'invoice' and a.entity_id = $1::text)
+         or (a.entity in ('payment', 'hold', 'promise', 'dispute', 'contact') and a.after ->> 'invoice_id' = $1::text)
+      order by a.at, a.id`, [invoiceId]);
+  const KIND: Record<string, string> = { payment: "Payment", credit_note: "Credit note", reversal: "Payment reversed (bounced)", credit_reversal: "Credit note reversed" };
+  return rows.map((r) => {
+    const a = r.after ?? {};
+    let text: string;
+    switch (`${r.entity}:${r.action}`) {
+      case "invoice:imported": text = "Imported"; break;
+      case "invoice:updated_by_import": text = `Updated by import: ${Object.keys(a).map((k) => `${k} ${String((r.before ?? {})[k] ?? "–")} → ${String(a[k] ?? "–")}`).join(", ")}`; break;
+      case "invoice:settled": text = "Marked paid (balance reached zero)"; break;
+      case "invoice:reopened": text = "Reopened (balance owed again)"; break;
+      case "payment:recorded": text = `${KIND[String(a.kind)] ?? "Payment"}: ${a.currency} ${a.amount}${a.reference ? ` (ref ${a.reference})` : ""}, on ${a.paid_on}`; break;
+      case "hold:hold_added": text = `Hold added: ${a.label}${a.until ? ` (until ${a.until})` : ""}`; break;
+      case "hold:hold_released": text = `Hold released: ${a.label ?? a.type}${a.note ? `. ${a.note}` : ""}`; break;
+      case "promise:promise_recorded": text = `Promise recorded: ${a.amount ? `${a.currency} ${a.amount}` : "full balance"} by ${a.date}`; break;
+      case "promise:promise_replaced": text = "Earlier promise replaced"; break;
+      case "promise:promise_kept": text = "Promise kept"; break;
+      case "dispute:dispute_opened": text = `Dispute opened: ${a.reason_label}${a.note ? `. ${a.note}` : ""}`; break;
+      case "dispute:dispute_resolved": text = `Dispute resolved: ${a.outcome === "upheld" ? "upheld (client was right)" : "rejected"}${a.note ? `. ${a.note}` : ""}`; break;
+      case "contact:opted_out": text = "Contact opted out of reminders"; break;
+      case "contact:billing_contact_changed": text = `Billing contact changed to ${a.email}`; break;
+      default: text = `${r.entity}: ${r.action}`;
+    }
+    return { at: r.at, text, by: r.actor, reason: r.reason };
+  });
+}
+
+export function registerM3(app: FastifyInstance, h: M3Helpers) {
+  const { asUser, requireRole } = h;
+
+  // ---- invoice detail: facts, computed status, reason, next step, holds and timeline (FR-07) ----
+  app.get("/invoices/:id/detail", async (req) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const id = idParam(req);
+      const inv = await loadInvoice(tx, id, mm, user.id, false);
+      const { rows } = await tx.query(
+        `select i.id, i.invoice_number, i.customer_id, c.name as customer_name, i.currency::text, i.currency_exponent,
+                b.total_minor::text, b.paid_minor::text, b.credit_minor::text, b.reversed_minor::text, b.credit_reversed_minor::text,
+                b.balance_minor::text, i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text
+           from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+           join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
+          where i.id = $1`, [id]);
+      const [holds, dispute, promise, contact, ev] = await Promise.all([
+        tx.query(`select id, type::text, reason, until_date::text as until, created_at::text from public.holds
+                   where invoice_id = $1 and released_at is null order by created_at`, [id]),
+        tx.query(`select id, reason, note, created_at::text from public.disputes where invoice_id = $1 and status = 'open'`, [id]),
+        tx.query(`select id, promised_date::text as date, amount_minor::text, channel from public.promises where invoice_id = $1 and status = 'open'`, [id]),
+        tx.query(`select id, name, email, opted_out, opted_out_at::text from public.contacts
+                   where customer_id = $1 and business_id = $2 and is_billing`, [inv.customer_id, mm.businessId]),
+        evaluateInvoices(tx, mm.businessId, [id]),
+      ]);
+      return {
+        ...rows[0], ...evaluationJson(ev.get(id)!),
+        holds: holds.rows, dispute: dispute.rows[0] ?? null, promise: promise.rows[0] ?? null, contact: contact.rows[0] ?? null,
+        timeline: await timeline(tx, id),
+      };
+    }),
+  );
+
+  // ---- add a hold (FR-08, FR-10) ----
+  app.post("/invoices/:id/holds", WRITE_LIMIT, async (req, reply) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const id = idParam(req);
+      const b = readBody(req, { type: "string", reason: "string", until: "string", claimed_on: "string", reference: "string" });
+      const type = str(b.type) as (typeof HOLD_TYPES)[number] | undefined;
+      if (!type || !HOLD_TYPES.includes(type)) throw bad(`Type must be one of: ${HOLD_TYPES.join(", ")}.`, "type");
+      const reason = str(b.reason);
+      if (reason && reason.length > 300) throw bad("Reason is longer than 300 characters.", "reason");
+      const inv = await loadInvoice(tx, id, mm, user.id);
+      const ctx = await businessContext(tx, mm.businessId);
+      if (type === "claimed_paid" && inv.lifecycle === "settled") {
+        return { no_op: true, message: "This invoice is already paid. Nothing to do." }; // FR-10 edge case
+      }
+      requireOpenUnpaid(inv, "A hold");
+      const { rows: same } = await tx.query("select 1 from public.holds where invoice_id = $1 and type = $2 and released_at is null", [id, type]);
+      if (same.length) throw conflict("already_on_hold", "This invoice already has that hold.");
+      let until: string | null = null;
+      let holdReason = reason ?? null;
+      if (type === "manual") {
+        until = str(b.until) ?? null;
+        if (!until) throw bad("A hold needs an end date.", "until"); // FR-08 AC1
+        if (!isIsoDate(until) || until < ctx.today || until > addDays(ctx.today, 365)) throw bad("End date must be between today and one year from today.", "until");
+        if (!reason) throw bad("Give a reason for the hold.", "reason");
+      }
+      if (type === "claimed_paid") {
+        const on = str(b.claimed_on) ?? ctx.today;
+        if (!isIsoDate(on) || on > ctx.today) throw bad("The date of the claim can't be in the future.", "claimed_on");
+        const ref = str(b.reference);
+        if (ref && ref.length > 200) throw bad("Reference is longer than 200 characters.", "reference");
+        until = addBusinessDays(on, ctx.settings.claimCheckDays); // check date (FR-10)
+        holdReason = [`Client says paid on ${on}`, ref ? `reference ${ref}` : null, reason].filter(Boolean).join("; ");
+      }
+      const { rows } = await tx.query<{ id: string }>(
+        `insert into public.holds (business_id, invoice_id, type, reason, until_date, created_by)
+         values ($1, $2, $3, $4, $5, $6) returning id`, [mm.businessId, id, type, holdReason, until, user.id]);
+      const label = { manual: "manual hold", claimed_paid: "client says paid", missing_po: "missing PO", awaiting_client_approval: "awaiting client approval", wrong_contact: "wrong contact" }[type];
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "hold", entityId: rows[0]!.id, action: "hold_added",
+        after: { invoice_id: id, type, label, until, reason: holdReason }, reason: holdReason ?? undefined });
+      reply.status(201);
+      return { hold_id: rows[0]!.id, until, ...evaluationJson((await evaluateInvoices(tx, mm.businessId, [id], ctx)).get(id)!) };
+    }),
+  );
+
+  // ---- release a hold ----
+  app.post("/holds/:id/release", WRITE_LIMIT, async (req) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const id = idParam(req);
+      const b = readBody(req, { note: "string" });
+      const note = str(b.note);
+      if (note && note.length > 300) throw bad("Note is longer than 300 characters.", "note");
+      const { rows } = await tx.query<{ invoice_id: string; type: string; until: string | null; released: boolean }>(
+        `select invoice_id, type::text, until_date::text as until, released_at is not null as released
+           from public.holds where id = $1 and business_id = $2 for update`, [id, mm.businessId]);
+      const hold = rows[0];
+      if (!hold) throw new ApiError(404, "not_found", "Not found");
+      if (hold.released) throw conflict("already_released", "This hold was already released.");
+      const ctx = await businessContext(tx, mm.businessId);
+      // FR-10 AC: a claim ends with a recorded payment, or by a person only after the check date.
+      if (hold.type === "claimed_paid" && hold.until && ctx.today < hold.until) {
+        throw conflict("claim_check_pending", `The check date is ${hold.until}. Record the payment if it arrived, or release the hold on or after that date.`);
+      }
+      if (hold.type === "claimed_paid" && !note) throw bad("Say what you found (e.g. 'Client could not give a reference').", "note");
+      await tx.query("update public.holds set released_at = now(), released_by = $2, release_note = $3 where id = $1", [id, user.id, note ?? null]);
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "hold", entityId: id, action: "hold_released",
+        after: { invoice_id: hold.invoice_id, type: hold.type, note: note ?? null } });
+      return evaluationJson((await evaluateInvoices(tx, mm.businessId, [hold.invoice_id], ctx)).get(hold.invoice_id)!);
+    }),
+  );
+
+  // ---- promise to pay (FR-09) ----
+  app.post("/invoices/:id/promises", WRITE_LIMIT, async (req, reply) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const id = idParam(req);
+      const b = readBody(req, { date: "string", amount: "string", channel: "string" });
+      const inv = await loadInvoice(tx, id, mm, user.id);
+      requireOpenUnpaid(inv, "A promise");
+      const ctx = await businessContext(tx, mm.businessId);
+      const date = str(b.date);
+      if (!date || !isIsoDate(date) || date < ctx.today || date > addDays(ctx.today, 365)) throw bad("Promised date must be between today and one year from today.", "date");
+      const channel = str(b.channel);
+      if (channel && channel.length > 50) throw bad("Channel is longer than 50 characters.", "channel");
+      const { rows: disputed } = await tx.query("select 1 from public.disputes where invoice_id = $1 and status = 'open'", [id]);
+      if (disputed.length) throw conflict("disputed", "This invoice is disputed. Resolve the dispute before recording a promise."); // FR-09 edge
+      let amount: bigint | null = null;
+      if (str(b.amount)) {
+        const v = validatePaymentRecords([{ row: 1, values: { invoice_number: inv.invoice_number, amount: str(b.amount)!, currency: inv.currency, paid_on: ctx.today } }], ctx.today);
+        if (v.errors.length) throw bad(v.errors[0]!.message, "amount");
+        amount = v.rows[0]!.amount_minor;
+        if (amount > BigInt(inv.balance_minor)) throw bad(`The promise can't be more than the balance (${inv.currency} ${toDecimal(inv.balance_minor, inv.currency_exponent)}).`, "amount");
+      }
+      const { rows: old } = await tx.query<{ id: string }>(
+        "update public.promises set status = 'cancelled', closed_at = now() where invoice_id = $1 and status = 'open' returning id", [id]);
+      for (const o of old) {
+        await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "promise", entityId: o.id, action: "promise_replaced", after: { invoice_id: id } });
+      }
+      const { rows } = await tx.query<{ id: string }>(
+        `insert into public.promises (business_id, invoice_id, amount_minor, promised_date, channel, recorded_by)
+         values ($1, $2, $3, $4, $5, $6) returning id`, [mm.businessId, id, amount?.toString() ?? null, date, channel ?? null, user.id]);
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "promise", entityId: rows[0]!.id, action: "promise_recorded",
+        after: { invoice_id: id, date, amount: amount === null ? null : toDecimal(amount, inv.currency_exponent), currency: inv.currency, channel: channel ?? null } });
+      reply.status(201);
+      return { promise_id: rows[0]!.id, ...evaluationJson((await evaluateInvoices(tx, mm.businessId, [id], ctx)).get(id)!) };
+    }),
+  );
+
+  // ---- dispute (FR-18): opens with a reason; ends only by resolution ----
+  app.post("/invoices/:id/disputes", WRITE_LIMIT, async (req, reply) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const id = idParam(req);
+      const b = readBody(req, { reason: "string", note: "string" });
+      const reason = str(b.reason);
+      if (!reason || !(reason in DISPUTE_REASONS)) throw bad(`Reason must be one of: ${Object.keys(DISPUTE_REASONS).join(", ")}.`, "reason");
+      const note = str(b.note);
+      if (note && note.length > 1000) throw bad("Note is longer than 1,000 characters.", "note");
+      const inv = await loadInvoice(tx, id, mm, user.id);
+      requireOpenUnpaid(inv, "A dispute");
+      const { rows: open } = await tx.query("select 1 from public.disputes where invoice_id = $1 and status = 'open'", [id]);
+      if (open.length) throw conflict("already_disputed", "This invoice already has an open dispute.");
+      const { rows } = await tx.query<{ id: string }>(
+        `insert into public.disputes (business_id, invoice_id, reason, note, opened_by) values ($1, $2, $3, $4, $5) returning id`,
+        [mm.businessId, id, reason, note ?? null, user.id]);
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "dispute", entityId: rows[0]!.id, action: "dispute_opened",
+        after: { invoice_id: id, reason, reason_label: DISPUTE_REASONS[reason], note: note ?? null } });
+      reply.status(201);
+      return { dispute_id: rows[0]!.id, ...evaluationJson((await evaluateInvoices(tx, mm.businessId, [id])).get(id)!) };
+    }),
+  );
+
+  app.post("/disputes/:id/resolve", WRITE_LIMIT, async (req) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const id = idParam(req);
+      const b = readBody(req, { outcome: "string", note: "string", credit_amount: "string" });
+      const outcome = str(b.outcome);
+      if (outcome !== "upheld" && outcome !== "rejected") throw bad("Outcome must be upheld or rejected.", "outcome");
+      const note = str(b.note);
+      if (note && note.length > 1000) throw bad("Note is longer than 1,000 characters.", "note");
+      if (outcome === "rejected" && !note) throw bad("Say why the dispute is rejected.", "note"); // FR-18
+      const { rows } = await tx.query<{ invoice_id: string; status: string }>(
+        "select invoice_id, status::text from public.disputes where id = $1 and business_id = $2 for update", [id, mm.businessId]);
+      const d = rows[0];
+      if (!d) throw new ApiError(404, "not_found", "Not found");
+      if (d.status !== "open") throw conflict("already_resolved", "This dispute was already resolved.");
+      const inv = await loadInvoice(tx, d.invoice_id, mm, user.id);
+      const ctx = await businessContext(tx, mm.businessId);
+      let creditMinor: string | null = null;
+      if (outcome === "upheld") {
+        // FR-18: an upheld dispute ends with a credit note (recorded here, in the same step).
+        const amt = str(b.credit_amount);
+        if (!amt) throw bad("An upheld dispute needs the credit note amount.", "credit_amount");
+        const v = validatePaymentRecords([{ row: 1, values: { invoice_number: inv.invoice_number, amount: amt, currency: inv.currency, paid_on: ctx.today, kind: "credit_note", reference: `Dispute ${id.slice(0, 8)}` } }], ctx.today);
+        const plan = await planPayments(tx, mm.businessId, v.rows, v.errors, [], 1, true);
+        if (plan.errors.length) throw bad(plan.errors[0]!.message, "credit_amount");
+        await applyPayments(tx, mm.businessId, user.id, "manual", plan.payments);
+        creditMinor = plan.payments[0]!.amount_minor.toString();
+      }
+      await tx.query(
+        `update public.disputes set status = $2, resolved_by = $3, resolution_note = $4, resolved_at = now() where id = $1`,
+        [id, outcome === "upheld" ? "resolved_upheld" : "resolved_rejected", user.id, note ?? null]);
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "dispute", entityId: id, action: "dispute_resolved",
+        after: { invoice_id: d.invoice_id, outcome, note: note ?? null, credit: creditMinor === null ? null : toDecimal(creditMinor, inv.currency_exponent) } });
+      return evaluationJson((await evaluateInvoices(tx, mm.businessId, [d.invoice_id], ctx)).get(d.invoice_id)!);
+    }),
+  );
+
+  // ---- contact opt-out (FR-18): one way only ----
+  app.patch("/contacts/:id", WRITE_LIMIT, async (req) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const id = idParam(req);
+      const b = readBody(req, { opted_out: "boolean", reason: "string" });
+      if (b.opted_out !== true) throw bad("An opt-out can't be undone. An Admin assigns another billing contact instead.", "opted_out");
+      const reason = str(b.reason);
+      if (reason && reason.length > 300) throw bad("Reason is longer than 300 characters.", "reason");
+      const { rows } = await tx.query<{ opted_out: boolean; customer_id: string }>(
+        "select opted_out, customer_id from public.contacts where id = $1 and business_id = $2 for update", [id, mm.businessId]);
+      if (!rows[0]) throw new ApiError(404, "not_found", "Not found");
+      if (rows[0].opted_out) return { contact_id: id, opted_out: true, changed: false };
+      await tx.query("update public.contacts set opted_out = true, opted_out_at = now(), opted_out_reason = $2 where id = $1", [id, reason ?? null]);
+      // Name every open invoice of this client in the audit trail, so each invoice timeline shows it.
+      const { rows: invs } = await tx.query<{ id: string }>("select id from public.invoices where customer_id = $1 and business_id = $2", [rows[0].customer_id, mm.businessId]);
+      for (const i of invs) {
+        await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "contact", entityId: id, action: "opted_out",
+          after: { invoice_id: i.id, contact_id: id }, reason: reason ?? undefined });
+      }
+      return { contact_id: id, opted_out: true, changed: true };
+    }),
+  );
+
+  // ---- an Admin assigns another billing contact (ends an opt-out for the client; audited) ----
+  app.post("/customers/:id/billing-contact", WRITE_LIMIT, async (req, reply) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin"]);
+      const id = idParam(req);
+      const b = readBody(req, { name: "string", email: "string" });
+      const email = str(b.email);
+      if (!email || !EMAIL.test(email) || email.length > 254) throw bad("Give a valid email address.", "email");
+      const name = str(b.name);
+      if (name && name.length > 200) throw bad("Name is longer than 200 characters.", "name");
+      const { rows: cust } = await tx.query("select 1 from public.customers where id = $1 and business_id = $2 for update", [id, mm.businessId]);
+      if (!cust.length) throw new ApiError(404, "not_found", "Not found");
+      const { rows: old } = await tx.query<{ id: string; email: string | null; opted_out: boolean }>(
+        "update public.contacts set is_billing = false where customer_id = $1 and business_id = $2 and is_billing returning id, email, opted_out", [id, mm.businessId]);
+      const { rows } = await tx.query<{ id: string }>(
+        "insert into public.contacts (business_id, customer_id, name, email, is_billing) values ($1, $2, $3, $4, true) returning id",
+        [mm.businessId, id, name ?? null, email]);
+      const { rows: invs } = await tx.query<{ id: string }>("select id from public.invoices where customer_id = $1 and business_id = $2", [id, mm.businessId]);
+      for (const i of invs) {
+        await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "contact", entityId: rows[0]!.id, action: "billing_contact_changed",
+          before: old[0] ? { email: old[0].email, opted_out: old[0].opted_out } : undefined, after: { invoice_id: i.id, email } });
+      }
+      reply.status(201);
+      return { contact_id: rows[0]!.id };
+    }),
+  );
+
+  // ---- "payments are up to date" (gate G9, D29) ----
+  app.post("/payments/up-to-date", WRITE_LIMIT, async (req) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      readBody(req, {});
+      // Recorded as an empty, committed payments import: Members may create imports (but not change business
+      // settings), and it shows in the import history like any other payments update.
+      await tx.query(
+        `insert into public.import_batches (business_id, type, file_name, rows, accepted, rejected, status, created_by, committed_by, committed_at)
+         values ($1, 'payments', '(confirmed up to date, no file)', 0, 0, 0, 'committed', $2, $2, now())`,
+        [mm.businessId, user.id]);
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "business", entityId: mm.businessId, action: "payments_confirmed_up_to_date" });
+      const ctx = await businessContext(tx, mm.businessId);
+      return { payments_fresh_on: ctx.paymentsFreshOn };
+    }),
+  );
+
+  // ---- Needs you today (FR-08): computed from the rules for every invoice of the business ----
+  app.get("/needs-you-today", async (req) =>
+    asUser(req, async (tx, _user, m) => {
+      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const ctx = await businessContext(tx, mm.businessId);
+      const ev = await evaluateInvoices(tx, mm.businessId, null, ctx);
+      const ids = [...ev.entries()].filter(([, e]) => e.needsYouToday).map(([id]) => id);
+      const { rows } = ids.length
+        ? await tx.query<{ id: string; invoice_number: string; customer_name: string; currency: string; currency_exponent: number; balance_minor: string }>(
+          `select i.id, i.invoice_number, c.name as customer_name, i.currency::text, i.currency_exponent, b.balance_minor::text
+             from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+             join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
+            where i.id = any($1::uuid[])`, [ids])
+        : { rows: [] };
+      const items = rows.map((r) => ({ ...r, ...evaluationJson(ev.get(r.id)!) }))
+        .sort((a, b) => b.days_late - a.days_late || a.invoice_number.localeCompare(b.invoice_number));
+      return { today: ctx.today, payments_fresh_on: ctx.paymentsFreshOn, count: items.length, items };
+    }),
+  );
+}

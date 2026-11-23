@@ -57,6 +57,31 @@ function ErrorTable({ errors }: { errors: RowError[] }) {
   );
 }
 
+/**
+ * Gate G9 (D29): reminders need payment data from the last few days. With no new payments to import,
+ * a person confirms the records are up to date instead.
+ */
+function UpToDate() {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function confirm() {
+    setBusy(true);
+    try {
+      const r = await api<{ payments_fresh_on: string | null }>("/payments/up-to-date", { method: "POST", body: {} });
+      setMsg(`Thanks. Payment data counts as up to date as of ${r.payments_fresh_on}.`);
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : "Could not save that.");
+    } finally { setBusy(false); }
+  }
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3 text-[12.5px] text-muted">
+      <span>No new payments since your last import?</span>
+      <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => void confirm()}>Payments are up to date</Button>
+      {msg ? <span role="status" className="text-ink">{msg}</span> : null}
+    </div>
+  );
+}
+
 /** FR-02/FR-03/FR-04: upload a CSV, review the preview, commit only when there are 0 errors. */
 export function Import({ initial = "invoices" }: { initial?: Kind }) {
   const [kind, setKind] = useState<Kind>(initial);
@@ -142,6 +167,7 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
             ? <>Upload a file of invoices (for example an export from your accounting tool). New clients are added automatically.</>
             : <>Upload a file of payments, credit notes or bounced payments (for example a bank export). To record <b className="font-semibold">one payment</b>, use <Link to="/invoices" className="text-accent2 underline">Record payment on the Invoices page</Link>.</>}
         </p>
+        {kind === "payments" ? <UpToDate /> : null}
         <p className="mt-3 text-[12.5px] text-muted">
           <b className="font-semibold text-ink">Columns:</b> {TEMPLATES[kind].columns} Amounts use digits and a dot (e.g. 1500.00), dates use YYYY-MM-DD.{" "}
           <a className="text-accent2 underline" href={TEMPLATES[kind].href} download>Download the template</a>

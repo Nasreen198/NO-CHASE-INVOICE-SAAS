@@ -5,6 +5,7 @@ import { ErrorNote, Panel } from "./components/ui";
 import { Dashboard } from "./pages/Dashboard";
 import { Import } from "./pages/Import";
 import { Invoices } from "./pages/Invoices";
+import { InvoiceDetail } from "./pages/InvoiceDetail";
 import { Login } from "./pages/Login";
 import { Onboarding } from "./pages/Onboarding";
 import { Settings } from "./pages/Settings";
@@ -34,6 +35,7 @@ function Gate() {
       <Route element={<AppShell />}>
         <Route index element={<Dashboard />} />
         <Route path="invoices" element={<Invoices />} />
+        <Route path="invoices/:id" element={<InvoiceDetail />} />
         <Route path="import" element={<ImportFor role={me.membership.role} kind="invoices" />} />
         <Route path="payments" element={<ImportFor role={me.membership.role} kind="payments" />} />
         <Route path="settings" element={<Settings />} />
