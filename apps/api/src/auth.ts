@@ -2,6 +2,12 @@ import { createRemoteJWKSet, jwtVerify, errors as joseErrors, type JWTPayload, t
 import type { FastifyRequest } from "fastify";
 import { ApiError, unauthorized } from "./errors.js";
 
+const TOKEN_ERRORS = [
+  joseErrors.JWTExpired, joseErrors.JWTClaimValidationFailed, joseErrors.JWTInvalid,
+  joseErrors.JWSInvalid, joseErrors.JWSSignatureVerificationFailed, joseErrors.JOSEAlgNotAllowed,
+  joseErrors.JWKSNoMatchingKey, joseErrors.JWKSMultipleMatchingKeys, joseErrors.JOSENotSupported,
+];
+
 export interface AuthUser {
   id: string;
   email?: string;
@@ -29,11 +35,10 @@ export function createVerifier(supabaseUrl: string, keys?: JWTVerifyGetKey) {
         requiredClaims: ["sub", "exp"],
       }));
     } catch (err) {
-      // Key server unreachable is OUR problem, not the user's session (finding V1-14).
-      if (err instanceof joseErrors.JWKSTimeout || (err instanceof Error && /fetch|network|ECONN|ENOTFOUND/i.test(err.message) && !(err instanceof joseErrors.JOSEError))) {
-        throw new ApiError(503, "auth_unavailable", "Sign-in check is temporarily unavailable. Try again shortly.");
-      }
-      throw unauthorized();
+      // Problems with the TOKEN mean "sign in again" (401). Anything else (key server down, HTTP error,
+      // timeout, network) is our problem, not the user's session: 503, so the web app does not sign them out.
+      if (TOKEN_ERRORS.some((E) => err instanceof E)) throw unauthorized();
+      throw new ApiError(503, "auth_unavailable", "Sign-in check is temporarily unavailable. Try again shortly.");
     }
     // Anonymous sign-ins (if ever enabled in Supabase) also carry aud=authenticated: refuse them.
     if (payload.is_anonymous === true || payload.role !== "authenticated" || !payload.sub) throw unauthorized();

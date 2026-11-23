@@ -17,8 +17,8 @@ export interface Config {
   startJobs: boolean;
   /** Address to listen on: all interfaces on Render, this computer only in local development. */
   host: string;
-  /** Trust X-Forwarded-For from Render's proxy (needed for per-client rate limits). */
-  trustProxy: boolean;
+  /** Header with the real client IP set by the edge (Cloudflare on Render); never X-Forwarded-For. */
+  clientIpHeader?: string;
 }
 
 export function loadConfig(): Config {
@@ -33,6 +33,6 @@ export function loadConfig(): Config {
       .map((s) => (/^https?:\/\//.test(s) ? s : `https://${s}`).replace(/\/$/, "")),
     startJobs: process.env.START_JOBS !== "false",
     host: process.env.HOST ?? (process.env.RENDER || process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1"),
-    trustProxy: process.env.TRUST_PROXY ? process.env.TRUST_PROXY === "true" : Boolean(process.env.RENDER),
+    clientIpHeader: process.env.CLIENT_IP_HEADER ?? (process.env.RENDER ? "cf-connecting-ip" : undefined),
   };
 }

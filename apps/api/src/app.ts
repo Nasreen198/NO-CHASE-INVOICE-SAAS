@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
@@ -19,8 +20,12 @@ export interface AppDeps {
   db: Db;
   verify: (req: FastifyRequest) => Promise<AuthUser>;
   corsOrigins: string[];
-  /** Behind Render's proxy: use the client IP from X-Forwarded-For for rate limits. */
-  trustProxy?: boolean;
+  /**
+   * Header carrying the real client IP, set by the edge in front of the API and NOT forgeable by clients.
+   * On Render the edge is Cloudflare, which overwrites `cf-connecting-ip`. X-Forwarded-For is never trusted
+   * for rate limiting, because clients can prepend fake entries (re-audit V1R-01).
+   */
+  clientIpHeader?: string;
   /** Per-IP request budget per minute across the API (abuse protection). */
   rateLimitPerMinute?: number;
   /** Queue a no-op job (pg-boss); undefined while jobs are not running. */
@@ -68,8 +73,12 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 function validateBusinessFields(body: Record<string, unknown>) {
-  if (typeof body.time_zone === "string" && !isValidTimeZone(body.time_zone)) {
-    throw new ApiError(400, "validation_failed", "Time zone is not recognised.", { field: "time_zone" });
+  if (typeof body.time_zone === "string") {
+    if (!isValidTimeZone(body.time_zone)) {
+      throw new ApiError(400, "validation_failed", "Time zone is not recognised.", { field: "time_zone" });
+    }
+    // Store the canonical name ("utc" -> "UTC"), re-audit V1R-06.
+    body.time_zone = new Intl.DateTimeFormat("en", { timeZone: body.time_zone }).resolvedOptions().timeZone;
   }
   if (typeof body.home_currency === "string" && !isMoneyCurrency(body.home_currency)) {
     throw new ApiError(400, "validation_failed", "Home currency is not a recognised currency.", { field: "home_currency" });
@@ -100,7 +109,7 @@ async function loadMembership(tx: Tx): Promise<Membership | null> {
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: process.env.NODE_ENV === "test" ? false : { level: process.env.LOG_LEVEL ?? "info" },
-    trustProxy: deps.trustProxy ?? false,
+    trustProxy: false,
     bodyLimit: 64 * 1024,
     // Strict types: "5" is not an integer, 1 is not a boolean. Unknown fields are rejected by each schema.
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, allErrors: false } },
@@ -112,6 +121,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     global: true,
     max: deps.rateLimitPerMinute ?? 300,
     timeWindow: "1 minute",
+    keyGenerator: (req) => {
+      const h = deps.clientIpHeader ? req.headers[deps.clientIpHeader] : undefined;
+      const ip = Array.isArray(h) ? h[0] : h;
+      return ip && isIP(ip.trim()) ? ip.trim() : req.socket.remoteAddress ?? "unknown";
+    },
     errorResponseBuilder: (_req, ctx) => ({
       statusCode: 429, code: "rate_limited", message: "Too many requests. Try again shortly.", details: { retryAfter: ctx.after },
     }),
@@ -134,12 +148,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (e.validation) {
       const first = e.validation[0];
       const field = (first?.instancePath ?? "").replace(/^\//, "") || String(first?.params?.missingProperty ?? first?.params?.additionalProperty ?? "");
+      if (!field) {
+        return reply.status(400).send({ code: "validation_failed", message: "The request body must be a JSON object.", details: null });
+      }
       const label = FIELD_LABELS[field] ?? field;
       const message = first?.params?.additionalProperty ? `Unknown field: ${field}.` : label ? `${label}: please check this value.` : "Some values are not valid.";
       return reply.status(400).send({ code: "validation_failed", message, details: { field } });
     }
     if (e.statusCode === 429) {
       return reply.status(429).send({ code: "rate_limited", message: "Too many requests. Try again shortly.", details: null });
+    }
+    if (e.statusCode === 503) {
+      return reply.status(503).send({ code: "unavailable", message: "This is temporarily unavailable. Try again shortly.", details: null });
     }
     if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
       const code = e.code === "FST_ERR_CTP_INVALID_JSON_BODY" || e.code === "FST_ERR_CTP_EMPTY_JSON_BODY" ? "invalid_json" : "bad_request";
