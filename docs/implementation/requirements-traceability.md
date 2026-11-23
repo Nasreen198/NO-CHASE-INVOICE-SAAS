@@ -24,7 +24,7 @@
 | FR-13 | Right-recipient check | F9 | P0 | M4 | AT-F9-01–02 | — | NOT RUN |
 | FR-14 | Approval | F3 | P0 | M5 | US-11, US-12; AC-01 | — | NOT RUN |
 | FR-15 | Final re-check | F4 | P0 | M5 | US-13; AC-04, AC-06 | — | NOT RUN |
-| FR-16 | Sending (email P0; WhatsApp P1) | — | P0/P1 | M5 (email), M7 (WhatsApp) | AT-SND-01–05 | — | NOT RUN |
+| FR-16 | Sending (email P0; WhatsApp on hold) | — | P0 | M5 (email); WhatsApp on hold (CHG-11) | AT-SND-01–05 | — | NOT RUN |
 | FR-17 | Response recording + paste a reply | F6 | P0 manual / P1 AI | M6 (manual), M7 (AI) | FR-17 ACs | — | NOT RUN |
 | FR-19 | Scheduling and escalation | F5 | P0 | M6 | AC-14; AT-JOB-01; AT-ESC-01 | — | NOT RUN |
 | FR-20 | Audit log | — | P0 | M6 | AT-AU group; FR-20 ACs | — | NOT RUN |
@@ -33,7 +33,7 @@
 | FR-24 | Employee invoice assignment | — | P1 | Not planned | — | — | Deferred |
 | FR-25 | Payment-behaviour insight | — | P1 | Not planned | — | — | Deferred |
 | FR-26 | Own-Gmail OAuth | — | P2 | Not planned | — | — | Deferred |
-| FR-27 | WhatsApp (P1); Tally/Zoho sync (P2) | — | P1/P2 | M7 (WhatsApp only) | To be written before M7 | — | NOT RUN |
+| FR-27 | WhatsApp (on hold); Tally/Zoho sync (P2) | — | — | On hold (CHG-11); P2 sync out of MVP | — | — | ON HOLD |
 
 ## Non-functional requirements (PRD v2.1 §7)
 | Req | Area | Milestone | Planned verification |

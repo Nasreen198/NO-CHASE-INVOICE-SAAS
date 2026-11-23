@@ -3,10 +3,12 @@
 - **Status:** Planned, not started. Starts only after the previous Green Gate is 🟢 (or 🟡) and the dependencies below are met.
 
 ## Goal
-Only if M1–M6 are green: WhatsApp demo through the Twilio sandbox, AI reply suggestions and AI wording with caps and redaction; then full regression and a demo checklist.
+Only if M1–M6 are green: AI reply suggestions and AI wording with caps and redaction; then full regression and a demo checklist.
 
 ## Requirements
-FR-27 (WhatsApp), FR-16 (WhatsApp), FR-17 (AI), FR-12 (AI wording), FR-23, REQ-SEC-002, NFR-BACKUP
+**WhatsApp removed from this milestone (Razeen, 2026-11-23, CHG-11):** it is on hold as a post-MVP extra. Its tasks below are kept only for reference and are **not** part of M7.
+
+FR-17 (AI), FR-12 (AI wording), FR-23, REQ-SEC-002, NFR-BACKUP
 
 ## Dependencies
 M6 🟢; D11, D15; AS-09, AS-10, AS-11; **acceptance criteria for FR-23 and FR-27 approved before work starts**.

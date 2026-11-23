@@ -21,7 +21,7 @@ export function Dashboard() {
         <p className="mt-2 text-[11px] text-dim">Shown once reminders have been sent.</p>
       </Panel>
       <Panel>
-        <PanelTitle aside="Email + WhatsApp">Reminders this week</PanelTitle>
+        <PanelTitle aside="Email">Reminders this week</PanelTitle>
         <div className="flex gap-2.5">
           {["Sent", "Blocked by re-check", "Replies"].map((label) => (
             <div key={label} className="flex-1 rounded-[10px] bg-card px-3 py-2.5">

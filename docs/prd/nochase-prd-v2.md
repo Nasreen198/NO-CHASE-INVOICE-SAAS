@@ -1,10 +1,11 @@
 # NoChase PRD v2: Intelligent Invoice Follow-Up & Recovery Management
 
 - **Product:** NoChase · *Zero Chasing. Faster Payments*
-- **Version:** v2.2 (draft) · supersedes payments-mvp-prd-v1.md (kept as history)
+- **Version:** v2.3 · supersedes payments-mvp-prd-v1.md (kept as history)
 - **Date:** 2026-11-19 · updated 2026-11-21 (confirmed tech stack, §9.0) · **updated 2026-11-22** (worldwide launch market, C9)
 - **Author:** Nasreen Banu A (with Claude as AI pair) · **Reviewer / approver:** Razeen Shaheed
-- **Status:** Draft for founder review. Items under "Proposed" or "Open" in §16 are **not approved** until Razeen confirms them.
+- **Status:** Founder decisions D1–D27 **approved by Razeen on 2026-11-23** (see `docs/implementation/decisions.md`).
+- **WhatsApp: ON HOLD (Razeen, 2026-11-23).** WhatsApp is not core. Every WhatsApp item in this PRD (FR-16's WhatsApp part, FR-27's WhatsApp part, §9.7 WhatsApp, Twilio, the WhatsApp contact fields) is a **post-MVP extra and is not built**. The MVP sends **email only** (Resend). The text below is kept for when it is picked up again.
 - **Launch market (developer decision, 2026-11-22):** **worldwide**: small B2B service businesses anywhere. Replaces "India" (C5 → C9).
 - **MVP sending (confirmed):** test inboxes and sandbox phones only.
 - **Tech stack (confirmed by the developer 2026-11-21, demo and testing phase, $0/month):** React + Vite + TypeScript, Tailwind + shadcn/ui, Render (static site + free web service), Node.js + Fastify, pg-boss, Supabase Postgres + Auth + RLS, OpenRouter free models, Resend (email), Twilio (WhatsApp). Founder sign-off is still needed for the decisions in §16 and for any paid pilot item.
@@ -240,7 +241,7 @@ Payment processing or gateways, custody of funds, refunds, currency conversion, 
 | 7 | Recipient verification | Billing contact present, valid, not opted out, matches customer | **F9** | Safeguard |
 | 8 | Business approval | Approve, revise, or hold ("not now") | **F3** | Safeguard |
 | 9 | Final re-check | Re-run all rules just before sending | **F4** | Safeguard |
-| 10 | Sending | Email via Resend, or WhatsApp via Twilio for opted-in contacts (test inboxes / sandbox phones in MVP); log | — | Core |
+| 10 | Sending | Email via Resend (test inboxes in MVP); log. *WhatsApp via Twilio: on hold, post-MVP extra* | — | Core |
 | 11 | Response and payment tracking | Record reply category or payment | **F6**, **F1** | Helper + safeguard |
 | 12 | Balance update | Recompute; withdraw stale drafts | **F10** | Safeguard |
 | 13 | Scheduling | Next action and review date; hold expiry returns the invoice | **F5** | Core |
@@ -587,7 +588,8 @@ A larger, colour-coded version is in docs/prd/nochase-core-workflow.png.
 - **Dependencies:** FR-05/06/13/14.
 - **Edge cases:** Re-check passes but Resend or Twilio fails → `failed`, no auto-retry.
 
-### FR-16: Sending via Resend (email) and Twilio (WhatsApp) (P0 email; P1 WhatsApp)
+### FR-16: Sending via Resend (email) and Twilio (WhatsApp) (P0 email; WhatsApp on hold)
+**On hold (Razeen, 2026-11-23):** WhatsApp is not core and is not built in the MVP; it is a post-MVP extra.
 - **Description:** The backend sends approved, re-checked reminders by email through Resend, or by WhatsApp through Twilio for contacts who opted in.
 - **Business purpose:** A free, reliable sending path for the demo that can grow into a real one.
 - **User value:** Reminders delivered on the channel the client prefers.
@@ -709,7 +711,8 @@ A larger, colour-coded version is in docs/prd/nochase-core-workflow.png.
 ### FR-26: Own-Gmail sending via OAuth (P2)
 - **Description:** Each business connects Gmail (`gmail.send`); requires Google verification.
 
-### FR-27: WhatsApp reminders (P1, demo via Twilio sandbox); accounting-tool sync (P2)
+### FR-27: WhatsApp reminders (on hold); accounting-tool sync (P2)
+**On hold (Razeen, 2026-11-23):** WhatsApp is not core and is not built in the MVP; it is a post-MVP extra.
 - **WhatsApp:** contact-level opt-in, approved utility templates, STOP handling and delivery status via Twilio (§9.7, FR-16). Real per-business senders and per-message charges need founder approval before a pilot.
 - **Accounting-tool sync (Xero, QuickBooks, Zoho Books, Tally):** stays P2 (integration effort; CSV first).
 
@@ -909,6 +912,7 @@ flowchart LR
 - **Free-tier note:** the free Render backend may be asleep at 08:00, so the run happens when it next wakes. A **"Run daily job now"** button is provided for demos. An always-on backend (Render Starter) is a pilot-phase decision.
 
 ### 9.7 Sending: email (Resend) and WhatsApp (Twilio)
+**On hold (Razeen, 2026-11-23):** WhatsApp is not core and is not built in the MVP; it is a post-MVP extra. Only the email part below is built.
 - **Email (Resend):**
   - Sends from a NoChase sending address with **Reply-To set to the business**.
   - Inbound replies arrive by webhook and appear in "Record a reply".
@@ -1388,4 +1392,5 @@ Section 9.1 (system) and §5.2 (workflow). The larger workflow image is docs/prd
 | v1 | 2026-11-19 | Task 3 payments MVP PRD (generic markets) |
 | v2.0 draft | 2026-11-19 | NoChase PRD: India market, ten features mapped to core workflow, proposed stack and architecture, P0/P1/P2, decision register |
 | v2.1 draft | 2026-11-21 | §8.1 UX reference images added (dashboard mockup). Confirmed free demo stack: Resend + Twilio WhatsApp replace Apps Script/MailApp; pg-boss replaces Render Cron; screens read directly from Supabase (RLS); OpenRouter free models; all ISO currencies (D7). Updated §9, §11, FR-16, FR-27, NFRs, risks, plan, D1/D5/D7/D9 |
+| v2.3 | 2026-11-23 | Razeen approved decisions D1–D27. **WhatsApp put on hold** (not core; post-MVP extra): FR-16 WhatsApp part, FR-27 WhatsApp, §9.7 WhatsApp and Twilio are not built; MVP sends email only. CHG-11. |
 | v2.2 draft | 2026-11-22 | §17.6 now contains the 15 user stories and 10 edge cases (copied from the Task 3 acceptance criteria in v2 terms). Launch market changed to **worldwide** (small B2B businesses anywhere, C9): India-specific framing, defaults (time zone, number format), examples (USD), legal items (five regions), redaction list, competitors ordering, D9 recommendation (EU) and open legal questions updated |

@@ -6,6 +6,8 @@
 Every invoice gets a computed status, a plain-language reason and a next step; promises, disputes, opt-outs, 'client says paid' and dated holds work; the chase gate G1–G11 matches the reference rules exactly.
 
 ## Requirements
+**Added (Razeen approved D27, 2026-11-23; audit V2-04):** a credit note can be reversed (audited), so a credit note entered by mistake can be corrected (CHG-12).
+
 FR-06, FR-07 (F2), FR-08 (F5), FR-09, FR-10 (F1), FR-18, REQ-DATA-001
 
 ## Dependencies
