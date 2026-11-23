@@ -84,9 +84,10 @@ describe("M1-T02 / FR-01 AC2: a Viewer cannot import, draft, approve or send", (
       expect(res.json().code).toBe("forbidden");
     });
   }
-  it("a Member passes the role guard (route itself is built later: 501)", async () => {
+  it("a Member passes the role guard (an empty upload is then a 400, not a 403)", async () => {
     const res = await app.inject({ method: "POST", url: "/imports/invoices", headers: auth(memberA) });
-    expect(res.statusCode).toBe(501);
+    expect(res.statusCode).toBe(400);
+    expect(res.json().code).toBe("validation_failed");
   });
 });
 

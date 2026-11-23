@@ -7,12 +7,12 @@ import { cn } from "../lib/cn";
 interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number }>; ready: boolean }
 const NAV: NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutGrid, ready: true },
-  { to: "/invoices", label: "Invoices", icon: FileText, ready: false },
+  { to: "/invoices", label: "Invoices", icon: FileText, ready: true },
   { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: false },
-  { to: "/payments", label: "Payments", icon: CreditCard, ready: false },
+  { to: "/payments", label: "Payments", icon: CreditCard, ready: true },
   { to: "/clients", label: "Clients", icon: Users, ready: false },
   { to: "/replies", label: "Replies", icon: MessageSquare, ready: false },
-  { to: "/import", label: "Import CSV", icon: Upload, ready: false },
+  { to: "/import", label: "Import CSV", icon: Upload, ready: true },
   { to: "/audit", label: "Audit log", icon: ClipboardList, ready: false },
 ];
 
@@ -77,6 +77,8 @@ export function AppShell() {
           {/* Phones: the menu gets its own full-width row under the title, with 36 px tall buttons. */}
           <nav className="flex w-full gap-2 md:hidden" aria-label="Mobile navigation">
             <NavLink to="/" end className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Dashboard</NavLink>
+            <NavLink to="/invoices" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Invoices</NavLink>
+            {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import</NavLink> : null}
             <NavLink to="/settings" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
             <button onClick={signOut} className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>

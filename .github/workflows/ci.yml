@@ -33,7 +33,7 @@ jobs:
 
       - name: API tests that need no database (token rules, pool robustness)
         working-directory: apps/api
-        run: npx vitest run test/auth.test.ts test/db.test.ts
+        run: npx vitest run test/auth.test.ts test/db.test.ts test/m2-unit.test.ts
         env:
           NODE_ENV: test
 

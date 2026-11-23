@@ -3,6 +3,8 @@ import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { AppShell } from "./components/AppShell";
 import { ErrorNote, Panel } from "./components/ui";
 import { Dashboard } from "./pages/Dashboard";
+import { Import } from "./pages/Import";
+import { Invoices } from "./pages/Invoices";
 import { Login } from "./pages/Login";
 import { Onboarding } from "./pages/Onboarding";
 import { Settings } from "./pages/Settings";
@@ -31,11 +33,19 @@ function Gate() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<Dashboard />} />
+        <Route path="invoices" element={<Invoices />} />
+        <Route path="import" element={<ImportFor role={me.membership.role} kind="invoices" />} />
+        <Route path="payments" element={<ImportFor role={me.membership.role} kind="payments" />} />
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
   );
+}
+
+/** Viewers can read invoices but not import (FR-01 AC2); they go to the invoice list instead. */
+function ImportFor({ role, kind }: { role: string; kind: "invoices" | "payments" }) {
+  return role === "viewer" ? <Navigate to="/invoices" replace /> : <Import key={kind} initial={kind} />;
 }
 
 function Loading() {

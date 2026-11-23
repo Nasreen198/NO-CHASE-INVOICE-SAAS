@@ -25,7 +25,7 @@ Continues PRD v2.1 §16. "Developer" = Nasreen (confirmed); "Razeen" = founder a
 | D5 | Jobs | Scheduler | pg-boss + "Run daily job now" | Render Cron; always-on paid | M1 | Developer-confirmed 2026-11-21; **build proceeds provisionally** (developer, 2026-11-22) | Razeen to confirm later |
 | D6 | Rules | Defaults | Grace 3, gap 7, claim 5 business days, freshness 3, escalation 3 | Change values | M3 | — | Proposed |
 | D7 | Money | Currencies | All active ISO 4217, exponent 0/2/3, no FX | INR + majors | M2 | Developer-confirmed 2026-11-21 | Founder sign-off pending |
-| D8 | Import | CSV commit rule | Block whole file on any error | Commit valid rows | M2 | — | Proposed |
+| D8 | Import | CSV commit rule | Block whole file on any error | Commit valid rows | M2 | **Applied as the PRD states** (FR-03: "commit only when there are 0 errors"; AC5) in Milestone 2 (2026-11-23) | Built; Razeen to confirm |
 | D9 | Hosting | Supabase region | EU (Frankfurt) for the worldwide launch | US; Mumbai | M1 | **EU, West EU (Ireland) `eu-west-1`, provisional** (developer, 2026-11-22: the demo project was created there; same EU reasoning as Frankfurt). If Razeen picks another region, the demo project is recreated (synthetic data only) | Razeen to confirm later |
 
 ## Open: new, from the planning audit (2026-11-22)
@@ -63,3 +63,17 @@ Continues PRD v2.1 §16. "Developer" = Nasreen (confirmed); "Razeen" = founder a
 | D19 | Product | Can Members and Viewers see Settings? (V1-17) | Yes, read-only (they see the kill switch state); only Admins change | 403 for non-Admins (as FR-22 AC3 literally says) | No | **Yes, read-only** (developer, 2026-11-23): FR-22 AC3 applies to changing settings; viewing is allowed for all roles | Decided |
 | D20 | Privacy | Inter font from Google Fonts sends visitors' IPs to Google | Self-host Inter (new package `@fontsource/inter`) | Keep Google Fonts; system fonts | No | **Keep Google Fonts for now** (developer, 2026-11-23: self-hosting not chosen); privacy trade-off recorded in the risk register | Decided |
 | D21 | Dependencies | Approve libraries added in M1: jose, @fastify/cors, @fastify/rate-limit, react-router-dom, lucide-react, clsx, tailwind-merge, axe-core, jsdom, tsx; hand-written shadcn-style components | Approve (open source, MIT, no hosted services) | Replace any | No | **Approved** (developer, 2026-11-23): jose, @fastify/cors, @fastify/rate-limit, react-router-dom, lucide-react, clsx, tailwind-merge, axe-core, jsdom, tsx; hand-written shadcn-style components | Decided |
+
+## Open: from Milestone 2 (2026-11-23)
+Built with the recommendation so the milestone can be tested; each is easy to change. Razeen to confirm.
+
+| ID | Area | Question | Recommendation (built) | Alternatives | Blocking | Decision | Status |
+|---|---|---|---|---|---|---|---|
+| D22 | Import | The fixtures contain a draft without dates (inv-001) and a void invoice (inv-013), but the PRD's import columns have no status. How are they imported? | Optional `status` column: `open` (default), `draft` or `void`. A draft may have no due date (migration 0800); every other invoice still needs one. "Paid" is never imported: payments settle an invoice | Drafts and void invoices are not importable (AC1 then covers 18 of 20 fixtures) | M2 AC1 | Built as recommended (developer, 2026-11-23) | Razeen to confirm |
+| D23 | Import | Is `contact_email` required? | Optional, but checked when given. An invoice without a contact can't be chased later (M3 shows it as "no contact") | Required on every row | No | Built as recommended | Razeen to confirm |
+| D24 | Payments | Duplicate rule (FR-04: invoice + amount + date + reference) | Also includes the kind, so a payment and a credit note with the same amount are not duplicates. Two identical payments on one day need different references | Exactly the PRD's four fields | No | Built as recommended | Razeen to confirm |
+| D25 | Dependencies | The plan named Dinero.js for money and would need a CSV library | Neither added: money is plain `bigint` arithmetic (`src/money.ts`) and CSV reading is a small RFC 4180 reader (`src/csv.ts`), both fully unit-tested. No new dependencies in M2 | Add dinero.js and papaparse (needs approval as in D21) | No | Built as recommended | Razeen to confirm |
+| D26 | Payments | Can recorded payments be edited or deleted? | No: payments are a ledger. The API role has no update or delete right (migration 0800); a mistake is fixed with a reversal, which is audited | Allow edits with an audit event | No | Built as recommended | Razeen to confirm |
+
+| D27 | Payments | A credit note entered by mistake can't be undone (payments are a ledger, and a reversal only undoes paid money). Audit V2-04 | Allow a reversal of a credit note too (audited); build in Milestone 3 | Allow deleting a credit note within a short window; leave as is | No (M3) | — | Razeen to decide (sheet item 19) |
+| D28 | Import | Small import behaviours found by the M2 audit (V2-13) | Built: (1) one client with two different emails in a file is an error; (2) an existing client keeps its billing contact, and a different email in the file is a note, not a change; (3) a contact name without an email is not saved; (4) a blank or missing status keeps an existing invoice's status | Treat (2) as a change needing a reason | No | Built as recommended | Developer to review |

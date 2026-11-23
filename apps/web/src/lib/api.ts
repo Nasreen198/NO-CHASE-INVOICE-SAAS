@@ -65,3 +65,64 @@ export interface Settings {
   admin_only_approval: boolean;
   sending_enabled: boolean;
 }
+
+/** Downloads a file from the API (with the user's token) and saves it in the browser. */
+export async function download(path: string, fileName: string): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch(`${env.apiUrl}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!res.ok) throw new ApiError(res.status, "error", `Download failed (${res.status})`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export type Lifecycle = "draft" | "open" | "settled" | "void";
+
+export interface InvoiceListItem {
+  id: string;
+  invoice_number: string;
+  customer_name: string;
+  contact_email: string | null;
+  currency: string;
+  currency_exponent: number;
+  total_minor: string;
+  paid_minor: string;
+  credit_minor: string;
+  reversed_minor: string;
+  balance_minor: string;
+  issue_date: string | null;
+  due_date: string | null;
+  po_number: string | null;
+  lifecycle: Lifecycle;
+}
+
+export interface RowError { row: number; column: string | null; message: string }
+export interface RowWarning { row: number; message: string }
+
+export interface InvoicePreview {
+  batch_id: string;
+  type: "invoices";
+  rows: number;
+  can_commit: boolean;
+  summary: { new_invoices: number; changes: number; unchanged: number; new_customers: number; errors: number; rejected_rows: number; warnings: number };
+  new_invoices: Array<{ row: number; invoice_number: string; customer_name: string; contact_email: string | null; currency: string; total: string; issue_date: string | null; due_date: string | null; status: string }>;
+  changes: Array<{ row: number; invoice_number: string; fields: Array<{ field: string; from: string | null; to: string | null }> }>;
+  new_customers: string[];
+  errors: RowError[];
+  warnings: RowWarning[];
+}
+
+export interface PaymentPreview {
+  batch_id: string;
+  type: "payments";
+  rows: number;
+  can_commit: boolean;
+  summary: { payments: number; errors: number; rejected_rows: number; warnings: number };
+  payments: Array<{ row: number; invoice_number: string; kind: string; amount: string; currency: string; paid_on: string; reference: string | null }>;
+  errors: RowError[];
+  warnings: RowWarning[];
+}
