@@ -1,6 +1,6 @@
 # Milestone 3: Rules engine and holds (milestone.md)
 
-- **Status:** Planned, not started. Starts only after the previous Green Gate is 🟢 (or 🟡) and the dependencies below are met.
+- **Status:** Built and audited 2026-11-23: 🟡 CONDITIONALLY VERIFIED (see validation-report.md).
 
 ## Goal
 Every invoice gets a computed status, a plain-language reason and a next step; promises, disputes, opt-outs, 'client says paid' and dated holds work; the chase gate G1–G11 matches the reference rules exactly.

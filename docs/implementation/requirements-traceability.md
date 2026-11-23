@@ -2,7 +2,7 @@
 
 **Chain:** PRD requirement → milestone → task → code/component → test → validation result.
 
-**Status (2026-11-23):** Milestone 1 audited (Prompt 2) three times: 🟢 VERIFIED, safe to proceed. Milestone 2 audited (Prompt 2): 🟢 VERIFIED; merged and live. Milestone 3 not started.
+**Status (2026-11-23):** Milestone 1 audited (Prompt 2) three times: 🟢 VERIFIED, safe to proceed. Milestone 2 audited (Prompt 2): 🟢 VERIFIED; merged and live. Milestone 3 audited: 🟡 CONDITIONALLY VERIFIED; decisions approved, merge and live check pending.
 
 ## Functional requirements (PRD v2.1 §6)
 | Req | Title | Feature | Priority | Milestone | Planned tests | Code / component | Result |
@@ -13,12 +13,12 @@
 | FR-03 | Import validation | — | P0 | M2 | US-04; AT-CU group; FR-03 ACs | m2-unit.test.ts, m2.test.ts (M2-T02..T06) | PASS (audited) |
 | FR-04 | Payments recording | — | P0 | M2 | FR-04 ACs; AT-LP group | m2.test.ts (FR-04, M2-T07) | PASS (audited) |
 | FR-05 | Balance and partial payments | F10 | P0 | M2 | US-06; AC-02; AT-LP group | m2.test.ts (FR-05, M2-T08, T09) | PASS (audited) |
-| FR-06 | Status engine and follow-up rules | — | P0 | M3 | US-05; AT-DD group; 20 fixtures | — | NOT RUN |
-| FR-07 | Why unpaid + next step | F2 | P0 | M3 | US-02; FR-07 ACs | — | NOT RUN |
-| FR-08 | Next action and dated holds | F5 | P0 | M3 | AC-11; FR-08 ACs | — | NOT RUN |
-| FR-09 | Promise to pay | — | P0 | M3 | US-07, US-08; AC-07, AC-08 | — | NOT RUN |
-| FR-10 | "Already paid?" hold | F1 | P0 | M3 | AC-09; AT-F1-01–03 | — | NOT RUN |
-| FR-18 | Dispute and opt-out holds | — | P0 | M3 | US-14, US-15; AC-05, AC-10; AT-DS group | — | NOT RUN |
+| FR-06 | Status engine and follow-up rules | — | P0 | M3 | US-05; AT-DD group; 20 fixtures | m3-rules.test.ts, m3.test.ts | PASS (audited) |
+| FR-07 | Why unpaid + next step | F2 | P0 | M3 | US-02; FR-07 ACs | m3-rules.test.ts (M3-T10), m3.test.ts timeline | PASS (audited) |
+| FR-08 | Next action and dated holds | F5 | P0 | M3 | AC-11; FR-08 ACs | m3-rules (review dates), m3.test.ts holds | PASS (audited) |
+| FR-09 | Promise to pay | — | P0 | M3 | US-07, US-08; AC-07, AC-08 | m3-rules (M3-T03), m3.test.ts | PASS (audited) |
+| FR-10 | "Already paid?" hold | F1 | P0 | M3 | AC-09; AT-F1-01–03 | m3.test.ts (M3-T06/T07) | PASS (audited) |
+| FR-18 | Dispute and opt-out holds | — | P0 | M3 | US-14, US-15; AC-05, AC-10; AT-DS group | m3.test.ts (M3-T04/T05) | PASS (audited) |
 | FR-11 | Explained priority list | F7 | P0 | M4 | AT-F7-01–02 | — | NOT RUN |
 | FR-12 | One fact-checked draft per customer | F8, F3 | P0 | M4 | US-09, US-10; AC-12, AC-13; AT-F8-01–02; AT-FC group | — | NOT RUN |
 | FR-13 | Right-recipient check | F9 | P0 | M4 | AT-F9-01–02 | — | NOT RUN |

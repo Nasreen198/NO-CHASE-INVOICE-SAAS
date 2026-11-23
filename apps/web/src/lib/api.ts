@@ -93,11 +93,37 @@ export interface InvoiceListItem {
   paid_minor: string;
   credit_minor: string;
   reversed_minor: string;
+  credit_reversed_minor: string;
   balance_minor: string;
   issue_date: string | null;
   due_date: string | null;
   po_number: string | null;
   lifecycle: Lifecycle;
+}
+
+/** Computed by the rules engine on the server (Milestone 3). */
+export type Tone = "neutral" | "accent" | "warn" | "ok";
+export interface Evaluated {
+  status: { code: string; label: string; tone: Tone };
+  reason: string;
+  next_step: string;
+  review_date: string | null;
+  needs_you_today: boolean;
+  chase: { allowed: boolean; reason: string };
+  position: "not_due" | "due_today" | "overdue" | null;
+  days_late: number;
+  active_holds: Array<{ type: string; label: string }>;
+}
+export type InvoiceRow = InvoiceListItem & Evaluated;
+
+export interface InvoiceDetail extends InvoiceRow {
+  customer_id: string;
+  customer_name: string;
+  holds: Array<{ id: string; type: string; reason: string | null; until: string | null; created_at: string }>;
+  dispute: { id: string; reason: string; note: string | null; created_at: string } | null;
+  promise: { id: string; date: string; amount_minor: string | null; channel: string | null } | null;
+  contact: { id: string; name: string | null; email: string | null; opted_out: boolean; opted_out_at: string | null } | null;
+  timeline: Array<{ at: string; text: string; by: string | null; reason: string | null }>;
 }
 
 export interface RowError { row: number; column: string | null; message: string }

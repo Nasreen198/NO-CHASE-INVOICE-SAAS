@@ -1,0 +1,285 @@
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
+import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { useAuth } from "../auth/AuthProvider";
+import { api, ApiError, type InvoiceDetail as Detail } from "../lib/api";
+import { formatMoney } from "../lib/money";
+import { PaymentForm, StatusPill, todayIn } from "./Invoices";
+
+const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const DISPUTE_REASONS: Array<[string, string]> = [
+  ["rate", "Rate / hours"], ["scope", "Scope"], ["po", "PO"], ["wrong_amount", "Wrong amount"], ["quality", "Quality"], ["other", "Other"],
+];
+const HOLD_TYPES: Array<[string, string]> = [
+  ["manual", "Pause until a date"], ["missing_po", "Missing PO"], ["awaiting_client_approval", "Awaiting client approval"], ["wrong_contact", "Wrong contact"],
+];
+const HOLD_LABEL: Record<string, string> = {
+  manual: "Paused", claimed_paid: "Client says paid", missing_po: "Missing PO", awaiting_client_approval: "Awaiting client approval",
+  wrong_contact: "Wrong contact", reopened_needs_review: "Reopened: needs review",
+};
+type Action = "payment" | "claim" | "promise" | "hold" | "dispute" | "resolve" | "optout" | "contact" | "overpaid" | null;
+
+/** A small form wrapper: runs the call, shows its error, reports success. */
+function ActionForm({ title, submit, onDone, onCancel, children, label = "Save" }: {
+  title: string; submit: () => Promise<unknown>; onDone: () => void; onCancel: () => void; children: ReactNode; label?: string;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  async function go(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(null);
+    try { await submit(); onDone(); } catch (err) { setError(err instanceof ApiError ? err.message : "Something went wrong."); } finally { setBusy(false); }
+  }
+  return (
+    <form onSubmit={go} className="grid gap-3 rounded-xl bg-card p-3 sm:grid-cols-2" aria-label={title}>
+      <p className="text-[13px] font-semibold sm:col-span-2">{title}</p>
+      {children}
+      <div className="flex gap-2 sm:col-span-2">
+        <Button type="submit" variant="accent" disabled={busy}>{busy ? "Saving…" : label}</Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+      {error ? <div className="sm:col-span-2"><ErrorNote>{error}</ErrorNote></div> : null}
+    </form>
+  );
+}
+
+/** FR-07: one invoice with its status, the reason, the next step, holds, actions and history. */
+export function InvoiceDetail() {
+  const { id = "" } = useParams();
+  const { me } = useAuth();
+  const role = me?.membership?.role;
+  const canWrite = role === "admin" || role === "member";
+  const today = todayIn(me?.business?.time_zone);
+  const [d, setD] = useState<Detail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [action, setAction] = useState<Action>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [f, setF] = useState<Record<string, string>>({});
+  const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+
+  const load = useCallback(async () => {
+    try { setD(await api<Detail>(`/invoices/${id}/detail`)); setError(null); } catch (e) { setError(e instanceof Error ? e.message : "Could not load the invoice"); }
+  }, [id]);
+  useEffect(() => { void load(); }, [load]);
+  const open = (a: Action) => { setAction(a); setF({}); setNotice(null); };
+  const done = (msg: string) => () => { setAction(null); setNotice(msg); void load(); };
+
+  if (error) return <Panel><ErrorNote>{error}</ErrorNote><p className="mt-3 text-[12.5px]"><Link to="/invoices" className="text-accent2 underline">Back to invoices</Link></p></Panel>;
+  if (!d) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading invoice…</p></Panel>;
+
+  const m = (v: string) => formatMoney(v, d.currency, d.currency_exponent);
+  const paid = (BigInt(d.paid_minor) - BigInt(d.reversed_minor)).toString();
+  const credits = (BigInt(d.credit_minor) - BigInt(d.credit_reversed_minor)).toString();
+  const owed = d.lifecycle === "open" && BigInt(d.balance_minor) > 0n;
+  const isAdmin = role === "admin";
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Panel>
+        <Link to="/invoices" className="mb-3 inline-flex items-center gap-1.5 text-[12px] text-muted hover:text-ink"><ArrowLeft size={14} /> Invoices</Link>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-[20px] font-semibold tracking-tight">{d.invoice_number}</h2>
+            <p className="text-[12.5px] text-muted">{d.customer_name}{d.po_number ? ` · PO ${d.po_number}` : ""}</p>
+          </div>
+          <StatusPill i={d} />
+        </div>
+        <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-xl bg-card p-3">
+            <dt className="text-[11px] text-dim">Why it's unpaid</dt>
+            <dd className="mt-1 text-[13px]">{d.reason}</dd>
+          </div>
+          <div className="rounded-xl bg-card p-3">
+            <dt className="text-[11px] text-dim">Next step{d.review_date ? ` · look again on ${d.review_date}` : ""}</dt>
+            <dd className="mt-1 text-[13px] font-semibold">{d.next_step}</dd>
+          </div>
+        </dl>
+        <p className="mt-3 text-[12px] text-muted">
+          {d.chase.allowed ? <Pill tone="ok">Ready to chase</Pill> : <>Reminder blocked: <b className="font-semibold text-ink">{d.chase.reason}</b></>}
+        </p>
+      </Panel>
+
+      <div className="grid gap-2.5 lg:grid-cols-2">
+        <Panel>
+          <PanelTitle aside={d.currency}>Money</PanelTitle>
+          <dl className="grid grid-cols-2 gap-y-2 text-[13px] tabular-nums">
+            <dt className="text-muted">Total</dt><dd className="text-right">{m(d.total_minor)}</dd>
+            <dt className="text-muted">Paid</dt><dd className="text-right">{m(paid)}</dd>
+            <dt className="text-muted">Credit notes</dt><dd className="text-right">{m(credits)}</dd>
+            <dt className="font-semibold">Balance</dt><dd className="text-right font-semibold">{m(d.balance_minor)}</dd>
+            <dt className="text-muted">Issued</dt><dd className="text-right">{d.issue_date ?? "–"}</dd>
+            <dt className="text-muted">Due</dt><dd className="text-right">{d.due_date ?? "–"}{d.days_late ? ` (${d.days_late} days late)` : ""}</dd>
+          </dl>
+        </Panel>
+        <Panel>
+          <PanelTitle>Billing contact</PanelTitle>
+          {d.contact ? (
+            <div className="text-[13px]">
+              <p>{d.contact.name ?? "–"}</p>
+              <p className="text-muted">{d.contact.email ?? "No email"}</p>
+              {d.contact.opted_out ? <p className="mt-2"><Pill tone="warn">Opted out of reminders</Pill></p> : null}
+            </div>
+          ) : <p className="text-[13px] text-muted">No billing contact. Reminders can't be sent until one is added.</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            {canWrite && d.contact && !d.contact.opted_out ? <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={() => open("optout")}>Client asked to stop reminders</Button> : null}
+            {isAdmin ? <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={() => open("contact")}>Assign another billing contact</Button> : null}
+          </div>
+        </Panel>
+      </div>
+
+      <Panel>
+        <PanelTitle>Holds and promises</PanelTitle>
+        {notice ? <p role="status" className="mb-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">{notice}</p> : null}
+        <ul className="flex flex-col gap-2 text-[13px]">
+          {d.dispute ? (
+            <li className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-card p-3">
+              <span><Pill tone="warn">Disputed</Pill> <span className="ml-1">{DISPUTE_REASONS.find(([k]) => k === d.dispute!.reason)?.[1] ?? d.dispute.reason}{d.dispute.note ? `: ${d.dispute.note}` : ""}</span></span>
+              {canWrite ? <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={() => open("resolve")}>Resolve dispute</Button> : null}
+            </li>
+          ) : null}
+          {d.holds.map((h) => (
+            <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-card p-3">
+              <span><Pill tone="warn">{HOLD_LABEL[h.type] ?? h.type}</Pill> <span className="ml-1 text-muted">{h.reason ?? ""}{h.until ? ` · ${h.type === "claimed_paid" ? "check on" : "until"} ${h.until}` : ""}</span></span>
+              {canWrite ? <ReleaseHold hold={h} today={today} onDone={done("Hold released.")} /> : null}
+            </li>
+          ))}
+          {d.promise ? (
+            <li className="rounded-xl bg-card p-3"><Pill tone="warn">Promise</Pill> <span className="ml-1">{d.promise.amount_minor ? m(d.promise.amount_minor) : "Full balance"} by {d.promise.date}{d.promise.channel ? ` (${d.promise.channel})` : ""}</span></li>
+          ) : null}
+          {!d.dispute && !d.holds.length && !d.promise ? <li className="text-muted">Nothing recorded.</li> : null}
+        </ul>
+
+        {canWrite && owed ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record payment</Button>
+            <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("claim")}>Client says paid</Button>
+            {!d.dispute ? <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("promise")}>Record a promise</Button> : null}
+            <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("hold")}>Put on hold</Button>
+            {!d.dispute ? <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("dispute")}>Mark disputed</Button> : null}
+          </div>
+        ) : null}
+        {canWrite && d.lifecycle === "settled" ? (
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record a reversal or correction</Button>
+            {d.needs_you_today && d.status.code === "overpaid" ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => open("overpaid")}>Overpayment reviewed</Button> : null}
+          </div>
+        ) : null}
+
+        <div className="mt-3">
+          {action === "payment" ? <PaymentForm invoice={d} onCancel={() => setAction(null)} onDone={(msg) => done(msg)()} /> : null}
+          {action === "claim" ? (
+            <ActionForm title="Client says they already paid" label="Pause reminders" onCancel={() => setAction(null)} onDone={done("Reminders paused while the payment is checked.")}
+              submit={() => api(`/invoices/${id}/holds`, { method: "POST", body: { type: "claimed_paid", claimed_on: f.on || today, reference: f.ref || undefined } })}>
+              <Field label="Date they said it was paid" htmlFor="c-on"><Input id="c-on" type="date" max={today} value={f.on ?? today} onChange={set("on")} /></Field>
+              <Field label="Payment reference (optional)" htmlFor="c-ref"><Input id="c-ref" maxLength={200} value={f.ref ?? ""} onChange={set("ref")} placeholder="UTR, cheque no., bank ref" /></Field>
+              <p className="text-[11.5px] text-muted sm:col-span-2">Nothing is marked paid until a payment is recorded. If none arrives by the check date, NoChase asks you to follow up.</p>
+            </ActionForm>
+          ) : null}
+          {action === "promise" ? (
+            <ActionForm title="Client promised to pay" onCancel={() => setAction(null)} onDone={done("Promise recorded.")}
+              submit={() => api(`/invoices/${id}/promises`, { method: "POST", body: { date: f.date ?? "", amount: f.amount || undefined, channel: f.channel || undefined } })}>
+              <Field label="Promised date" htmlFor="p-date"><Input id="p-date" type="date" min={today} required value={f.date ?? ""} onChange={set("date")} /></Field>
+              <Field label={`Amount (${d.currency}, optional)`} htmlFor="p-amt" hint="Leave empty for the full balance"><Input id="p-amt" inputMode="decimal" value={f.amount ?? ""} onChange={set("amount")} /></Field>
+              <Field label="How they promised (optional)" htmlFor="p-ch"><Input id="p-ch" maxLength={50} value={f.channel ?? ""} onChange={set("channel")} placeholder="phone, email, meeting" /></Field>
+            </ActionForm>
+          ) : null}
+          {action === "hold" ? (
+            <ActionForm title="Put reminders on hold" onCancel={() => setAction(null)} onDone={done("Hold added.")}
+              submit={() => api(`/invoices/${id}/holds`, { method: "POST", body: { type: f.type ?? "manual", reason: f.reason || undefined, until: (f.type ?? "manual") === "manual" ? f.until ?? "" : undefined } })}>
+              <Field label="Why" htmlFor="h-type">
+                <select id="h-type" className={selectClass} value={f.type ?? "manual"} onChange={set("type")}>
+                  {HOLD_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                </select>
+              </Field>
+              {(f.type ?? "manual") === "manual" ? <Field label="Until" htmlFor="h-until"><Input id="h-until" type="date" min={today} required value={f.until ?? ""} onChange={set("until")} /></Field> : <span />}
+              <Field label={(f.type ?? "manual") === "manual" ? "Reason" : "Note (optional)"} htmlFor="h-reason"><Input id="h-reason" maxLength={300} required={(f.type ?? "manual") === "manual"} value={f.reason ?? ""} onChange={set("reason")} /></Field>
+            </ActionForm>
+          ) : null}
+          {action === "dispute" ? (
+            <ActionForm title="Client disputes this invoice" label="Mark disputed" onCancel={() => setAction(null)} onDone={done("Marked disputed. No reminders until it is resolved.")}
+              submit={() => api(`/invoices/${id}/disputes`, { method: "POST", body: { reason: f.reason ?? "rate", note: f.note || undefined } })}>
+              <Field label="What is disputed" htmlFor="d-r">
+                <select id="d-r" className={selectClass} value={f.reason ?? "rate"} onChange={set("reason")}>{DISPUTE_REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              </Field>
+              <Field label="Note (optional)" htmlFor="d-n"><Input id="d-n" maxLength={1000} value={f.note ?? ""} onChange={set("note")} /></Field>
+            </ActionForm>
+          ) : null}
+          {action === "resolve" && d.dispute ? (
+            <ActionForm title="Resolve the dispute" label="Resolve" onCancel={() => setAction(null)} onDone={done("Dispute resolved.")}
+              submit={() => api(`/disputes/${d.dispute!.id}/resolve`, { method: "POST", body: { outcome: f.outcome ?? "rejected", note: f.note || undefined, credit_amount: (f.outcome ?? "rejected") === "upheld" ? f.credit ?? "" : undefined } })}>
+              <Field label="Outcome" htmlFor="r-o">
+                <select id="r-o" className={selectClass} value={f.outcome ?? "rejected"} onChange={set("outcome")}>
+                  <option value="rejected">Rejected: the invoice stands</option>
+                  <option value="upheld">Upheld: the client was right (credit note)</option>
+                </select>
+              </Field>
+              {(f.outcome ?? "rejected") === "upheld"
+                ? <Field label={`Credit note amount (${d.currency})`} htmlFor="r-c"><Input id="r-c" inputMode="decimal" required value={f.credit ?? ""} onChange={set("credit")} /></Field>
+                : <span />}
+              <Field label={(f.outcome ?? "rejected") === "rejected" ? "Why (required)" : "Note (optional)"} htmlFor="r-n"><Input id="r-n" maxLength={1000} required={(f.outcome ?? "rejected") === "rejected"} value={f.note ?? ""} onChange={set("note")} /></Field>
+            </ActionForm>
+          ) : null}
+          {action === "optout" && d.contact ? (
+            <ActionForm title={`Stop reminders to ${d.contact.email ?? "this contact"}?`} label="Yes, they opted out" onCancel={() => setAction(null)} onDone={done("Contact opted out. This can't be undone; an Admin can assign another billing contact.")}
+              submit={() => api(`/contacts/${d.contact!.id}`, { method: "PATCH", body: { opted_out: true, reason: f.reason || undefined } })}>
+              <Field label="What they said (optional)" htmlFor="o-r"><Input id="o-r" maxLength={300} value={f.reason ?? ""} onChange={set("reason")} /></Field>
+              <p className="text-[11.5px] text-muted sm:col-span-2">This is permanent for this contact. No reminder will ever go to them again.</p>
+            </ActionForm>
+          ) : null}
+          {action === "overpaid" ? (
+            <ActionForm title="Mark the overpayment as reviewed" onCancel={() => setAction(null)} onDone={done("Overpayment marked as reviewed.")}
+              submit={() => api(`/invoices/${id}/overpayment-reviewed`, { method: "POST", body: { note: f.note ?? "" } })}>
+              <Field label="What was done" htmlFor="ov-n"><Input id="ov-n" required maxLength={300} value={f.note ?? ""} onChange={set("note")} placeholder="e.g. Refunded USD 50.00 on 24 Nov" /></Field>
+            </ActionForm>
+          ) : null}
+          {action === "contact" ? (
+            <ActionForm title="Assign another billing contact" onCancel={() => setAction(null)} onDone={done("Billing contact changed.")}
+              submit={() => api(`/customers/${d.customer_id}/billing-contact`, { method: "POST", body: { email: f.email ?? "", name: f.name || undefined } })}>
+              <Field label="Email" htmlFor="b-e"><Input id="b-e" type="email" required value={f.email ?? ""} onChange={set("email")} /></Field>
+              <Field label="Name (optional)" htmlFor="b-n"><Input id="b-n" maxLength={200} value={f.name ?? ""} onChange={set("name")} /></Field>
+            </ActionForm>
+          ) : null}
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelTitle>History</PanelTitle>
+        <ol className="flex flex-col gap-2 text-[12.5px]">
+          {d.timeline.map((t, i) => (
+            <li key={i} className="grid gap-0.5 border-l-2 border-line pl-3 sm:grid-cols-[150px_1fr] sm:gap-3">
+              <span className="tabular-nums text-dim">{t.at.slice(0, 16).replace("T", " ")}</span>
+              <span>{t.text}{t.reason ? <span className="text-muted"> · {t.reason}</span> : null}</span>
+            </li>
+          ))}
+          {!d.timeline.length ? <li className="text-muted">No history yet.</li> : null}
+        </ol>
+      </Panel>
+    </div>
+  );
+}
+
+function ReleaseHold({ hold, today, onDone }: { hold: Detail["holds"][number]; today: string; onDone: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const claimWaiting = hold.type === "claimed_paid" && !!hold.until && today < hold.until;
+  if (claimWaiting) return <span className="text-[11.5px] text-dim">Record the payment, or release on {hold.until}</span>;
+  async function release() {
+    setError(null);
+    setBusy(true);
+    try { await api(`/holds/${hold.id}/release`, { method: "POST", body: { note: note || undefined } }); onDone(); }
+    catch (e) { setError(e instanceof ApiError ? e.message : "Could not release the hold."); }
+    finally { setBusy(false); }
+  }
+  if (!asking) return <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={() => setAsking(true)}>Release</Button>;
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <label htmlFor={`rel-${hold.id}`} className="sr-only">Note</label>
+      <Input id={`rel-${hold.id}`} className="w-56 py-1.5" placeholder={hold.type === "claimed_paid" ? "What you found (required)" : "Note (optional)"} value={note} onChange={(e) => setNote(e.target.value)} />
+      <Button variant="accent" className="px-2.5 py-1.5 text-xs" disabled={busy} onClick={() => void release()}>{busy ? "Releasing…" : "Release"}</Button>
+      {error ? <span role="alert" className="text-[11.5px] text-accent2">{error}</span> : null}
+    </span>
+  );
+}
