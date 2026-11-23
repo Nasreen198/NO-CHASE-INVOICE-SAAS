@@ -168,22 +168,29 @@ V2-01, 02, 03, 05, 06, 07, 08, 09, 10, 11, 12, 13 (documented as D28; changes no
 ## Requirement Traceability Status
 FR-02 to FR-05 are PASS in `requirements-traceability.md`.
 
+## Live deploy check (2026-11-23, after merge to `main`)
+- **API:** the new routes answer 401 without sign-in (the old version gave 404), so the new API is live. `/health` is OK.
+- **Web:**
+  - new bundle live;
+  - CSV templates served (`text/csv`);
+  - CSP and `nosniff` headers present.
+- **Signed in:** using Nasreen's existing session in the app's browser, pages viewed only and nothing changed:
+  - Invoices (empty state) and Import load through the live API with no console errors;
+  - no sideways scroll at desktop width or at 375 px.
+- **Found and fixed:** at 375 px the phone menu (now 5 items) pushed "Log out" off screen. It now wraps onto two rows, and the redeploy was re-checked: every item is visible at 375 px.
+- **Still open:** a look at the screens **with data** (an import done by a person) on the live site.
+
 ## Final Green-Gate Status
 🟡 **MILESTONE CONDITIONALLY VERIFIED: PROCEED WITH DOCUMENTED NON-BLOCKING ISSUES**
 
-**Why not 🟢:**
-- the deploy to the live demo hasn't happened (the merge waits for Nasreen's go-ahead);
-- a signed-in screen check is still open;
-- one product decision (D27) is pending.
-
-None of these blocks Milestone 3's start.
+**Why not 🟢:** decisions D8 and D22–D26 are built but still wait for Razeen's confirmation (Prompt 2: no unapproved assumption may be left open), and D27 needs his decision. The deploy is done and verified live. None of these blocks Milestone 3's start.
 
 | Item | Affects Milestone 3? |
 |---|---|
-| Merge to `main`, then live check (health, CSP, new pages load) | Should be done first |
+| Merge to `main`, then live check | **Done 2026-11-23** (see above) |
 | D27: correcting a wrong credit note | Yes, if approved: small change in M3 |
 | D8, D22–D26 confirmation | No (each is a small change if Razeen differs) |
-| Signed-in check of Invoices and Import at 375–1920 px | No |
+| A look at Invoices and Import with real (synthetic) data on the live site | No |
 
 ## Permission to Proceed
-**YES, after the merge and live check:** Milestone 3 may start, provisionally on D3 and D6 as recommended.
+**YES:** Milestone 3 may start, provisionally on D3 and D6 as recommended.
