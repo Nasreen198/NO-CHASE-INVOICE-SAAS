@@ -196,13 +196,44 @@ Waiting for Nasreen or Razeen:
 ## Requirement Traceability Status
 Updated in `requirements-traceability.md`: FR-01 (partial: invites), FR-22 (partial: AC3 read access), NFR rows, REQ rows. The chain PRD → requirement → milestone → code → test → evidence is complete for every M1 requirement.
 
-## Final Green-Gate Status
-🔴 **MILESTONE FAILED: DO NOT PROCEED**
+## Re-audit (2026-11-23, second independent review)
 
-**To re-run the audit:**
-1. ~~The fixes are merged and Render has redeployed, and the live API answers~~ **Done 2026-11-23.**
-2. Nasreen signs in once on the live site with a demo user, created in the demo project's Supabase dashboard.
-3. A decision on **D17** (and ideally on D18–D21).
+A second, independent reviewer re-checked every finding against the code and by running it, without reading this report first. It also confirmed the live sign-in chain (Nasreen signed in on the live site and created her business).
+
+**Verdicts on the first-round findings:**
+- **Resolved:** V1-01, V1-02, V1-03, V1-10, V1-11, V1-12, V1-13, V1-18, V1-20; V1-07 with small gaps.
+- **Partly resolved, now finished:** V1-04, V1-14, V1-16 (see V1R-01, V1R-03 and V1R-04 below), and V1-06 (the database now checks time zones and locks invoice currency once paid; the full currency table stays in Milestone 2).
+- **Open, waiting for decisions:** V1-05 (D17), V1-09 (D18), V1-17 (D19).
+
+**New findings from the re-audit, all fixed the same day:**
+
+| ID | Sev | Finding | Fix | Verified by |
+|---|---|---|---|---|
+| V1R-01 | P2 | A fake `X-Forwarded-For` reset the rate limit on the live API | The limiter now uses Cloudflare's `cf-connecting-ip`, which clients can't forge, and never `X-Forwarded-For` | New test; **verified live** (remaining 299 → 298 with different fake X-Forwarded-For values) |
+| V1R-02 | P2 | An invoice's currency could change after payments were recorded, mixing currencies | Trigger locks currency and exponent once payments exist (migration 0500) | New test |
+| V1R-03 | P3 | A key-server HTTP error returned 401, so the web app signed the user out | Only token problems give 401; everything else gives 503 | 2 new tests |
+| V1R-04 | P4 | New functions were executable by anon/authenticated by default | Global default privilege revoked (migration 0500) | New test |
+| V1R-05 | P4 | `/jobs/noop` gave 500 while jobs were starting | 503 | New test |
+| V1R-06 | P4 | Time zones stored as typed (`utc`) | Canonical name stored (`UTC`); the database also refuses unknown zones | 2 new tests |
+
+**Live evidence (demo project, read-only counts):**
+- 1 business, 1 Admin membership.
+- Kill switch off; default settings; home currency INR.
+- Audit entries: "business created" and one settings update, each by a member of that business.
+- The job-queue schema exists, so the live API reached the live database.
+
+**Tests after the re-audit fixes:**
+- API 83/83 against the test project. Web 5/5.
+- Type-checks and the production build pass.
+- Python checks 50/50, 74/74, 60/60, 52/52, 17/17.
+- Test and demo projects have identical migrations (0100–0500).
+
+## Final Green-Gate Status
+🔴 **MILESTONE FAILED: DO NOT PROCEED.** Everything that needed no decision is fixed and verified, including the live sign-in chain. **What remains are decisions:**
+- **D17 (blocking):** how the API logs in to the database. It decides how every Milestone 2 write route is built.
+- **D18, D19, D20, D21:** unapproved assumptions. The gate requires them to be decided, either accepted or changed.
+
+With D17 decided and implemented, and D18–D21 answered, the expected result is 🟡 (non-blocking items: CSP header, very wide settings above 1440 px, Playwright accessibility, invoice currency table carried into M2), or 🟢 if those are accepted as Milestone 2+ work.
 
 ## Permission to Proceed
 **NO**

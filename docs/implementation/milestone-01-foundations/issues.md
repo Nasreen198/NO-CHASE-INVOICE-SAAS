@@ -41,3 +41,13 @@ Updated 2026-11-22 after implementation and validation.
 | R-01 | P3 | Phone header cramped; checkbox under 24 px | **Fixed** (runtime check) |
 | R-02 | P4 | Settings very wide at 1920 px (no design above 1440) | Open |
 | R-03 | P4 | No Content-Security-Policy on the web app | Open |
+
+## Re-audit findings (2026-11-23)
+| ID | Sev | Item | Status |
+|---|---|---|---|
+| V1R-01 | P2 | Rate limit bypass via fake X-Forwarded-For | **Fixed and verified live** (cf-connecting-ip key) + test |
+| V1R-02 | P2 | Invoice currency changeable after payments | **Fixed** (migration 0500 trigger) + test |
+| V1R-03 | P3 | Key-server HTTP error caused sign-out | **Fixed** (503) + tests |
+| V1R-04 | P4 | New functions executable by browser roles by default | **Fixed** (global default revoke) + test |
+| V1R-05 | P4 | /jobs/noop 500 while jobs start | **Fixed** (503) + test |
+| V1R-06 | P4 | Non-canonical time zone stored | **Fixed** + database check + tests |
