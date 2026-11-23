@@ -1,19 +1,77 @@
-import { Panel, PanelTitle, Pill } from "../components/ui";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { ErrorNote, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
+import { api } from "../lib/api";
+import { formatMoney } from "../lib/money";
+
+interface Bucket { total_minor: string; invoices: number }
+interface CurrencyOutstanding {
+  currency: string;
+  exponent: number;
+  total_minor: string;
+  invoices: number;
+  buckets: Record<BucketKey, Bucket>;
+}
+export interface Outstanding { today: string; home_currency: string; invoice_count: number; currencies: CurrencyOutstanding[] }
+type BucketKey = "not_due" | "d1_30" | "d31_60" | "d61_90" | "d90_plus";
+
+const BUCKETS: Array<[BucketKey, string]> = [
+  ["not_due", "Not due"], ["d1_30", "1–30 days late"], ["d31_60", "31–60"], ["d61_90", "61–90"], ["d90_plus", "90+"],
+];
+
+/** Bars for one currency's balance by age. Each bar is labelled with its amount, so nothing relies on colour. */
+function AgeBars({ c }: { c: CurrencyOutstanding }) {
+  const max = BUCKETS.reduce((m, [k]) => (BigInt(c.buckets[k].total_minor) > m ? BigInt(c.buckets[k].total_minor) : m), 0n);
+  return (
+    <ul className="mt-5 flex flex-col gap-2" aria-label={`${c.currency} balance by age`}>
+      {BUCKETS.map(([k, label]) => {
+        const b = c.buckets[k];
+        // Bar widths only need rough proportions; amounts are always shown exactly as text.
+        const pct = max > 0n ? Number((BigInt(b.total_minor) * 1000n) / max) / 10 : 0;
+        return (
+          <li key={k} className="grid grid-cols-[92px_1fr_auto] items-center gap-3 text-[12px]">
+            <span className="text-muted">{label}</span>
+            <span className="h-2.5 overflow-hidden rounded-full bg-card2">
+              <span className={k === "not_due" ? "block h-full rounded-full bg-ok" : "block h-full rounded-full bg-accent"} style={{ width: `${pct}%` }} />
+            </span>
+            <span className="tabular-nums">
+              {formatMoney(b.total_minor, c.currency, c.exponent)}
+              <span className="ml-1.5 text-dim">({b.invoices})</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 /**
- * Milestone 1 shell of the dashboard (W3 / approved mockup). Cards are in place with honest empty states;
- * they fill with real data from Milestone 2 (import) onwards.
+ * Dashboard (W3 / approved mockup). "Outstanding by age" uses real data since 2026-11-23 (brought forward from M6).
+ * The other cards fill in with their milestones: rules engine (M3), priority list (M4), sending (M5-M6).
  */
 export function Dashboard() {
   const { me } = useAuth();
-  const cur = me?.business?.home_currency ?? "USD";
+  const home = me?.business?.home_currency ?? "USD";
+  const [data, setData] = useState<Outstanding | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api<Outstanding>("/dashboard/outstanding").then(setData).catch((e) => setError(e instanceof Error ? e.message : "Could not load the figures"));
+  }, []);
+
+  const homeRow = data?.currencies.find((c) => c.currency === home);
+  const others = data?.currencies.filter((c) => c.currency !== home) ?? [];
+  const hasInvoices = (data?.invoice_count ?? 0) > 0;
+
   return (
     <div className="grid gap-2.5 lg:grid-cols-[1fr_1fr_2fr]">
       <Panel className="bg-accent">
         <PanelTitle aside={<span className="text-on-accent">›</span>}><span className="text-on-accent">Needs you today</span></PanelTitle>
-        <p className="text-[34px] font-semibold leading-none tracking-tight text-white">0</p>
-        <p className="mt-2 text-[11px] text-on-accent">Nothing yet. Import invoices to get started.</p>
+        <p className="text-[34px] font-semibold leading-none tracking-tight text-white">–</p>
+        <p className="mt-2 text-[11px] text-on-accent">
+          {hasInvoices ? "Which invoices to chase today comes with the rules engine (next milestone)." : "Import invoices to get started."}
+        </p>
       </Panel>
       <Panel>
         <PanelTitle aside="30 days">Paid after reminder</PanelTitle>
@@ -32,22 +90,48 @@ export function Dashboard() {
         </div>
       </Panel>
       <Panel className="lg:col-span-2">
-        <PanelTitle aside={`${cur} (home currency) · balance after part-payments`}>Outstanding by age</PanelTitle>
-        <p className="text-[34px] font-semibold leading-none tracking-tight">
-          {new Intl.NumberFormat(undefined, { style: "currency", currency: cur }).format(0)}
-        </p>
-        <div className="mt-6 grid h-40 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
-          <div>
-            <p className="font-medium text-ink">No invoices yet</p>
-            <p className="mt-1 text-dim">CSV import arrives in Milestone 2.</p>
-          </div>
-        </div>
+        <PanelTitle aside={`${home} (home currency) · balance after part-payments`}>Outstanding by age</PanelTitle>
+        {error ? <ErrorNote>{error}</ErrorNote> : null}
+        {!data && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
+        {data ? (
+          <>
+            <p className="text-[34px] font-semibold leading-none tracking-tight">
+              {formatMoney(homeRow?.total_minor ?? "0", home, homeRow?.exponent ?? 2)}
+            </p>
+            <p className="mt-1.5 text-[11px] text-dim">
+              {homeRow ? `${homeRow.invoices} open invoice(s) in ${home} · as of ${data.today}` : `No open invoices in ${home} · as of ${data.today}`}
+            </p>
+            {homeRow ? <AgeBars c={homeRow} /> : null}
+            {others.length ? (
+              <div className="mt-5 border-t border-line pt-3">
+                <p className="mb-2 text-[11px] text-dim">Also outstanding in other currencies (each in its own currency, never converted):</p>
+                <ul className="flex flex-wrap gap-2">
+                  {others.map((c) => (
+                    <li key={c.currency} className="rounded-lg bg-card px-2.5 py-1.5 text-[12px] tabular-nums">
+                      {formatMoney(c.total_minor, c.currency, c.exponent)} <span className="text-dim">({c.invoices})</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {!hasInvoices ? (
+              <div className="mt-6 grid h-32 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
+                <div>
+                  <p className="font-medium text-ink">No invoices yet</p>
+                  <p className="mt-1"><Link to="/import" className="text-accent2 underline">Import a CSV</Link> to see what's owed.</p>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-4 text-[12px]"><Link to="/invoices" className="text-accent2 underline">See all invoices</Link></p>
+            )}
+          </>
+        ) : null}
       </Panel>
       <Panel className="lg:row-span-2">
         <PanelTitle aside="why each one is first">Priority list</PanelTitle>
         <ul className="flex flex-col gap-2 text-[12.5px] text-muted">
           <li className="flex items-center justify-between"><span>Example status labels</span><span className="flex gap-1.5"><Pill tone="accent">Overdue</Pill><Pill tone="warn">On hold</Pill><Pill tone="ok">Paid</Pill></span></li>
-          <li className="text-dim">Clients appear here, ranked with a reason, once invoices are imported.</li>
+          <li className="text-dim">Clients ranked with a reason arrive with Milestone 4.</li>
         </ul>
       </Panel>
     </div>

@@ -248,6 +248,52 @@ export function registerM2(app: FastifyInstance, h: M2Helpers) {
     }),
   );
 
+  // ---- dashboard: outstanding by age, per currency (never summed across currencies, no FX) ----
+  // Open invoices with a positive balance; age = days past due in the business's time zone (due today = not due).
+  app.get("/dashboard/outstanding", async (req) =>
+    asUser(req, async (tx, _user, m) => {
+      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const { rows } = await tx.query<{ today: string; home_currency: string; currency: string; currency_exponent: number; bucket: string; total: string; n: number }>(
+        `with t as (select (now() at time zone time_zone)::date as today, home_currency from public.businesses where id = $1)
+         select t.today::text, t.home_currency::text, i.currency::text, i.currency_exponent,
+                case when i.due_date >= t.today then 'not_due'
+                     when t.today - i.due_date <= 30 then 'd1_30'
+                     when t.today - i.due_date <= 60 then 'd31_60'
+                     when t.today - i.due_date <= 90 then 'd61_90'
+                     else 'd90_plus' end as bucket,
+                sum(b.balance_minor)::text as total, count(*)::int as n
+           from t, public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+          where i.business_id = $1 and i.lifecycle = 'open' and b.balance_minor > 0
+          group by t.today, t.home_currency, i.currency, i.currency_exponent, 5`,
+        [mm.businessId],
+      );
+      const { rows: biz } = await tx.query<{ today: string; home_currency: string }>(
+        "select (now() at time zone time_zone)::date::text as today, home_currency::text from public.businesses where id = $1", [mm.businessId]);
+      const BUCKETS = ["not_due", "d1_30", "d31_60", "d61_90", "d90_plus"] as const;
+      const byCur = new Map<string, { currency: string; exponent: number; total: bigint; invoices: number; buckets: Record<string, { total: bigint; invoices: number }> }>();
+      for (const r of rows) {
+        const c = byCur.get(r.currency) ?? {
+          currency: r.currency, exponent: r.currency_exponent, total: 0n, invoices: 0,
+          buckets: Object.fromEntries(BUCKETS.map((k) => [k, { total: 0n, invoices: 0 }])),
+        };
+        c.total += BigInt(r.total);
+        c.invoices += r.n;
+        c.buckets[r.bucket]!.total += BigInt(r.total);
+        c.buckets[r.bucket]!.invoices += r.n;
+        byCur.set(r.currency, c);
+      }
+      const home = biz[0]!.home_currency;
+      const list = [...byCur.values()]
+        .sort((a, b) => (a.currency === home ? -1 : b.currency === home ? 1 : b.invoices - a.invoices || a.currency.localeCompare(b.currency)))
+        .map((c) => ({
+          currency: c.currency, exponent: c.exponent, total_minor: c.total.toString(), invoices: c.invoices,
+          buckets: Object.fromEntries(Object.entries(c.buckets).map(([k, v]) => [k, { total_minor: v.total.toString(), invoices: v.invoices }])),
+        }));
+      const { rows: count } = await tx.query<{ n: number }>("select count(*)::int as n from public.invoices where business_id = $1", [mm.businessId]);
+      return { today: biz[0]!.today, home_currency: home, invoice_count: count[0]!.n, currencies: list };
+    }),
+  );
+
   // ---- CSV export: formulas neutralised (FR-03, M2-T05) ----
   app.get("/invoices/export.csv", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) =>
     asUser(req, async (tx, _user, m) => {
