@@ -2,17 +2,17 @@
 
 **Chain:** PRD requirement → milestone → task → code/component → test → validation result.
 
-**Status (2026-11-23):** Milestone 1 audited (Prompt 2) three times: 🟢 VERIFIED, safe to proceed. Milestone 2 built on branch `milestone-02-import-payments` (tests pass); audit (Prompt 2) pending.
+**Status (2026-11-23):** Milestone 1 audited (Prompt 2) three times: 🟢 VERIFIED, safe to proceed. Milestone 2 audited (Prompt 2): 🟡 CONDITIONALLY VERIFIED; merge to `main` pending.
 
 ## Functional requirements (PRD v2.1 §6)
 | Req | Title | Feature | Priority | Milestone | Planned tests | Code / component | Result |
 |---|---|---|---|---|---|---|---|
 | FR-01 | Business account and roles | — | P0 | M1 | FR-01 AC1–3; AT-XT group; AC-15 | `supabase/migrations/*`, `apps/api/src/app.ts` (/businesses, /me, role guard), `apps/web/src/pages/Onboarding.tsx` | PARTIAL 2026-11-23: isolation PASS (reads + writes, after V1-01 fix); invites/roles scheduled for Milestone 6 (D18) |
 | FR-22 | Settings and kill switch | — | P0 | M1 | FR-22 AC1–3 | `app.ts` (/settings), `pages/Settings.tsx` | PARTIAL 2026-11-23: AC1/ranges PASS; AC2 default PASS (sending in M5); AC3 PASS as decided in D19 (changes Admin-only; viewing allowed) |
-| FR-02 | Invoice and customer CSV import | — | P0 | M2 | US-03, US-04; FR-02 ACs | m2.test.ts (FR-02, M2-T01) | PASS (built; audit pending) |
-| FR-03 | Import validation | — | P0 | M2 | US-04; AT-CU group; FR-03 ACs | m2-unit.test.ts, m2.test.ts (M2-T02..T06) | PASS (built; audit pending) |
-| FR-04 | Payments recording | — | P0 | M2 | FR-04 ACs; AT-LP group | m2.test.ts (FR-04, M2-T07) | PASS (built; audit pending) |
-| FR-05 | Balance and partial payments | F10 | P0 | M2 | US-06; AC-02; AT-LP group | m2.test.ts (FR-05, M2-T08, T09) | PASS (built; audit pending) |
+| FR-02 | Invoice and customer CSV import | — | P0 | M2 | US-03, US-04; FR-02 ACs | m2.test.ts (FR-02, M2-T01) | PASS (audited) |
+| FR-03 | Import validation | — | P0 | M2 | US-04; AT-CU group; FR-03 ACs | m2-unit.test.ts, m2.test.ts (M2-T02..T06) | PASS (audited) |
+| FR-04 | Payments recording | — | P0 | M2 | FR-04 ACs; AT-LP group | m2.test.ts (FR-04, M2-T07) | PASS (audited) |
+| FR-05 | Balance and partial payments | F10 | P0 | M2 | US-06; AC-02; AT-LP group | m2.test.ts (FR-05, M2-T08, T09) | PASS (audited) |
 | FR-06 | Status engine and follow-up rules | — | P0 | M3 | US-05; AT-DD group; 20 fixtures | — | NOT RUN |
 | FR-07 | Why unpaid + next step | F2 | P0 | M3 | US-02; FR-07 ACs | — | NOT RUN |
 | FR-08 | Next action and dated holds | F5 | P0 | M3 | AC-11; FR-08 ACs | — | NOT RUN |
