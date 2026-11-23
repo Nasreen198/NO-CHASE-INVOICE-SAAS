@@ -22,7 +22,7 @@ Updated 2026-11-22 after implementation and validation.
 | V1-03 | P1 | Render build: `NODE_ENV=production` made `npm ci` skip TypeScript, so the API never built | **Fixed and verified live 2026-11-23** (`npm ci --include=dev`; API answers on Render) |
 | V1-04 | P2 | Rate limits never applied; no proxy trust | **Fixed** (plugin awaited before routes, global 300/min, 10/min sign-up, 5/min jobs, trustProxy on Render) + tests |
 | V1-05 | P2 | API connects as the database owner (bypasses RLS outside `withUser`) | **Fixed 2026-11-23 (D17)**: restricted `nochase_api` login, verified by tests and live |
-| V1-06 | P2 | Currency/exponent not enforced | Home currency **fixed** (must be a real money currency). Invoice currency table **moved to Milestone 2, first task** |
+| V1-06 | P2 | Currency/exponent not enforced | **Fixed 2026-11-23:** ISO 4217 table (migration 0700) enforces invoice currency + exponent, payment and home currency; 12 tests |
 | V1-07 | P3 | Error shapes and 500s for client errors | **Fixed** + tests |
 | V1-08 | P3 | Missing indexes | **Fixed** (migration 0400) |
 | V1-09 | P3 | Inviting users / roles (FR-01) not implemented | **Scheduled for Milestone 6 (D18)** |

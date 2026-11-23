@@ -237,27 +237,45 @@ A second, independent reviewer re-checked every finding against the code and by 
 - **D20:** Google Fonts kept for now (risk R-20 accepted).
 - **D21:** the added libraries are approved.
 
+## Currency table and P4 fixes (2026-11-23, third pass)
+- **V1-06 finished:** migration 0700 adds `public.currencies`, seeded from the official ISO 4217 List One (SIX, published 2026-09-17; `scripts/iso4217-list-one-2026-09-17.csv`). It holds 155 money currencies with exponent 0, 2 or 3; funds, 4-decimal units, metals and test codes are not included.
+  - **Database rules:** invoices must use a listed currency with its official exponent (`invoices_currency_iso_fk`), and payments and a business's home currency must use a listed currency. The table is read-only for `authenticated` and `api_user`; `anon` cannot read it.
+  - **One list everywhere:** the API and web lists are generated from the same file (`scripts/gen_currencies.py`). `npm run checks` fails if they or the migration's seed drift. The applied migration is never rewritten; a new ISO list needs a new migration.
+  - **Tests:** 12 new database tests cover JPY/0, KWD/3 and INR/2 accepted; JPY/2, USD/0, KWD/2, ZZZ, XAU and XTS refused; a bad home currency refused; and role privileges.
+  - **Existing data:** checked before applying; no row in the test or demo database broke the new rules.
+- **P4 fixed:** a Content-Security-Policy and `X-Content-Type-Options` on the web app, and app content capped at 1600 px and centred.
+- **Independent review** (separate agent, diff only): no P0 or P1 findings.
+  - **Fixed:** the generator could rewrite the applied migration (now frozen, with a drift check); no test that signed-out visitors (`anon`) can't read the table (added); wide content was pinned left (now centred).
+  - **Accepted:** `service_role` (secret key only) keeps write access to the table; the CSP names the API host, so a changed `VITE_API_URL` needs a CSP update (noted in `render.yaml`).
+- **Evidence:**
+  - **Tests:** API 102/102 against the test project (restricted login), web 5/5, type-checks, production build, Python checks and the currency drift check.
+  - **Databases:** migration 0700 is applied to test, then demo, and the drift check shows both identical (0100–0700).
+  - **Live (anonymous header checks, plus viewing Nasreen's existing session in the app's browser, no changes):**
+    - the CSP and other security headers are served;
+    - the dashboard and settings load with no console errors and the Inter font loads;
+    - settings lists exactly 155 currencies (no XAU or HRK), with INR still selected;
+    - API health is OK.
+
 ## Final Green-Gate Status
-🟡 **MILESTONE CONDITIONALLY VERIFIED: PROCEED WITH DOCUMENTED NON-BLOCKING ISSUES**
+🟢 **MILESTONE VERIFIED: SAFE TO PROCEED**
 
-**What passed:**
-- **Requirements:** every M1 requirement is verified or decided. FR-01 team invites are moved to M6 (D18); FR-22 AC3 passes as decided (D19).
-- **Findings:** no P0 or P1 open, and every P2 is resolved except the invoice currency table, which is Milestone 2's first task.
-- **Tests:** API 90/90, web 5/5, Python checks, type-checks and production builds.
-- **Live:** the sign-in chain is verified (Nasreen signed in and created her business), the API uses the restricted login, rate limits can't be spoofed, and the test and demo databases are identical (migrations 0100–0600).
-- **Docs:** they match the build.
+**What passed (Prompt 2, section 20):**
+- **Requirements:** every M1 requirement is implemented and verified or decided. FR-01 team invites are moved to M6 (D18); FR-22 AC3 passes as decided (D19).
+- **Findings:** no P0, P1 or P2 open. V1-06, the last P2, is finished.
+- **Tests:** API 102/102, web 5/5, Python checks, type-checks and production builds. Data integrity is confirmed: tenancy, currency and exponent, the audit trail and time zones are all enforced by the database.
+- **Security:** restricted API login, RLS, unspoofable rate limits, CSP. **Responsive:** 375–1920 px, wide screens capped.
+- **Docs and traceability:** match the build. No unapproved assumption is open.
+- **Live:** the demo deployment is stable and verified.
 
-**Non-blocking issues carried forward:**
+**Recorded improvements (not defects; none blocks Milestone 2):**
 
-| Item | Affects next milestone? |
+| Item | Note |
 |---|---|
-| Invoice currency/exponent reference table and database check (V1-06) | **Yes: Milestone 2's first task**, before any import route |
-| Database (RLS/tenancy) tests run from a developer machine, not in CI (they need the test project's secrets) | No; consider GitHub secrets later |
-| No Content-Security-Policy header on the web app | No (P4) |
-| Settings fields very wide above 1440 px (no design for that width) | No (P4) |
-| Accessibility tested in jsdom, not Playwright; contrast checked by calculation | No (P4) |
-| `DATABASE_CA_CERT` not set (connection encrypted, server certificate not verified) | No; set it on Render when convenient (I-1-05) |
-| Google Fonts privacy (D20 accepted) | No |
+| Database (RLS/tenancy) tests run from a developer machine, not in CI | They need the test project's secrets; add GitHub secrets when convenient |
+| Accessibility tested in jsdom, not Playwright | Playwright planned with the end-to-end suite |
+| `DATABASE_CA_CERT` not set on Render | The connection is encrypted but the server certificate is not verified (I-1-05); synthetic data only |
+| Google Fonts privacy | Accepted (D20) |
+| `service_role` can write the currency table | Only with the secret key, which never leaves the server |
 
 ## Permission to Proceed
-**YES**: Milestone 2 may start, beginning with the invoice currency table.
+🟢 **SAFE TO PROCEED TO MILESTONE 2.**
