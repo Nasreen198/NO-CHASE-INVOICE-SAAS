@@ -13,6 +13,7 @@ interface CurrencyOutstanding {
   invoices: number;
   buckets: Record<BucketKey, Bucket>;
 }
+interface PriorityTop { clients: Array<{ customer_id: string; customer_name: string; reason: string; rank: number }> }
 interface NeedsYou {
   today: string;
   payments_fresh_on: string | null;
@@ -63,9 +64,11 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [needs, setNeeds] = useState<NeedsYou | null>(null);
   const [needsError, setNeedsError] = useState<string | null>(null);
+  const [priority, setPriority] = useState<PriorityTop | null>(null);
 
   useEffect(() => {
     api<Outstanding>("/dashboard/outstanding").then(setData).catch((e) => setError(e instanceof Error ? e.message : "Could not load the figures"));
+    api<PriorityTop>("/priority").then(setPriority).catch(() => setPriority({ clients: [] }));
     // A failure must never read as "nothing to do" (audit V3-04).
     api<NeedsYou>("/needs-you-today").then(setNeeds).catch((e) => setNeedsError(e instanceof Error ? e.message : "Could not load the list"));
   }, []);
@@ -149,11 +152,18 @@ export function Dashboard() {
         ) : null}
       </Panel>
       <Panel className="lg:row-span-2">
-        <PanelTitle aside="why each one is first">Priority list</PanelTitle>
-        <ul className="flex flex-col gap-2 text-[12.5px] text-muted">
-          <li className="flex items-center justify-between"><span>Example status labels</span><span className="flex gap-1.5"><Pill tone="accent">Overdue</Pill><Pill tone="warn">On hold</Pill><Pill tone="ok">Paid</Pill></span></li>
-          <li className="text-dim">Clients ranked with a reason arrive with Milestone 4.</li>
-        </ul>
+        <PanelTitle aside={<Link to="/priority" className="text-accent2 underline">see all</Link>}>Priority list</PanelTitle>
+        <ol className="flex flex-col gap-2.5 text-[12.5px]">
+          {priority?.clients.slice(0, 5).map((c) => (
+            <li key={c.customer_id} className="rounded-xl bg-card px-3 py-2">
+              <p className="font-semibold"><span className="mr-1.5 text-dim">#{c.rank}</span>{c.customer_name}</p>
+              <p className="text-[11.5px] text-muted">{c.reason}</p>
+            </li>
+          ))}
+          {priority && !priority.clients.length ? <li className="text-muted">Nothing is ready to chase right now.</li> : null}
+          {!priority ? <li role="status" className="text-muted">Loading…</li> : null}
+        </ol>
+        <p className="mt-3 flex gap-1.5 text-[11px] text-dim"><Pill tone="accent">Overdue</Pill><Pill tone="warn">On hold</Pill><Pill tone="ok">Paid</Pill></p>
       </Panel>
     </div>
   );

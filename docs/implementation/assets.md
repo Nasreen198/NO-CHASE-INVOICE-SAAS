@@ -10,7 +10,7 @@ Everything here is provided by you (or Razeen). **No substitutes will be created
 | AS-04 | Render account + GitHub repo access | Deploys | Static site + web service | Deploy | M1 | **Yes** | You |
 | AS-05 | Demo users | Login and role tests | 2 businesses × (Admin, Member, Viewer); team-member emails or dashboard-created users (D14) | Auth, RLS tests | M1 | Yes | You |
 | AS-06 | Synthetic data | Golden tests and demo | `fixtures/sample-invoices.csv` (exists); `fixtures/demo/` sample import files (added 2026-11-23 at Nasreen's request) | Import, rules | M2 | No (exists) | Existing |
-| AS-07 | Reminder template wording | Drafts must use your wording | Plain text for: first, follow-up, partial, broken promise, PO request; placeholders for facts only | Drafts | M4 | Yes | You |
+| AS-07 | Reminder template wording | Drafts must use your wording | Plain text for: first, follow-up, partial, broken promise, PO request; placeholders for facts only | Drafts | M4 | Yes | You. **Draft wording written 2026-11-23** (`apps/api/src/templates.ts`, from the PRD §20.4 example and policies P1–P10): **waiting for Nasreen's approval** |
 | AS-08 | Resend account + API key; the account's own email as the test inbox | Email sending | Key entered by you | Sending | M5 | Yes | You |
 | AS-09 | *(on hold, CHG-11)* Twilio trial + sandbox code + tester phones who joined | WhatsApp demo | E.164 numbers; testers send `join <code>` | WhatsApp | M7 | Only for WhatsApp | You |
 | AS-10 | OpenRouter key + chosen free model | AI suggestions | Key entered by you; model id | AI | M7 | Only for AI | You |

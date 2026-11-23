@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import type { Tx } from "./db.js";
 import { ApiError } from "./errors.js";
+import { recheckDrafts } from "./reminders.js";
 import { parseCsv, type CsvRecord } from "./csv.js";
 import { checkCurrency, parseAmount, toDecimal, type Exponent } from "./money.js";
 
@@ -493,6 +494,7 @@ export async function applyPayments(tx: Tx, businessId: string, actor: string, s
   await syncLifecycle(tx, businessId, actor, [...new Set(p.map((x) => x.invoice_id))]);
   const bounced = [...new Set(p.filter((x) => x.kind === "reversal").map((x) => x.invoice_id))];
   await addReopenHolds(tx, businessId, actor, bounced, "A payment bounced. Check before chasing.");
+  if (bounced.length) await recheckDrafts(tx, businessId, actor, { invoiceIds: bounced });
   return rows;
 }
 
@@ -598,6 +600,7 @@ export async function syncLifecycle(tx: Tx, businessId: string, actor: string, i
   const reopened = rows.filter((r) => r.lifecycle === "open").map((r) => r.id);
   await addReopenHolds(tx, businessId, actor, reopened, "The invoice was paid, then money was reversed. Check before chasing.");
   await closeClaimsAndPromises(tx, businessId, actor, invoiceIds);
+  await recheckDrafts(tx, businessId, actor, { invoiceIds });
   // FR-04: an overpaid invoice is settled and flagged for a person to review (one open task per invoice; V2-12).
   await tx.query(
     `insert into public.followup_tasks (business_id, invoice_id, kind, note)

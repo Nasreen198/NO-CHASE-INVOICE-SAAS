@@ -43,6 +43,19 @@ const invoiceList = {
   ],
 };
 
+const priority = {
+  clients: [{ customer_id: "c1", customer_name: "Kite Studio", rank: 1, reason: "$850.00 across 2 invoices · 20 days late (oldest) · no reminder sent yet", draft_id: null,
+    invoices: [{ id: "i1", number: "K-104", currency: "USD", exponent: 2, balance_minor: "60000", due_date: "2026-10-31", days_late: 20 }] }],
+};
+const draft = {
+  id: "r1", customer_id: "c1", customer_name: "Kite Studio", recipient: "finance@kite.example.com", subject: "Payment reminder: K-104 (Orbit Digital)",
+  body: "Hi Kite Studio team,\n\n- K-104: $600.00 due (due 31 Oct 2026)\n\nKind regards,\nOrbit Digital", template_name: "first", template_label: "First reminder",
+  status: "blocked", block_reason: "The amount \"$650.00\" doesn't match the records",
+  checks: { ok: false, problems: ["The amount \"$650.00\" doesn't match the records"], warnings: [] },
+  facts_snapshot: { invoices: [{ id: "i1", number: "K-104", currency: "USD", exponent: 2, total_minor: "100000", received_minor: "40000", credit_minor: "0", balance_minor: "60000", due_date: "2026-10-31", days_late: 20 }],
+    totals: [{ currency: "USD", exponent: 2, balance_minor: "60000" }], recipient: { email: "finance@kite.example.com", name: null } },
+  created_at: "2026-11-23", updated_at: "2026-11-23",
+};
 const needsYou = {
   today: "2026-11-23", payments_fresh_on: "2026-11-23", count: 1,
   items: [{ id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", next_step: "Ready to chase: draft a reminder", status: { label: "Partially paid: overdue" } }],
@@ -63,7 +76,8 @@ vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
   api: vi.fn(async (path: string) => (path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
-    : path === "/dashboard/outstanding" ? outstanding : path === "/needs-you-today" ? needsYou : me)),
+    : path === "/dashboard/outstanding" ? outstanding : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
+    : path === "/reminders" ? { open: [draft], recent: [] } : path.startsWith("/reminders/") ? draft : me)),
 }));
 
 const { Login } = await import("./Login");
@@ -74,6 +88,8 @@ const { AppShell } = await import("../components/AppShell");
 const { Invoices } = await import("./Invoices");
 const { Import } = await import("./Import");
 const { InvoiceDetail } = await import("./InvoiceDetail");
+const { Priority } = await import("./Priority");
+const { Drafts, DraftReview } = await import("./Drafts");
 
 async function violations(container: HTMLElement) {
   const r = await axe.run(container, {
@@ -139,6 +155,26 @@ describe("M1-T13 accessibility (axe-core)", () => {
       </MemoryRouter>,
     );
     await findByText("Why it's unpaid");
+    expect(await violations(container)).toEqual([]);
+  });
+
+  it("priority page has no violations", async () => {
+    const { container, findByText } = render(inShell(<Priority />));
+    await findByText("Kite Studio");
+    expect(await violations(container)).toEqual([]);
+  });
+
+  it("drafts list and draft review (with a failed check) have no violations", async () => {
+    const list = render(inShell(<Drafts />));
+    await list.findAllByText("Kite Studio");
+    expect(await violations(list.container)).toEqual([]);
+    list.unmount();
+    const { container, findByText } = render(
+      <MemoryRouter initialEntries={["/approvals/r1"]}>
+        <Routes><Route element={<AppShell />}><Route path="approvals/:id" element={<DraftReview />} /></Route></Routes>
+      </MemoryRouter>,
+    );
+    await findByText("Invoices in this reminder");
     expect(await violations(container)).toEqual([]);
   });
 });

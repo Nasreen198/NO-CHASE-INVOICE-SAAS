@@ -1,6 +1,6 @@
 # Milestone 4: Priority and drafts (milestone.md)
 
-- **Status:** Planned, not started. Starts only after the previous Green Gate is 🟢 (or 🟡) and the dependencies below are met.
+- **Status:** Built 2026-11-23 on `milestone-04-priority-drafts`; audit (Prompt 2) next.
 
 ## Goal
 A ranked priority list that explains itself, and one combined, fact-checked reminder draft per client from your approved templates, with the right recipient.

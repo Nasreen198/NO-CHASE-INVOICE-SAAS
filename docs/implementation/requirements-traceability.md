@@ -2,7 +2,7 @@
 
 **Chain:** PRD requirement → milestone → task → code/component → test → validation result.
 
-**Status (2026-11-23):** Milestone 1 audited (Prompt 2) three times: 🟢 VERIFIED, safe to proceed. Milestone 2 audited (Prompt 2): 🟢 VERIFIED; merged and live. Milestone 3 🟢 VERIFIED; merged and live. Milestone 4 not started.
+**Status (2026-11-23):** Milestone 1 audited (Prompt 2) three times: 🟢 VERIFIED, safe to proceed. Milestone 2 audited (Prompt 2): 🟢 VERIFIED; merged and live. Milestone 3 🟢 VERIFIED; merged and live. Milestone 4 built on its branch; audit pending.
 
 ## Functional requirements (PRD v2.1 §6)
 | Req | Title | Feature | Priority | Milestone | Planned tests | Code / component | Result |
@@ -19,9 +19,9 @@
 | FR-09 | Promise to pay | — | P0 | M3 | US-07, US-08; AC-07, AC-08 | m3-rules (M3-T03), m3.test.ts | PASS (audited) |
 | FR-10 | "Already paid?" hold | F1 | P0 | M3 | AC-09; AT-F1-01–03 | m3.test.ts (M3-T06/T07) | PASS (audited) |
 | FR-18 | Dispute and opt-out holds | — | P0 | M3 | US-14, US-15; AC-05, AC-10; AT-DS group | m3.test.ts (M3-T04/T05) | PASS (audited) |
-| FR-11 | Explained priority list | F7 | P0 | M4 | AT-F7-01–02 | — | NOT RUN |
-| FR-12 | One fact-checked draft per customer | F8, F3 | P0 | M4 | US-09, US-10; AC-12, AC-13; AT-F8-01–02; AT-FC group | — | NOT RUN |
-| FR-13 | Right-recipient check | F9 | P0 | M4 | AT-F9-01–02 | — | NOT RUN |
+| FR-11 | Explained priority list | F7 | P0 | M4 | AT-F7-01–02 | m4-unit (priority), m4.test.ts | PASS (built; audit pending) |
+| FR-12 | One fact-checked draft per customer | F8, F3 | P0 | M4 | US-09, US-10; AC-12, AC-13; AT-F8-01–02; AT-FC group | m4-unit (templates, checks), m4.test.ts | PASS (built; audit pending) |
+| FR-13 | Right-recipient check | F9 | P0 | M4 | AT-F9-01–02 | m4.test.ts (recipient, M4-T07, AC4) | PASS (built; audit pending) |
 | FR-14 | Approval | F3 | P0 | M5 | US-11, US-12; AC-01 | — | NOT RUN |
 | FR-15 | Final re-check | F4 | P0 | M5 | US-13; AC-04, AC-06 | — | NOT RUN |
 | FR-16 | Sending (email P0; WhatsApp on hold) | — | P0 | M5 (email); WhatsApp on hold (CHG-11) | AT-SND-01–05 | — | NOT RUN |

@@ -1,0 +1,203 @@
+/**
+ * Reminder drafts (FR-12, FR-13): one draft per client covering all its ready invoices, from the approved templates,
+ * with a facts snapshot, a content hash, and fact and policy checks. Drafts are re-checked whenever money, holds,
+ * disputes or contacts change: a draft whose facts changed is cancelled and rebuilt; one with nothing left to chase
+ * is cancelled (FR-05, FR-18, M4-T08).
+ */
+import { createHash } from "node:crypto";
+import type { Tx } from "./db.js";
+import { ApiError } from "./errors.js";
+import { runChecks } from "./checks.js";
+import { render, type FactsSnapshot, type SnapshotInvoice, type TemplateName } from "./templates.js";
+import { businessContext, evaluateInvoices, type BusinessContext } from "./status.js";
+
+const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>".]+(\.[^\s@,;<>".]+)+$/;
+
+export type Candidate =
+  | { ok: true; snapshot: FactsSnapshot; warnings: string[] }
+  | { ok: false; reason: string };
+
+interface InvRow {
+  id: string; invoice_number: string; currency: string; currency_exponent: number; total_minor: string;
+  paid_minor: string; reversed_minor: string; credit_minor: string; credit_reversed_minor: string; balance_minor: string;
+  issue_date: string | null; due_date: string | null; reminder_count: number; promise_date: string | null;
+}
+
+/** What a draft for this client would contain right now (or why there can't be one). */
+export async function buildCandidate(tx: Tx, businessId: string, customerId: string, ctx?: BusinessContext): Promise<Candidate> {
+  const c = ctx ?? (await businessContext(tx, businessId));
+  const { rows: cust } = await tx.query<{ name: string; business_name: string }>(
+    `select c.name, b.name as business_name from public.customers c join public.businesses b on b.id = c.business_id
+      where c.id = $1 and c.business_id = $2`, [customerId, businessId]);
+  if (!cust[0]) return { ok: false, reason: "Client not found" };
+  const { rows: invs } = await tx.query<InvRow>(
+    `select i.id, i.invoice_number, i.currency::text, i.currency_exponent, b.total_minor::text, b.paid_minor::text, b.reversed_minor::text,
+            b.credit_minor::text, b.credit_reversed_minor::text, b.balance_minor::text, i.issue_date::text, i.due_date::text, i.reminder_count,
+            (select p.promised_date::text from public.promises p where p.invoice_id = i.id and p.status = 'open') as promise_date
+       from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+      where i.business_id = $1 and i.customer_id = $2 and i.lifecycle = 'open'
+      order by i.due_date, i.invoice_number`, [businessId, customerId]);
+  if (!invs.length) return { ok: false, reason: "This client has no open invoices" };
+  const ev = await evaluateInvoices(tx, businessId, invs.map((i) => i.id), c);
+  const ready = invs.filter((i) => ev.get(i.id)?.chase.allowed);
+  const po = invs.filter((i) => ev.get(i.id)?.chase.reason === "Missing PO");
+
+  // ---- FR-13: the right recipient ----
+  const { rows: contacts } = await tx.query<{ id: string; name: string | null; email: string | null; opted_out: boolean; customer_id: string }>(
+    "select id, name, email, opted_out, customer_id from public.contacts where business_id = $1 and customer_id = $2 and is_billing", [businessId, customerId]);
+  const k = contacts[0];
+  if (!k) return { ok: false, reason: "No billing contact" };
+  const email = (k.email ?? "").trim().toLowerCase();
+  if (!email || !EMAIL.test(email)) return { ok: false, reason: "The billing contact has no valid email" };
+  if (k.opted_out) return { ok: false, reason: "Contact opted out" };
+  if (k.customer_id !== customerId) return { ok: false, reason: "The contact belongs to another client" };
+  const warnings: string[] = [];
+  const { rows: shared } = await tx.query<{ name: string }>(
+    `select distinct c.name from public.contacts k join public.customers c on c.id = k.customer_id and c.business_id = k.business_id
+      where k.business_id = $1 and k.customer_id <> $2 and lower(trim(k.email)) = $3`, [businessId, customerId, email]);
+  if (shared.length) warnings.push(`${email} is also the contact for ${shared.map((s) => s.name).join(", ")}. Check it is the right person.`);
+
+  let chosen: InvRow[];
+  let template: TemplateName;
+  if (ready.length) {
+    chosen = ready;
+    const isBroken = ready.some((i) => ev.get(i.id)?.status.code === "broken_promise");
+    const partial = ready.some((i) => BigInt(i.paid_minor) - BigInt(i.reversed_minor) > 0n);
+    const reminded = ready.some((i) => i.reminder_count > 0);
+    template = isBroken ? "broken_promise" : partial ? "partial" : reminded ? "follow_up" : "first";
+  } else if (po.length) {
+    chosen = po; // AC-12: ask for the PO, not for payment
+    template = "po_request";
+  } else {
+    const reasons = [...new Set(invs.map((i) => ev.get(i.id)?.chase.reason).filter(Boolean))];
+    return { ok: false, reason: `Nothing is ready to chase for this client (${reasons.join("; ")})` };
+  }
+
+  const invoices: SnapshotInvoice[] = chosen.map((i) => ({
+    id: i.id, number: i.invoice_number, currency: i.currency, exponent: i.currency_exponent, total_minor: i.total_minor,
+    received_minor: (BigInt(i.paid_minor) - BigInt(i.reversed_minor)).toString(),
+    credit_minor: (BigInt(i.credit_minor) - BigInt(i.credit_reversed_minor)).toString(),
+    balance_minor: i.balance_minor, issue_date: i.issue_date, due_date: i.due_date, days_late: ev.get(i.id)!.daysLate,
+    promise_date: ev.get(i.id)!.status.code === "broken_promise" ? i.promise_date : null,
+  }));
+  const totals = new Map<string, { currency: string; exponent: number; balance: bigint }>();
+  for (const i of invoices) {
+    const t = totals.get(i.currency) ?? { currency: i.currency, exponent: i.exponent, balance: 0n };
+    t.balance += BigInt(i.balance_minor);
+    totals.set(i.currency, t);
+  }
+  return {
+    ok: true, warnings,
+    snapshot: {
+      business: { id: businessId, name: cust[0].business_name },
+      customer: { id: customerId, name: cust[0].name },
+      recipient: { contact_id: k.id, name: k.name, email },
+      template, today: c.today, invoices,
+      // FR-12: one total per currency, never summed across currencies
+      totals: [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency))
+        .map((t) => ({ currency: t.currency, exponent: t.exponent, balance_minor: t.balance.toString() })),
+    },
+  };
+}
+
+/** What must be identical for a draft to stay valid. */
+function factsKey(s: FactsSnapshot): string {
+  return JSON.stringify([s.template, s.recipient.email, s.invoices.map((i) => [i.id, i.balance_minor, i.received_minor, i.credit_minor, i.due_date, i.promise_date])]);
+}
+export function contentHash(recipient: string, subject: string, body: string, s: FactsSnapshot): string {
+  return createHash("sha256").update(JSON.stringify([recipient, subject, body, s.invoices.map((i) => [i.id, i.balance_minor])])).digest("hex");
+}
+
+/** The business's invoice numbers that are not part of this draft (for the fact check). */
+async function otherNumbers(tx: Tx, businessId: string, s: FactsSnapshot): Promise<string[]> {
+  const { rows } = await tx.query<{ invoice_number: string }>(
+    "select invoice_number from public.invoices where business_id = $1 and not (id = any($2::uuid[]))", [businessId, s.invoices.map((i) => i.id)]);
+  return rows.map((r) => r.invoice_number);
+}
+
+export async function checkDraft(tx: Tx, businessId: string, s: FactsSnapshot, subject: string, body: string) {
+  return runChecks(s, subject, body, await otherNumbers(tx, businessId, s));
+}
+
+async function audit(tx: Tx, businessId: string, actor: string, id: string, action: string, after: Record<string, unknown>, reason?: string) {
+  await tx.query(
+    `insert into public.audit_events (business_id, actor, entity, entity_id, action, after, reason) values ($1, $2, 'reminder', $3, $4, $5, $6)`,
+    [businessId, actor, id, action, JSON.stringify(after), reason ?? null]);
+}
+
+async function cancelDraft(tx: Tx, businessId: string, actor: string, id: string, reason: string) {
+  await tx.query("update public.reminders set status = 'cancelled', block_reason = $2, updated_at = now() where id = $1", [id, reason]);
+  await audit(tx, businessId, actor, id, "draft_cancelled", { reason }, reason);
+}
+
+async function insertDraft(tx: Tx, businessId: string, actor: string, cand: Extract<Candidate, { ok: true }>, action: string, note?: string): Promise<string> {
+  const s = cand.snapshot;
+  const { subject, body } = render(s);
+  const checks = await checkDraft(tx, businessId, s, subject, body);
+  const { rows } = await tx.query<{ id: string }>(
+    `insert into public.reminders (business_id, customer_id, channel, recipient, subject, body, template_name, template_vars, source,
+                                   facts_snapshot, content_hash, status, block_reason, checks, created_by)
+     values ($1, $2, 'email', $3, $4, $5, $6, '{}'::jsonb, 'template', $7, $8, $9, $10, $11, $12) returning id`,
+    [businessId, s.customer.id, s.recipient.email, subject, body, s.template, JSON.stringify(s), contentHash(s.recipient.email, subject, body, s),
+     checks.ok ? "draft" : "blocked", checks.ok ? null : checks.problems[0], JSON.stringify({ ...checks, warnings: cand.warnings }), actor]);
+  const id = rows[0]!.id;
+  await tx.query(
+    "insert into public.reminder_invoices (reminder_id, invoice_id, business_id) select $1, x, $2 from unnest($3::uuid[]) as x",
+    [id, businessId, s.invoices.map((i) => i.id)]);
+  await audit(tx, businessId, actor, id, action, {
+    customer_id: s.customer.id, template: s.template, recipient: s.recipient.email, invoices: s.invoices.map((i) => i.number),
+  }, note);
+  return id;
+}
+
+/** POST /reminders/generate: one draft for the client (replacing an open one). */
+export async function generateDraft(tx: Tx, businessId: string, actor: string, customerId: string): Promise<string> {
+  await tx.query("select 1 from public.customers where id = $1 and business_id = $2 for update", [customerId, businessId]);
+  const cand = await buildCandidate(tx, businessId, customerId);
+  if (!cand.ok) throw new ApiError(409, "nothing_to_draft", cand.reason);
+  const { rows: open } = await tx.query<{ id: string }>(
+    "select id from public.reminders where business_id = $1 and customer_id = $2 and status in ('draft', 'blocked')", [businessId, customerId]);
+  for (const o of open) await cancelDraft(tx, businessId, actor, o.id, "Replaced by a new draft");
+  return insertDraft(tx, businessId, actor, cand, "draft_created");
+}
+
+/** Explains what changed between the draft and today's facts. */
+function whatChanged(old: FactsSnapshot, now: FactsSnapshot): string {
+  if (old.recipient.email !== now.recipient.email) return `Recipient changed (${old.recipient.email} → ${now.recipient.email})`;
+  const o = new Map(old.invoices.map((i) => [i.id, i]));
+  const n = new Map(now.invoices.map((i) => [i.id, i]));
+  const gone = old.invoices.filter((i) => !n.has(i.id)).map((i) => i.number);
+  const added = now.invoices.filter((i) => !o.has(i.id)).map((i) => i.number);
+  const bal = now.invoices.filter((i) => o.has(i.id) && o.get(i.id)!.balance_minor !== i.balance_minor).map((i) => i.number);
+  const parts = [];
+  if (bal.length) parts.push(`Balance changed on ${bal.join(", ")}`);
+  if (gone.length) parts.push(`No longer ready: ${gone.join(", ")}`);
+  if (added.length) parts.push(`Now also ready: ${added.join(", ")}`);
+  if (!parts.length) parts.push(old.template !== now.template ? "The right template changed" : "The facts changed");
+  return parts.join("; ");
+}
+
+/**
+ * Re-checks the open drafts of the given clients, or of the clients of the given invoices.
+ * Unchanged facts: kept. Changed facts: cancelled and rebuilt (edits are lost; the reason says why).
+ * Nothing left to chase: cancelled with the reason.
+ */
+export async function recheckDrafts(tx: Tx, businessId: string, actor: string, opts: { invoiceIds?: string[]; customerIds?: string[] }) {
+  const { rows: drafts } = await tx.query<{ id: string; customer_id: string; facts_snapshot: FactsSnapshot }>(
+    `select r.id, r.customer_id, r.facts_snapshot from public.reminders r
+      where r.business_id = $1 and r.status in ('draft', 'blocked')
+        and (r.customer_id = any($2::uuid[])
+             or r.customer_id in (select i.customer_id from public.invoices i where i.business_id = $1 and i.id = any($3::uuid[])))
+      for update of r`,
+    [businessId, opts.customerIds ?? [], opts.invoiceIds ?? []]);
+  if (!drafts.length) return;
+  const ctx = await businessContext(tx, businessId);
+  for (const d of drafts) {
+    const cand = await buildCandidate(tx, businessId, d.customer_id, ctx);
+    if (!cand.ok) { await cancelDraft(tx, businessId, actor, d.id, cand.reason); continue; }
+    if (factsKey(cand.snapshot) === factsKey(d.facts_snapshot)) continue;
+    const reason = whatChanged(d.facts_snapshot, cand.snapshot);
+    await cancelDraft(tx, businessId, actor, d.id, reason);
+    await insertDraft(tx, businessId, actor, cand, "draft_regenerated", reason);
+  }
+}

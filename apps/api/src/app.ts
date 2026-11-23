@@ -10,6 +10,7 @@ import { writeAudit } from "./audit.js";
 import { isMoneyCurrency } from "./currencies.js";
 import { LoggedNotFound, registerM2 } from "./routes-m2.js";
 import { registerM3 } from "./routes-m3.js";
+import { registerM4 } from "./routes-m4.js";
 
 export type Role = "admin" | "member" | "viewer";
 
@@ -319,10 +320,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM2(app, { asUser, requireRole });
   // ---- Milestone 3: rules engine, holds, promises, disputes ----
   registerM3(app, { asUser, requireRole });
+  // ---- Milestone 4: priority list and reminder drafts ----
+  registerM4(app, { asUser, requireRole });
 
   // ---- write routes built in later milestones: role guard is in place now ----
   const later: Array<[string, string, string]> = [
-    ["POST", "/reminders/generate", "Milestone 4"],
     ["POST", "/reminders/:id/approve", "Milestone 5"],
     ["POST", "/reminders/:id/send", "Milestone 5"],
   ];
