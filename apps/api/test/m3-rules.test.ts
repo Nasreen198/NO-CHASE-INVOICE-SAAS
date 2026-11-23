@@ -140,3 +140,22 @@ describe("M3-T10 / FR-07: every invoice has a reason and a next step", () => {
     expect(evaluate(facts(fx("inv-018")), "2026-11-25").nextStep).toBe("Payment not found: ask for the payment reference");
   });
 });
+
+describe("Milestone 3 audit fixes (pure)", () => {
+  it("V3-10: on a weekend, nothing is due for review until Monday", () => {
+    const f = facts(fx("inv-004")); // overdue and ready to chase
+    const sat = evaluate({ ...f, paymentsFreshOn: "2026-11-21" }, "2026-11-21");
+    expect(sat).toMatchObject({ needsYouToday: false, reviewDate: "2026-11-23" });
+    const mon = evaluate({ ...f, paymentsFreshOn: "2026-11-23" }, "2026-11-23");
+    expect(mon).toMatchObject({ needsYouToday: true, reviewDate: "2026-11-23" });
+  });
+  it("V3-09 (FR-07): an active promise is listed among the holds", () => {
+    const f = { ...facts(fx("inv-017")), promise: { date: "2026-11-25", amountMinor: null, kept: false, createdOn: "2026-11-19" } };
+    expect(evaluate(f, AS_OF).activeHolds.map((h) => h.type)).toEqual(["promised", "missing_po"]);
+  });
+  it("V3-11: a reviewed overpayment no longer needs you", () => {
+    const f = facts(fx("inv-010"));
+    expect(evaluate(f, AS_OF).needsYouToday).toBe(true);
+    expect(evaluate({ ...f, overpaidReviewOpen: false }, AS_OF)).toMatchObject({ needsYouToday: false, nextStep: "Nothing to do (overpayment reviewed)" });
+  });
+});

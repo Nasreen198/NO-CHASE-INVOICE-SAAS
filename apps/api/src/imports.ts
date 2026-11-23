@@ -491,6 +491,8 @@ export async function applyPayments(tx: Tx, businessId: string, actor: string, s
      p.map((x) => JSON.stringify({ invoice_id: x.invoice_id, invoice_number: x.invoice_number, kind: x.kind, amount: toDecimal(x.amount_minor, x.exponent), currency: x.currency, paid_on: x.paid_on, reference: x.reference, source }))],
   );
   await syncLifecycle(tx, businessId, actor, [...new Set(p.map((x) => x.invoice_id))]);
+  const bounced = [...new Set(p.filter((x) => x.kind === "reversal").map((x) => x.invoice_id))];
+  await addReopenHolds(tx, businessId, actor, bounced, "A payment bounced. Check before chasing.");
   return rows;
 }
 
@@ -498,6 +500,50 @@ export async function applyPayments(tx: Tx, businessId: string, actor: string, s
  * FR-05: an issued invoice is settled exactly when its balance is ≤ 0, and open otherwise.
  * A settled invoice that reopens (e.g. after a reversal) gets a "reopened, needs review" hold (FR-04 edge case).
  */
+/**
+ * A bounced payment (reversal) always needs a person's review, whether or not the invoice had been settled:
+ * it may undo a kept promise or a closed "client says paid" claim (audit V3-02). One open hold per invoice; audited.
+ */
+async function addReopenHolds(tx: Tx, businessId: string, actor: string, invoiceIds: string[], reason: string) {
+  if (!invoiceIds.length) return;
+  const { rows } = await tx.query<{ id: string; invoice_id: string }>(
+    `insert into public.holds (business_id, invoice_id, type, reason, created_by)
+     select $1, x, 'reopened_needs_review', $4, $2
+       from unnest($3::uuid[]) as x
+      where not exists (select 1 from public.holds h where h.invoice_id = x and h.type = 'reopened_needs_review' and h.released_at is null)
+     returning id, invoice_id`,
+    [businessId, actor, invoiceIds, reason],
+  );
+  if (rows.length) {
+    await tx.query(
+      `insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
+       select $1, $2, 'hold', x.id, 'hold_added', jsonb_build_object('invoice_id', x.inv, 'type', 'reopened_needs_review', 'label', 'reopened, needs review', 'reason', $5::text)
+         from unnest($3::text[], $4::text[]) as x(id, inv)`,
+      [businessId, actor, rows.map((r) => r.id), rows.map((r) => r.invoice_id), reason],
+    );
+  }
+  // A promise marked kept by money that has now bounced is open again (if no newer promise exists).
+  const { rows: reopened } = await tx.query<{ id: string; invoice_id: string }>(
+    `update public.promises pr set status = 'open', closed_at = null
+      where pr.business_id = $1 and pr.invoice_id = any($2::uuid[]) and pr.status = 'kept'
+        and pr.created_at = (select max(created_at) from public.promises q where q.invoice_id = pr.invoice_id)
+        and not exists (select 1 from public.promises q where q.invoice_id = pr.invoice_id and q.status = 'open')
+        and (pr.amount_minor is null and (select balance_minor from public.invoice_balances b where b.invoice_id = pr.invoice_id) > 0
+             or pr.amount_minor > (select coalesce(sum(case when p.kind = 'payment' then p.amount_minor when p.kind = 'reversal' then -p.amount_minor else 0 end), 0)
+                                     from public.payments p where p.invoice_id = pr.invoice_id and p.created_at >= pr.created_at))
+      returning pr.id, pr.invoice_id`,
+    [businessId, invoiceIds],
+  );
+  if (reopened.length) {
+    await tx.query(
+      `insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
+       select $1, $2, 'promise', x.id, 'promise_reopened', jsonb_build_object('invoice_id', x.inv)
+         from unnest($3::text[], $4::text[]) as x(id, inv)`,
+      [businessId, actor, reopened.map((r) => r.id), reopened.map((r) => r.invoice_id)],
+    );
+  }
+}
+
 /**
  * FR-10: a payment recorded after a "client says paid" claim closes the claim (verified when the invoice is settled).
  * FR-09: an open promise is kept once payments recorded since it reach the promised amount (or settle the invoice).
@@ -509,7 +555,8 @@ async function closeClaimsAndPromises(tx: Tx, businessId: string, actor: string,
        from public.invoices i
       where h.invoice_id = i.id and h.business_id = $1 and h.invoice_id = any($2::uuid[]) and h.type = 'claimed_paid'
         and h.released_at is null
-        and exists (select 1 from public.payments p where p.invoice_id = h.invoice_id and p.kind = 'payment' and p.created_at >= h.created_at)
+        and (select coalesce(sum(case when p.kind = 'payment' then p.amount_minor when p.kind = 'reversal' then -p.amount_minor else 0 end), 0)
+               from public.payments p where p.invoice_id = h.invoice_id and p.created_at >= h.created_at) > 0
       returning h.id, h.invoice_id, h.release_note as note`,
     [businessId, invoiceIds],
   );
@@ -519,8 +566,8 @@ async function closeClaimsAndPromises(tx: Tx, businessId: string, actor: string,
       where pr.invoice_id = i.id and pr.business_id = $1 and pr.invoice_id = any($2::uuid[]) and pr.status = 'open'
         and (i.lifecycle = 'settled'
              or (pr.amount_minor is not null and pr.amount_minor <= (
-                  select coalesce(sum(p.amount_minor), 0) from public.payments p
-                   where p.invoice_id = pr.invoice_id and p.kind = 'payment' and p.created_at >= pr.created_at)))
+                  select coalesce(sum(case when p.kind = 'payment' then p.amount_minor when p.kind = 'reversal' then -p.amount_minor else 0 end), 0)
+                    from public.payments p where p.invoice_id = pr.invoice_id and p.created_at >= pr.created_at)))
       returning pr.id, pr.invoice_id`,
     [businessId, invoiceIds],
   );
@@ -549,15 +596,7 @@ export async function syncLifecycle(tx: Tx, businessId: string, actor: string, i
     [businessId, invoiceIds],
   );
   const reopened = rows.filter((r) => r.lifecycle === "open").map((r) => r.id);
-  if (reopened.length) {
-    await tx.query(
-      `insert into public.holds (business_id, invoice_id, type, reason, created_by)
-       select $1, x, 'reopened_needs_review', 'A payment was reversed after the invoice was settled. Check before chasing.', $2
-         from unnest($3::uuid[]) as x
-        where not exists (select 1 from public.holds h where h.invoice_id = x and h.type = 'reopened_needs_review' and h.released_at is null)`,
-      [businessId, actor, reopened],
-    );
-  }
+  await addReopenHolds(tx, businessId, actor, reopened, "The invoice was paid, then money was reversed. Check before chasing.");
   await closeClaimsAndPromises(tx, businessId, actor, invoiceIds);
   // FR-04: an overpaid invoice is settled and flagged for a person to review (one open task per invoice; V2-12).
   await tx.query(

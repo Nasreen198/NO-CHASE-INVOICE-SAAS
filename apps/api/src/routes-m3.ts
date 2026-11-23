@@ -26,6 +26,10 @@ export interface M3Helpers {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>".]+(\.[^\s@,;<>".]+)+$/;
 const HOLD_TYPES = ["manual", "claimed_paid", "missing_po", "awaiting_client_approval", "wrong_contact"] as const;
+const HOLD_NAMES: Record<string, string> = {
+  manual: "manual hold", claimed_paid: "client says paid", missing_po: "missing PO", awaiting_client_approval: "awaiting client approval",
+  wrong_contact: "wrong contact", reopened_needs_review: "reopened, needs review",
+};
 const WRITE_LIMIT = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
 
 const bad = (message: string, field?: string) => new ApiError(400, "validation_failed", message, field ? { field } : undefined);
@@ -51,28 +55,42 @@ function idParam(req: FastifyRequest, name = "id"): string {
   return id;
 }
 
-interface InvoiceRow { id: string; invoice_number: string; customer_id: string; lifecycle: string; balance_minor: string; currency: string; currency_exponent: number }
+interface InvoiceRow { id: string; invoice_number: string; customer_id: string; lifecycle: string; balance_minor: string; currency: string; currency_exponent: number; issue_date: string | null }
+/** Locks the invoice row first, then reads its state, so a concurrent payment can't change it in between (V3-07). */
 async function loadInvoice(tx: Tx, id: string, m: Membership, actor: string, lock = true): Promise<InvoiceRow> {
+  const { rows: found } = await tx.query(`select 1 from public.invoices where id = $1 and business_id = $2 ${lock ? "for update" : ""}`, [id, m.businessId]);
+  if (!found.length) await notFoundLogged(tx, "invoice_business", id, m.businessId, actor);
   const { rows } = await tx.query<InvoiceRow>(
-    `select i.id, i.invoice_number, i.customer_id, i.lifecycle::text, b.balance_minor::text, i.currency::text, i.currency_exponent
+    `select i.id, i.invoice_number, i.customer_id, i.lifecycle::text, b.balance_minor::text, i.currency::text, i.currency_exponent, i.issue_date::text
        from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
       where i.id = $1 and i.business_id = $2`, [id, m.businessId]);
-  if (!rows[0]) await notFoundLogged(tx, "invoice_business", id, m.businessId, actor);
-  if (lock) await tx.query("select 1 from public.invoices where id = $1 for update", [id]);
   return rows[0]!;
+}
+
+/** One audit event per invoice of a client, in a single statement, plus one for the client itself (V3-05). */
+async function auditForClient(tx: Tx, businessId: string, actor: string, customerId: string, entityId: string, action: string,
+  after: Record<string, unknown>, before?: Record<string, unknown>, reason?: string) {
+  await writeAudit(tx, { businessId, actor, entity: "contact", entityId, action, before, after: { ...after, customer_id: customerId }, reason });
+  await tx.query(
+    `insert into public.audit_events (business_id, actor, entity, entity_id, action, before, after, reason)
+     select $1, $2, 'contact', $3, $4, $5::jsonb, $6::jsonb || jsonb_build_object('invoice_id', i.id::text), $7
+       from public.invoices i where i.customer_id = $8 and i.business_id = $1`,
+    [businessId, actor, entityId, action, before ? JSON.stringify(before) : null, JSON.stringify(after), reason ?? null, customerId]);
 }
 function requireOpenUnpaid(i: InvoiceRow, what: string) {
   if (i.lifecycle !== "open" || BigInt(i.balance_minor) <= 0n) throw conflict("not_open", `${what} is only possible on an issued invoice with money owed.`);
 }
 
 /** Plain-language timeline (FR-07 AC3): payments plus every audited change, in date order. */
-async function timeline(tx: Tx, invoiceId: string) {
+async function timeline(tx: Tx, invoiceId: string, businessId: string) {
   const { rows } = await tx.query<{ at: string; entity: string; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; reason: string | null; actor: string | null }>(
     `select a.at::text as at, a.entity, a.action, a.before, a.after, a.reason, a.actor::text as actor
        from public.audit_events a
-      where (a.entity = 'invoice' and a.entity_id = $1::text)
-         or (a.entity in ('payment', 'hold', 'promise', 'dispute', 'contact') and a.after ->> 'invoice_id' = $1::text)
-      order by a.at, a.id`, [invoiceId]);
+      where a.business_id = $2
+        and ((a.entity = 'invoice' and a.entity_id = $1::text)
+          or (a.entity in ('payment', 'hold', 'promise', 'dispute', 'contact') and a.after ->> 'invoice_id' = $1::text)
+          or (a.entity = 'payment' and a.entity_id in (select p.id::text from public.payments p where p.invoice_id = $1::uuid)))
+      order by a.at, a.id`, [invoiceId, businessId]);
   const KIND: Record<string, string> = { payment: "Payment", credit_note: "Credit note", reversal: "Payment reversed (bounced)", credit_reversal: "Credit note reversed" };
   return rows.map((r) => {
     const a = r.after ?? {};
@@ -84,7 +102,9 @@ async function timeline(tx: Tx, invoiceId: string) {
       case "invoice:reopened": text = "Reopened (balance owed again)"; break;
       case "payment:recorded": text = `${KIND[String(a.kind)] ?? "Payment"}: ${a.currency} ${a.amount}${a.reference ? ` (ref ${a.reference})` : ""}, on ${a.paid_on}`; break;
       case "hold:hold_added": text = `Hold added: ${a.label}${a.until ? ` (until ${a.until})` : ""}`; break;
-      case "hold:hold_released": text = `Hold released: ${a.label ?? a.type}${a.note ? `. ${a.note}` : ""}`; break;
+      case "hold:hold_released": text = `Hold released: ${a.label ?? HOLD_NAMES[String(a.type)] ?? a.type}${a.note ? `. ${a.note}` : ""}`; break;
+      case "promise:promise_reopened": text = "Promise open again (the payment bounced)"; break;
+      case "invoice:overpayment_reviewed": text = `Overpayment reviewed${a.note ? `: ${a.note}` : ""}`; break;
       case "promise:promise_recorded": text = `Promise recorded: ${a.amount ? `${a.currency} ${a.amount}` : "full balance"} by ${a.date}`; break;
       case "promise:promise_replaced": text = "Earlier promise replaced"; break;
       case "promise:promise_kept": text = "Promise kept"; break;
@@ -126,7 +146,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       return {
         ...rows[0], ...evaluationJson(ev.get(id)!),
         holds: holds.rows, dispute: dispute.rows[0] ?? null, promise: promise.rows[0] ?? null, contact: contact.rows[0] ?? null,
-        timeline: await timeline(tx, id),
+        timeline: await timeline(tx, id, mm.businessId),
       };
     }),
   );
@@ -147,6 +167,15 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
         return { no_op: true, message: "This invoice is already paid. Nothing to do." }; // FR-10 edge case
       }
       requireOpenUnpaid(inv, "A hold");
+      if (type === "manual") {
+        const { rows: ended } = await tx.query<{ id: string }>(
+          `update public.holds set released_at = now(), released_by = $2, release_note = 'Ended; replaced by a new hold'
+            where invoice_id = $1 and type = 'manual' and released_at is null and until_date < $3::date returning id`, [id, user.id, ctx.today]);
+        for (const e of ended) {
+          await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "hold", entityId: e.id, action: "hold_released",
+            after: { invoice_id: id, type: "manual", label: "manual hold", note: "Ended; replaced by a new hold" } });
+        }
+      }
       const { rows: same } = await tx.query("select 1 from public.holds where invoice_id = $1 and type = $2 and released_at is null", [id, type]);
       if (same.length) throw conflict("already_on_hold", "This invoice already has that hold.");
       let until: string | null = null;
@@ -160,6 +189,8 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       if (type === "claimed_paid") {
         const on = str(b.claimed_on) ?? ctx.today;
         if (!isIsoDate(on) || on > ctx.today) throw bad("The date of the claim can't be in the future.", "claimed_on");
+        const earliest = [addDays(ctx.today, -30), inv.issue_date ?? ""].sort().pop()!;
+        if (on < earliest) throw bad(`The date of the claim can't be before ${earliest}.`, "claimed_on");
         const ref = str(b.reference);
         if (ref && ref.length > 200) throw bad("Reference is longer than 200 characters.", "reference");
         until = addBusinessDays(on, ctx.settings.claimCheckDays); // check date (FR-10)
@@ -188,18 +219,18 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
         `select invoice_id, type::text, until_date::text as until, released_at is not null as released
            from public.holds where id = $1 and business_id = $2 for update`, [id, mm.businessId]);
       const hold = rows[0];
-      if (!hold) throw new ApiError(404, "not_found", "Not found");
-      if (hold.released) throw conflict("already_released", "This hold was already released.");
+      if (!hold) await notFoundLogged(tx, "hold_business", id, mm.businessId, user.id);
+      if (hold!.released) throw conflict("already_released", "This hold was already released.");
       const ctx = await businessContext(tx, mm.businessId);
       // FR-10 AC: a claim ends with a recorded payment, or by a person only after the check date.
-      if (hold.type === "claimed_paid" && hold.until && ctx.today < hold.until) {
-        throw conflict("claim_check_pending", `The check date is ${hold.until}. Record the payment if it arrived, or release the hold on or after that date.`);
+      if (hold!.type === "claimed_paid" && hold!.until && ctx.today < hold!.until) {
+        throw conflict("claim_check_pending", `The check date is ${hold!.until}. Record the payment if it arrived, or release the hold on or after that date.`);
       }
-      if (hold.type === "claimed_paid" && !note) throw bad("Say what you found (e.g. 'Client could not give a reference').", "note");
+      if (hold!.type === "claimed_paid" && !note) throw bad("Say what you found (e.g. 'Client could not give a reference').", "note");
       await tx.query("update public.holds set released_at = now(), released_by = $2, release_note = $3 where id = $1", [id, user.id, note ?? null]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "hold", entityId: id, action: "hold_released",
-        after: { invoice_id: hold.invoice_id, type: hold.type, note: note ?? null } });
-      return evaluationJson((await evaluateInvoices(tx, mm.businessId, [hold.invoice_id], ctx)).get(hold.invoice_id)!);
+        after: { invoice_id: hold!.invoice_id, type: hold!.type, label: HOLD_NAMES[hold!.type] ?? hold!.type, note: note ?? null } });
+      return evaluationJson((await evaluateInvoices(tx, mm.businessId, [hold!.invoice_id], ctx)).get(hold!.invoice_id)!);
     }),
   );
 
@@ -276,8 +307,9 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       if (outcome === "rejected" && !note) throw bad("Say why the dispute is rejected.", "note"); // FR-18
       const { rows } = await tx.query<{ invoice_id: string; status: string }>(
         "select invoice_id, status::text from public.disputes where id = $1 and business_id = $2 for update", [id, mm.businessId]);
-      const d = rows[0];
-      if (!d) throw new ApiError(404, "not_found", "Not found");
+      const d0 = rows[0];
+      if (!d0) await notFoundLogged(tx, "dispute_business", id, mm.businessId, user.id);
+      const d = d0!;
       if (d.status !== "open") throw conflict("already_resolved", "This dispute was already resolved.");
       const inv = await loadInvoice(tx, d.invoice_id, mm, user.id);
       const ctx = await businessContext(tx, mm.businessId);
@@ -312,15 +344,11 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       if (reason && reason.length > 300) throw bad("Reason is longer than 300 characters.", "reason");
       const { rows } = await tx.query<{ opted_out: boolean; customer_id: string }>(
         "select opted_out, customer_id from public.contacts where id = $1 and business_id = $2 for update", [id, mm.businessId]);
-      if (!rows[0]) throw new ApiError(404, "not_found", "Not found");
-      if (rows[0].opted_out) return { contact_id: id, opted_out: true, changed: false };
+      if (!rows[0]) await notFoundLogged(tx, "contact_business", id, mm.businessId, user.id);
+      const c = rows[0]!;
+      if (c.opted_out) return { contact_id: id, opted_out: true, changed: false };
       await tx.query("update public.contacts set opted_out = true, opted_out_at = now(), opted_out_reason = $2 where id = $1", [id, reason ?? null]);
-      // Name every open invoice of this client in the audit trail, so each invoice timeline shows it.
-      const { rows: invs } = await tx.query<{ id: string }>("select id from public.invoices where customer_id = $1 and business_id = $2", [rows[0].customer_id, mm.businessId]);
-      for (const i of invs) {
-        await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "contact", entityId: id, action: "opted_out",
-          after: { invoice_id: i.id, contact_id: id }, reason: reason ?? undefined });
-      }
+      await auditForClient(tx, mm.businessId, user.id, c.customer_id, id, "opted_out", { contact_id: id }, undefined, reason);
       return { contact_id: id, opted_out: true, changed: true };
     }),
   );
@@ -336,19 +364,38 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       const name = str(b.name);
       if (name && name.length > 200) throw bad("Name is longer than 200 characters.", "name");
       const { rows: cust } = await tx.query("select 1 from public.customers where id = $1 and business_id = $2 for update", [id, mm.businessId]);
-      if (!cust.length) throw new ApiError(404, "not_found", "Not found");
+      if (!cust.length) await notFoundLogged(tx, "customer_business", id, mm.businessId, user.id);
+      // FR-18 / V3-01: the person who opted out can't be brought back as a "new" contact (also enforced by the database).
+      const { rows: out } = await tx.query("select 1 from public.contacts where customer_id = $1 and opted_out and lower(email) = lower($2)", [id, email]);
+      if (out.length) throw conflict("opted_out_email", "This person opted out of reminders. Choose a different contact.");
       const { rows: old } = await tx.query<{ id: string; email: string | null; opted_out: boolean }>(
         "update public.contacts set is_billing = false where customer_id = $1 and business_id = $2 and is_billing returning id, email, opted_out", [id, mm.businessId]);
       const { rows } = await tx.query<{ id: string }>(
         "insert into public.contacts (business_id, customer_id, name, email, is_billing) values ($1, $2, $3, $4, true) returning id",
         [mm.businessId, id, name ?? null, email]);
-      const { rows: invs } = await tx.query<{ id: string }>("select id from public.invoices where customer_id = $1 and business_id = $2", [id, mm.businessId]);
-      for (const i of invs) {
-        await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "contact", entityId: rows[0]!.id, action: "billing_contact_changed",
-          before: old[0] ? { email: old[0].email, opted_out: old[0].opted_out } : undefined, after: { invoice_id: i.id, email } });
-      }
+      await auditForClient(tx, mm.businessId, user.id, id, rows[0]!.id, "billing_contact_changed", { email },
+        old[0] ? { email: old[0].email, opted_out: old[0].opted_out } : undefined);
       reply.status(201);
       return { contact_id: rows[0]!.id };
+    }),
+  );
+
+  // ---- an overpaid invoice was reviewed (refunded or credited elsewhere): it leaves Needs you today (V3-11) ----
+  app.post("/invoices/:id/overpayment-reviewed", WRITE_LIMIT, async (req) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const id = idParam(req);
+      const b = readBody(req, { note: "string" });
+      const note = str(b.note);
+      if (!note) throw bad("Say what was done (e.g. 'Refunded USD 50 on 24 Nov').", "note");
+      if (note.length > 300) throw bad("Note is longer than 300 characters.", "note");
+      await loadInvoice(tx, id, mm, user.id);
+      const { rowCount } = await tx.query(
+        `update public.followup_tasks set done_at = now(), done_by = $2, note = coalesce(note, '') || ' Reviewed: ' || $3
+          where invoice_id = $1 and business_id = $4 and kind = 'overpaid_review' and done_at is null`, [id, user.id, note, mm.businessId]);
+      if (!rowCount) throw conflict("nothing_to_review", "There is no open overpayment review for this invoice.");
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "invoice", entityId: id, action: "overpayment_reviewed", after: { note } });
+      return evaluationJson((await evaluateInvoices(tx, mm.businessId, [id])).get(id)!);
     }),
   );
 

@@ -6,7 +6,7 @@ Strategy and levels: `../testing-strategy.md`. Statuses: NOT RUN / PASS / FAIL /
 |---|---|---|---|---|---|---|---|---|---|
 | M3-T01 | REQ-DATA-001 | Fixture parity | 20 fixtures imported | Evaluate all as of 2026-11-20 | 20/20 match expected_display_status and block reason | 20/20 match display status, chase result and block reason | PASS | m3-rules.test.ts M3-T01 | — |
 | M3-T02 | FR-06 | Due-date boundary | inv-003 | Evaluate on due date and due + 1 | Not overdue, then overdue | Due today on the due date; Overdue (1 day) the day after | PASS | m3-rules.test.ts | — |
-| M3-T03 | FR-09 | Promise grace boundary | inv-015 | Evaluate on promise + 3 and + 4 | Held, then broken promise | Held through promise + 3; Broken promise on + 4 | PASS | m3-rules.test.ts | — |
+| M3-T03 | FR-09 | Promise grace boundary | inv-004 with a promise for 2026-11-25 (FR-09 AC1 dates; inv-015 checked in M3-T01) | Evaluate on promise + 3 and + 4 | Held, then broken promise | Held through promise + 3; Broken promise on + 4 | PASS | m3-rules.test.ts | — |
 | M3-T04 | FR-18 | Dispute hard stop | Open dispute | Run gate | Blocked 'Disputed'; no override route exists | Blocked 'Disputed'; no API or browser path changes a dispute except resolve | PASS | m3.test.ts M3-T04 | — |
 | M3-T05 | FR-18 | Opt-out hard stop | Contact opted out | Run gate | Blocked; requires billing contact change by Admin | Blocked; opt-out can't be undone (API 400, database trigger); Admin assigns another contact | PASS | m3.test.ts M3-T05 | — |
 | M3-T06 | FR-10 | Claimed paid hold | Claim recorded | Run gate before check date | Blocked 'Client says paid' | Blocked 'Client says paid: checking'; release refused before check date | PASS | m3.test.ts | — |

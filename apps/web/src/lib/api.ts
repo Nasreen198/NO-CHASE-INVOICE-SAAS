@@ -118,6 +118,7 @@ export type InvoiceRow = InvoiceListItem & Evaluated;
 
 export interface InvoiceDetail extends InvoiceRow {
   customer_id: string;
+  customer_name: string;
   holds: Array<{ id: string; type: string; reason: string | null; until: string | null; created_at: string }>;
   dispute: { id: string; reason: string; note: string | null; created_at: string } | null;
   promise: { id: string; date: string; amount_minor: string | null; channel: string | null } | null;

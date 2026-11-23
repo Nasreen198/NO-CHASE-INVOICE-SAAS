@@ -18,7 +18,7 @@ const HOLD_LABEL: Record<string, string> = {
   manual: "Paused", claimed_paid: "Client says paid", missing_po: "Missing PO", awaiting_client_approval: "Awaiting client approval",
   wrong_contact: "Wrong contact", reopened_needs_review: "Reopened: needs review",
 };
-type Action = "payment" | "claim" | "promise" | "hold" | "dispute" | "resolve" | "optout" | "contact" | null;
+type Action = "payment" | "claim" | "promise" | "hold" | "dispute" | "resolve" | "optout" | "contact" | "overpaid" | null;
 
 /** A small form wrapper: runs the call, shows its error, reports success. */
 function ActionForm({ title, submit, onDone, onCancel, children, label = "Save" }: {
@@ -81,7 +81,7 @@ export function InvoiceDetail() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-[20px] font-semibold tracking-tight">{d.invoice_number}</h2>
-            <p className="text-[12.5px] text-muted">{(d as unknown as { customer_name: string }).customer_name}{d.po_number ? ` · PO ${d.po_number}` : ""}</p>
+            <p className="text-[12.5px] text-muted">{d.customer_name}{d.po_number ? ` · PO ${d.po_number}` : ""}</p>
           </div>
           <StatusPill i={d} />
         </div>
@@ -160,7 +160,10 @@ export function InvoiceDetail() {
           </div>
         ) : null}
         {canWrite && d.lifecycle === "settled" ? (
-          <div className="mt-4"><Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record a reversal or correction</Button></div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record a reversal or correction</Button>
+            {d.needs_you_today && d.status.code === "overpaid" ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => open("overpaid")}>Overpayment reviewed</Button> : null}
+          </div>
         ) : null}
 
         <div className="mt-3">
@@ -224,6 +227,12 @@ export function InvoiceDetail() {
               <p className="text-[11.5px] text-muted sm:col-span-2">This is permanent for this contact. No reminder will ever go to them again.</p>
             </ActionForm>
           ) : null}
+          {action === "overpaid" ? (
+            <ActionForm title="Mark the overpayment as reviewed" onCancel={() => setAction(null)} onDone={done("Overpayment marked as reviewed.")}
+              submit={() => api(`/invoices/${id}/overpayment-reviewed`, { method: "POST", body: { note: f.note ?? "" } })}>
+              <Field label="What was done" htmlFor="ov-n"><Input id="ov-n" required maxLength={300} value={f.note ?? ""} onChange={set("note")} placeholder="e.g. Refunded USD 50.00 on 24 Nov" /></Field>
+            </ActionForm>
+          ) : null}
           {action === "contact" ? (
             <ActionForm title="Assign another billing contact" onCancel={() => setAction(null)} onDone={done("Billing contact changed.")}
               submit={() => api(`/customers/${d.customer_id}/billing-contact`, { method: "POST", body: { email: f.email ?? "", name: f.name || undefined } })}>
@@ -254,19 +263,22 @@ function ReleaseHold({ hold, today, onDone }: { hold: Detail["holds"][number]; t
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const claimWaiting = hold.type === "claimed_paid" && !!hold.until && today < hold.until;
   if (claimWaiting) return <span className="text-[11.5px] text-dim">Record the payment, or release on {hold.until}</span>;
   async function release() {
     setError(null);
+    setBusy(true);
     try { await api(`/holds/${hold.id}/release`, { method: "POST", body: { note: note || undefined } }); onDone(); }
     catch (e) { setError(e instanceof ApiError ? e.message : "Could not release the hold."); }
+    finally { setBusy(false); }
   }
   if (!asking) return <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={() => setAsking(true)}>Release</Button>;
   return (
     <span className="flex flex-wrap items-center gap-2">
       <label htmlFor={`rel-${hold.id}`} className="sr-only">Note</label>
       <Input id={`rel-${hold.id}`} className="w-56 py-1.5" placeholder={hold.type === "claimed_paid" ? "What you found (required)" : "Note (optional)"} value={note} onChange={(e) => setNote(e.target.value)} />
-      <Button variant="accent" className="px-2.5 py-1.5 text-xs" onClick={() => void release()}>Release</Button>
+      <Button variant="accent" className="px-2.5 py-1.5 text-xs" disabled={busy} onClick={() => void release()}>{busy ? "Releasing…" : "Release"}</Button>
       {error ? <span role="alert" className="text-[11.5px] text-accent2">{error}</span> : null}
     </span>
   );

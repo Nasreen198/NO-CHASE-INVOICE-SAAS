@@ -37,6 +37,8 @@ export interface InvoiceFacts {
   paymentsFreshOn: string | null;
   /** last day a reminder was sent to this client */
   lastReminderOn: string | null;
+  /** an overpaid invoice still waiting for a person's review (follow-up task not done); V3-11 */
+  overpaidReviewOpen?: boolean;
 }
 
 export type StatusCode =
@@ -56,7 +58,7 @@ export interface Evaluation {
   reviewDate: string | null;
   needsYouToday: boolean;
   /** every active hold, in precedence order (FR-07 edge case: show all) */
-  activeHolds: Array<{ type: HoldType | "disputed" | "opted_out"; label: string }>;
+  activeHolds: Array<{ type: HoldType | "disputed" | "opted_out" | "promised"; label: string }>;
 }
 
 // ---------- dates (ISO strings, UTC arithmetic; no time zones here) ----------
@@ -151,6 +153,8 @@ export function evaluate(f: InvoiceFacts, today: string, s: RuleSettings = DEFAU
   if (optedOut) activeHolds.push({ type: "opted_out", label: "Contact opted out" });
   if (claim) activeHolds.push({ type: "claimed_paid", label: "Client says paid" });
   if (activeManual) activeHolds.push({ type: "manual", label: `On hold until ${activeManual.until}` });
+  // FR-07: show every hold, the promise included (state-machine section 5 order).
+  if (promiseActive) activeHolds.push({ type: "promised", label: `Promised by ${promiseActive.date}` });
   for (const h of reasonHolds) activeHolds.push({ type: h.type, label: HOLD_LABEL[h.type] });
 
   // ---- status label ----
@@ -186,10 +190,11 @@ export function evaluate(f: InvoiceFacts, today: string, s: RuleSettings = DEFAU
 
   if (!open) {
     reason = status.label;
+    const overpaidOpen = f.lifecycle === "settled" && f.balanceMinor < 0n && f.overpaidReviewOpen !== false;
     nextStep = f.lifecycle === "settled"
-      ? (f.balanceMinor < 0n ? "Review the overpayment (refund or credit)" : "Nothing to do")
+      ? (f.balanceMinor < 0n ? (overpaidOpen ? "Review the overpayment (refund or credit)" : "Nothing to do (overpayment reviewed)") : "Nothing to do")
       : f.lifecycle === "draft" ? "Nothing to do until the invoice is issued" : "Nothing to do";
-    needs = f.lifecycle === "settled" && f.balanceMinor < 0n;
+    needs = overpaidOpen;
     review = needs ? today : null;
   } else if (f.balanceMinor <= 0n) {
     reason = "Nothing owed"; nextStep = "Nothing to do";
@@ -225,5 +230,8 @@ export function evaluate(f: InvoiceFacts, today: string, s: RuleSettings = DEFAU
     else { nextStep = chase.reason; }
   }
   if (review && review > today) review = nextBusinessDay(review);
+  // FR-08: a review that falls on a weekend is listed on the next business day (V3-10).
+  const w = new Date(ms(today)).getUTCDay();
+  if (review && review <= today && (w === 0 || w === 6)) { review = nextBusinessDay(today); needs = false; }
   return { position: pos?.position ?? null, daysLate, status, chase, reason, nextStep, reviewDate: review, needsYouToday: needs, activeHolds };
 }

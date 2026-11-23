@@ -50,7 +50,7 @@ export async function evaluateInvoices(tx: Tx, businessId: string, ids: string[]
   const invIds = inv.map((r) => r.id);
   const custIds = [...new Set(inv.map((r) => r.customer_id))];
   const tz = "(select time_zone from public.businesses where id = $1)";
-  const [disputes, holds, promises, contacts, reminders] = await Promise.all([
+  const [disputes, holds, promises, contacts, reminders, overpaid] = await Promise.all([
     tx.query<{ invoice_id: string; reason: string; opened_on: string }>(
       `select invoice_id, reason, (created_at at time zone ${tz})::date::text as opened_on
          from public.disputes where business_id = $1 and status = 'open' and invoice_id = any($2::uuid[])`, [businessId, invIds]),
@@ -67,7 +67,11 @@ export async function evaluateInvoices(tx: Tx, businessId: string, ids: string[]
       `select r.customer_id, (max(d.attempted_at) at time zone ${tz})::date::text as last_on
          from public.deliveries d join public.reminders r on r.id = d.reminder_id and r.business_id = d.business_id
         where d.business_id = $1 and d.result = 'sent' and r.customer_id = any($2::uuid[]) group by r.customer_id`, [businessId, custIds]),
+    tx.query<{ invoice_id: string }>(
+      `select distinct invoice_id from public.followup_tasks
+        where business_id = $1 and kind = 'overpaid_review' and done_at is null and invoice_id = any($2::uuid[])`, [businessId, invIds]),
   ]);
+  const overpaidOpen = new Set(overpaid.rows.map((r) => r.invoice_id));
   const by = <T extends { invoice_id: string }>(rows: T[]) => {
     const m = new Map<string, T[]>();
     for (const r of rows) m.set(r.invoice_id, [...(m.get(r.invoice_id) ?? []), r]);
@@ -94,6 +98,7 @@ export async function evaluateInvoices(tx: Tx, businessId: string, ids: string[]
       contact: k ? { email: k.email, optedOut: k.opted_out } : null,
       paymentsFreshOn: c.paymentsFreshOn,
       lastReminderOn: rMap.get(r.customer_id) ?? null,
+      overpaidReviewOpen: overpaidOpen.has(r.id),
     };
     out.set(r.id, evaluate(facts, c.today, c.settings));
   }

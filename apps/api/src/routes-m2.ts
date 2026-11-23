@@ -113,12 +113,13 @@ const LIST_SQL = `
      and ($3::text is null or i.lifecycle::text = $3)`;
 
 /** A foreign id gives 404 like an unknown one, and is logged as a security event (FR-01 AC3; V2-16). */
-export async function notFoundLogged(tx: Tx, fn: "invoice_business" | "batch_business", id: string, businessId: string, actor: string): Promise<never> {
+export type OwnerLookup = "invoice_business" | "batch_business" | "hold_business" | "dispute_business" | "contact_business" | "customer_business";
+export async function notFoundLogged(tx: Tx, fn: OwnerLookup, id: string, businessId: string, actor: string): Promise<never> {
   const { rows } = await tx.query<{ business_id: string | null }>(`select private.${fn}($1) as business_id`, [id]);
   if (rows[0]?.business_id && rows[0].business_id !== businessId) {
     await writeAudit(tx, {
       businessId, actor, entity: "security", entityId: id, action: "cross_tenant_access_refused",
-      reason: fn === "invoice_business" ? "invoice belongs to another business" : "import belongs to another business",
+      reason: `${fn === "batch_business" ? "import" : fn.replace("_business", "")} belongs to another business`,
     });
     // Commit the event, then answer 404 (the route turns this marker into the reply).
     throw new LoggedNotFound();

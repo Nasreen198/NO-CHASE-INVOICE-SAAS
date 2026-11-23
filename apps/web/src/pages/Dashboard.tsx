@@ -62,10 +62,12 @@ export function Dashboard() {
   const [data, setData] = useState<Outstanding | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needs, setNeeds] = useState<NeedsYou | null>(null);
+  const [needsError, setNeedsError] = useState<string | null>(null);
 
   useEffect(() => {
     api<Outstanding>("/dashboard/outstanding").then(setData).catch((e) => setError(e instanceof Error ? e.message : "Could not load the figures"));
-    api<NeedsYou>("/needs-you-today").then(setNeeds).catch(() => setNeeds(null));
+    // A failure must never read as "nothing to do" (audit V3-04).
+    api<NeedsYou>("/needs-you-today").then(setNeeds).catch((e) => setNeedsError(e instanceof Error ? e.message : "Could not load the list"));
   }, []);
 
   const homeRow = data?.currencies.find((c) => c.currency === home);
@@ -84,6 +86,10 @@ export function Dashboard() {
             ))}
             {needs.count > 3 ? <li>and {needs.count - 3} more</li> : null}
           </ul>
+        ) : needsError ? (
+          <p role="alert" className="mt-2 text-[11px] font-semibold text-on-accent">Couldn't load this list: {needsError}</p>
+        ) : !needs ? (
+          <p role="status" className="mt-2 text-[11px] text-on-accent">Loading…</p>
         ) : (
           <p className="mt-2 text-[11px] text-on-accent">{hasInvoices ? "Nothing needs you today." : "Import invoices to get started."}</p>
         )}

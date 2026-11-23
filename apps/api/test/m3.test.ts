@@ -173,7 +173,7 @@ describe("M3-T06 / T07 / FR-10: client says paid", () => {
     const d = await detail(admin, i.id);
     expect(d.lifecycle).toBe("settled");
     expect(d.holds).toEqual([]);
-    expect(d.timeline.map((t: { text: string }) => t.text)).toContain("Hold released: claimed_paid. Verified: payment recorded");
+    expect(d.timeline.map((t: { text: string }) => t.text)).toContain("Hold released: client says paid. Verified: payment recorded");
   });
   it("a part payment closes the claim; the rest follows normal rules (claim never marks paid)", async () => {
     const i = await inv(admin, "R-CLAIM2");
@@ -270,5 +270,120 @@ describe("M3-T11: 'today' follows the business time zone", () => {
     const p = (await call(viewer, "GET", "/needs-you-today")).json().today;
     await owner.query("update businesses set time_zone = 'UTC' where id = $1", [biz]);
     expect(k > p).toBe(true);
+  });
+});
+
+describe("Milestone 3 audit fixes (V3-xx)", () => {
+  const due = () => owner.query("select (now()::date - 20)::text d").then((r) => r.rows[0].d as string);
+  beforeAll(async () => {
+    const d = await due();
+    await importInvoices(admin, [
+      `F-BOUNCE,Bounce Co,AP,ap@bounce.example.com,USD,1000.00,,${d},,,`,
+      `F-CLAIMB,Claim Bounce Co,AP,ap@claimb.example.com,USD,1000.00,,${d},,,`,
+      `F-HOLD2,Hold Two Co,AP,ap@hold2.example.com,USD,1000.00,,${d},,,`,
+      `F-OVER,Over Co,AP,ap@over.example.com,USD,100.00,,${d},,,`,
+      `F-OPT,Opt Same Co,AP,ap@optsame.example.com,USD,100.00,,${d},,,`,
+    ]);
+  });
+
+  it("V3-01: the person who opted out can't be re-added as the billing contact (API and database)", async () => {
+    const i = await inv(admin, "F-OPT");
+    const d = await detail(admin, i.id);
+    await call(member, "PATCH", `/contacts/${d.contact.id}`, { opted_out: true });
+    const again = await call(admin, "POST", `/customers/${d.customer_id}/billing-contact`, { email: "AP@OptSame.example.com" });
+    expect([again.statusCode, again.json().code]).toEqual([409, "opted_out_email"]);
+    await expect(owner.query("insert into contacts (business_id, customer_id, email, is_billing) values ($1, $2, 'ap@optsame.example.com', false)", [biz, d.customer_id]))
+      .rejects.toThrow(/opted out/);
+    expect((await inv(admin, "F-OPT")).chase.reason).toBe("Contact opted out");
+  });
+
+  it("V3-02: a bounced payment reopens a kept promise and adds a review hold", async () => {
+    const i = await inv(admin, "F-BOUNCE");
+    await call(member, "POST", `/invoices/${i.id}/promises`, { date: today, amount: "500.00" });
+    await pay(member, i.id, { amount: "500.00", currency: "USD", paid_on: today, reference: "chq-1" });
+    expect((await detail(admin, i.id)).promise).toBeNull(); // kept
+    await pay(member, i.id, { amount: "500.00", currency: "USD", paid_on: today, kind: "reversal", reference: "chq-1-bounced" });
+    const d = await detail(admin, i.id);
+    expect(d.promise).not.toBeNull(); // open again
+    expect(d.holds.map((h: { type: string }) => h.type)).toEqual(["reopened_needs_review"]);
+    expect(d.chase.reason).toBe("Reopened: needs review");
+    expect(d.timeline.map((t: { text: string }) => t.text)).toEqual(expect.arrayContaining(["Promise open again (the payment bounced)", "Hold added: reopened, needs review"]));
+  });
+
+  it("V3-02: a payment that bounces after closing a 'client says paid' claim needs review", async () => {
+    const i = await inv(admin, "F-CLAIMB");
+    await call(member, "POST", `/invoices/${i.id}/holds`, { type: "claimed_paid" });
+    await pay(member, i.id, { amount: "100.00", currency: "USD", paid_on: today, reference: "x" });
+    expect((await detail(admin, i.id)).holds).toEqual([]); // claim closed by the part payment
+    await pay(member, i.id, { amount: "100.00", currency: "USD", paid_on: today, kind: "reversal", reference: "x-bounced" });
+    expect((await detail(admin, i.id)).chase.reason).toBe("Reopened: needs review");
+  });
+
+  it("V3-03: after a manual hold ends, a new one can be added (the old one is released, audited)", async () => {
+    const i = await inv(admin, "F-HOLD2");
+    const until = (await owner.query("select (now()::date + 3)::text d")).rows[0].d;
+    const h1 = await call(member, "POST", `/invoices/${i.id}/holds`, { type: "manual", reason: "Waiting", until });
+    await owner.query("update holds set until_date = now()::date - 1 where id = $1", [h1.json().hold_id]);
+    const h2 = await call(member, "POST", `/invoices/${i.id}/holds`, { type: "manual", reason: "Still waiting", until });
+    expect(h2.statusCode).toBe(201);
+    const open = await owner.query("select count(*)::int n from holds where invoice_id = $1 and released_at is null", [i.id]);
+    expect(open.rows[0].n).toBe(1);
+  });
+
+  it("V3-08: a claim date can't be backdated beyond 30 days", async () => {
+    const i = await inv(admin, "F-HOLD2");
+    const r = await call(member, "POST", `/invoices/${i.id}/holds`, { type: "claimed_paid", claimed_on: "2020-01-01" });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().message).toMatch(/can't be before/);
+  });
+
+  it("FR-10: on or after the check date a person can release a claim, with a note", async () => {
+    const i = await inv(admin, "F-HOLD2");
+    const r = await call(member, "POST", `/invoices/${i.id}/holds`, { type: "claimed_paid" });
+    await owner.query("update holds set until_date = now()::date where id = $1", [r.json().hold_id]);
+    expect((await call(member, "POST", `/holds/${r.json().hold_id}/release`, {})).statusCode).toBe(400); // note required
+    const ok = await call(member, "POST", `/holds/${r.json().hold_id}/release`, { note: "Client could not give a reference" });
+    expect(ok.statusCode).toBe(200);
+  });
+
+  it("V3-11: an overpayment can be marked reviewed and leaves Needs you today", async () => {
+    const i = await inv(admin, "F-OVER");
+    await pay(member, i.id, { amount: "150.00", currency: "USD", paid_on: today });
+    const w = new Date().getUTCDay();
+    if (w !== 0 && w !== 6) expect((await inv(admin, "F-OVER")).needs_you_today).toBe(true); // weekends list nothing (V3-10)
+    expect((await call(member, "POST", `/invoices/${i.id}/overpayment-reviewed`, {})).statusCode).toBe(400);
+    const r = await call(member, "POST", `/invoices/${i.id}/overpayment-reviewed`, { note: "Refunded USD 50.00" });
+    expect(r.json()).toMatchObject({ needs_you_today: false, next_step: "Nothing to do (overpayment reviewed)" });
+  });
+
+  it("V3-05: an opt-out is audited even for a client with no invoices", async () => {
+    const c = (await owner.query("insert into customers (business_id, name) values ($1, 'No Invoices Co') returning id", [biz])).rows[0].id;
+    const k = (await owner.query("insert into contacts (business_id, customer_id, email, is_billing) values ($1, $2, 'ap@noinv.example.com', true) returning id", [biz, c])).rows[0].id;
+    await call(member, "PATCH", `/contacts/${k}`, { opted_out: true });
+    const a = await owner.query("select count(*)::int n from audit_events where entity = 'contact' and entity_id = $1 and action = 'opted_out'", [k]);
+    expect(a.rows[0].n).toBe(1);
+  });
+
+  it("V3-13: another business's hold, dispute, contact and customer ids are 404 and logged", async () => {
+    const o = await inv(other, "O-1");
+    const od = await detail(other, o.id);
+    const hold = (await call(other, "POST", `/invoices/${o.id}/holds`, { type: "missing_po" })).json().hold_id;
+    const disp = (await call(other, "POST", `/invoices/${o.id}/disputes`, { reason: "scope" })).json().dispute_id;
+    expect((await call(admin, "POST", `/holds/${hold}/release`, {})).statusCode).toBe(404);
+    expect((await call(admin, "POST", `/disputes/${disp}/resolve`, { outcome: "rejected", note: "x" })).statusCode).toBe(404);
+    expect((await call(admin, "PATCH", `/contacts/${od.contact.id}`, { opted_out: true })).statusCode).toBe(404);
+    expect((await call(admin, "POST", `/customers/${od.customer_id}/billing-contact`, { email: "x@y.example.com" })).statusCode).toBe(404);
+    const ev = await owner.query("select entity_id from audit_events where business_id = $1 and action = 'cross_tenant_access_refused'", [biz]);
+    expect(ev.rows.map((r) => r.entity_id)).toEqual(expect.arrayContaining([hold, disp, od.contact.id, od.customer_id]));
+    expect((await detail(other, o.id)).contact.opted_out).toBe(false); // nothing changed in the other business
+  });
+
+  it("V3-06: history shows older payment events that don't name the invoice", async () => {
+    const i = await inv(admin, "F-OVER");
+    const p = (await owner.query("select id from payments where invoice_id = $1 limit 1", [i.id])).rows[0].id;
+    await owner.query(`insert into audit_events (business_id, actor, entity, entity_id, action, after)
+                       values ($1, $2, 'payment', $3, 'recorded', '{"kind":"payment","currency":"USD","amount":"1.00","paid_on":"2026-11-01"}')`, [biz, admin.id, p]);
+    const texts = (await detail(admin, i.id)).timeline.map((t: { text: string }) => t.text);
+    expect(texts).toContain("Payment: USD 1.00, on 2026-11-01");
   });
 });
