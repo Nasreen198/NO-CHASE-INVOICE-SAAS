@@ -145,3 +145,30 @@ describe("payment row validation (FR-04)", () => {
     expect(rows("A,10.00,USD,2026-11-20,refund,").errors[0]?.column).toBe("kind");
   });
 });
+
+describe("Milestone 2 audit fixes (pure)", () => {
+  it("V2-06: error rows are spreadsheet rows, even after a cell with line breaks", () => {
+    const r = parseCsv('a,b\n"x\ny",1\nlast,2', 10);
+    expect(r.records.map((x) => x.row)).toEqual([2, 3]);
+  });
+  it("V2-07: an unquoted 1,50,000 explains the comma problem", () => {
+    const r = readInvoiceCsv(`${HEAD}\nA,Acme,a@x.example.com,INR,1,50,000,2026-11-01,2026-12-01,30,open`);
+    expect(r.errors[0]?.message).toMatch(/If an amount has commas \(e\.g\. 1,50,000\), use digits and a dot/);
+  });
+  it("V2-05: years outside 1900-2999 are not dates", () => {
+    expect(isIsoDate("0000-01-01")).toBe(false);
+    expect(isIsoDate("1899-12-31")).toBe(false);
+    expect(isIsoDate("2026-11-23")).toBe(true);
+  });
+  it("V2-17: stricter email, contact_name length, formula after spaces", () => {
+    expect(one("A,Acme,a@b..c,USD,10,,2026-12-01,,").errors[0]?.message).toBe("Invalid email address");
+    expect(one("A,Acme,a@.b.c,USD,10,,2026-12-01,,").errors[0]?.message).toBe("Invalid email address");
+    expect(csvCell("  =1+1")).toBe(`"'  =1+1"`);
+    const long = readInvoiceCsv(`invoice_number,customer_name,contact_name,currency,total,due_date\nA,Acme,${"x".repeat(201)},USD,1,2026-12-01`);
+    expect(validateInvoiceRecords(long.records).errors[0]?.column).toBe("contact_name");
+  });
+  it("V2-11: a blank or missing status keeps the existing status (flag)", () => {
+    expect(one("A,Acme,,USD,10,,2026-12-01,,").rows[0]?.status_given).toBe(false);
+    expect(one("A,Acme,,USD,10,,2026-12-01,,void").rows[0]?.status_given).toBe(true);
+  });
+});

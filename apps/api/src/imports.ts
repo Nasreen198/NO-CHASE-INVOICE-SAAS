@@ -7,6 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Tx } from "./db.js";
+import { ApiError } from "./errors.js";
 import { parseCsv, type CsvRecord } from "./csv.js";
 import { checkCurrency, parseAmount, toDecimal, type Exponent } from "./money.js";
 
@@ -15,11 +16,13 @@ export const MAX_ROWS = 5000;
 export interface RowError { row: number; column: string | null; message: string }
 export interface RowWarning { row: number; message: string }
 
-const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
+const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>".]+(\.[^\s@,;<>".]+)+$/;
 
 /** A real calendar date in ISO form YYYY-MM-DD. */
 export function isIsoDate(v: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const year = Number(v.slice(0, 4));
+  if (year < 1900 || year > 2999) return false; // Postgres has no year 0; anything outside this is a typo (V2-05)
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
@@ -67,6 +70,8 @@ export interface InvoiceRow {
   due_date: string | null;
   po_number: string | null;
   status: InvoiceStatus;
+  /** false when the status column is missing or blank: existing invoices then keep their status (V2-11). */
+  status_given: boolean;
 }
 
 /** FR-03: row-level checks that need no database. */
@@ -86,6 +91,7 @@ export function validateInvoiceRecords(records: CsvRecord[]) {
     if (number.length > 100) err("invoice_number", "invoice_number is longer than 100 characters");
     if (v("customer_name").length > 200) err("customer_name", "customer_name is longer than 200 characters");
     if (v("po_number").length > 100) err("po_number", "po_number is longer than 100 characters");
+    if (v("contact_name").length > 200) err("contact_name", "contact_name is longer than 200 characters");
 
     const cur = v("currency") ? checkCurrency(v("currency")) : null;
     if (cur && "error" in cur) err("currency", cur.error);
@@ -136,7 +142,7 @@ export function validateInvoiceRecords(records: CsvRecord[]) {
       rows.push({
         row, invoice_number: number, customer_name: v("customer_name"), contact_name: v("contact_name") || null,
         contact_email: email, currency: cur.code, exponent: cur.exponent, total_minor: total, issue_date: issue,
-        due_date: due, po_number: v("po_number") || null, status,
+        due_date: due, po_number: v("po_number") || null, status, status_given: v("status") !== "",
       });
     }
   }
@@ -146,7 +152,7 @@ export function validateInvoiceRecords(records: CsvRecord[]) {
 interface ExistingInvoice {
   id: string; invoice_number: string; customer_id: string; customer_name: string; currency: string;
   total_minor: string; issue_date: string | null; due_date: string | null; po_number: string | null;
-  lifecycle: string; paid_count: number;
+  lifecycle: string; paid_count: number; received_minor: string;
 }
 
 export interface InvoiceChange {
@@ -166,7 +172,7 @@ export interface InvoicePlan {
 }
 
 /** Parses + validates + compares with the business's existing invoices and customers. */
-export async function planInvoiceImport(tx: Tx, businessId: string, records: CsvRecord[], headerErrors: RowError[], headerWarnings: RowWarning[]): Promise<InvoicePlan> {
+export async function planInvoiceImport(tx: Tx, businessId: string, records: CsvRecord[], headerErrors: RowError[], headerWarnings: RowWarning[], lock = false): Promise<InvoicePlan> {
   // With a broken header, row checks would only repeat the same problem on every row.
   const { rows, errors } = headerErrors.length ? { rows: [] as InvoiceRow[], errors: [] as RowError[] } : validateInvoiceRecords(records);
   const warnings = [...headerWarnings];
@@ -175,9 +181,12 @@ export async function planInvoiceImport(tx: Tx, businessId: string, records: Csv
   const { rows: existing } = await tx.query<ExistingInvoice>(
     `select i.id, i.invoice_number, i.customer_id, c.name as customer_name, i.currency, i.total_minor::text,
             i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text,
-            (select count(*)::int from public.payments p where p.invoice_id = i.id) as paid_count
+            (select count(*)::int from public.payments p where p.invoice_id = i.id) as paid_count,
+            (select coalesce(sum(case when p.kind = 'reversal' then -p.amount_minor else p.amount_minor end), 0)::text
+               from public.payments p where p.invoice_id = i.id) as received_minor
        from public.invoices i join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
-      where i.business_id = $1 and i.invoice_number = any($2::text[])`,
+      where i.business_id = $1 and i.invoice_number = any($2::text[])
+      order by i.id ${lock ? "for update of i" : ""}`,
     [businessId, rows.map((r) => r.invoice_number)],
   );
   const byNumber = new Map(existing.map((e) => [e.invoice_number, e]));
@@ -192,7 +201,8 @@ export async function planInvoiceImport(tx: Tx, businessId: string, records: Csv
   const newCustomers = new Map<string, string>();
   let unchanged = 0;
 
-  for (const r of rows) {
+  for (const row of rows) {
+    let r = row;
     if (!knownCustomers.has(r.customer_name.toLowerCase()) && !newCustomers.has(r.customer_name.toLowerCase())) {
       newCustomers.set(r.customer_name.toLowerCase(), r.customer_name);
     }
@@ -202,7 +212,8 @@ export async function planInvoiceImport(tx: Tx, businessId: string, records: Csv
       errors.push({ row: r.row, column: "currency", message: `Currency can't change on an existing invoice (${e.currency})` });
       continue;
     }
-    const was = e.lifecycle === "settled" ? "open" : e.lifecycle;
+    const was = (e.lifecycle === "settled" ? "open" : e.lifecycle) as InvoiceStatus;
+    if (!r.status_given) r = { ...r, status: was };
     const fields: InvoiceChange["fields"] = [];
     const cmp = (field: string, from: string | null, to: string | null) => { if ((from ?? null) !== (to ?? null)) fields.push({ field, from, to }); };
     if (e.customer_name.toLowerCase() !== r.customer_name.toLowerCase()) fields.push({ field: "customer_name", from: e.customer_name, to: r.customer_name });
@@ -219,6 +230,13 @@ export async function planInvoiceImport(tx: Tx, businessId: string, records: Csv
     if (e.paid_count > 0 && r.status !== "open") {
       errors.push({ row: r.row, column: "status", message: `${r.invoice_number} has payments, so it can't become ${r.status}` });
       continue;
+    }
+    const received = BigInt(e.received_minor);
+    if (received > 0n && r.total_minor <= received) {
+      warnings.push({ row: r.row, message: `${r.invoice_number}: the new total is not more than the ${r.currency} ${toDecimal(received, r.exponent)} already received, so it will be marked paid${r.total_minor < received ? " and overpaid" : ""}` });
+    }
+    if (e.paid_count > 0 && fields.some((f) => f.field === "customer_name")) {
+      warnings.push({ row: r.row, message: `${r.invoice_number} has payments recorded and is moving to another client` });
     }
     changes.push({ row: r.row, invoice_id: e.id, invoice_number: r.invoice_number, fields, next: r });
   }
@@ -296,15 +314,19 @@ export async function applyInvoicePlan(tx: Tx, businessId: string, actor: string
     created = res.rows;
   }
 
-  // 4. changes (usually few; one statement each)
-  for (const c of plan.changes) {
-    const r = c.next;
-    await tx.query(
-      `update public.invoices set customer_id = $2, total_minor = $3, issue_date = $4, due_date = $5, po_number = $6,
-              lifecycle = $7::public.invoice_lifecycle
-        where id = $1 and business_id = $8 and lifecycle <> 'settled'`,
-      [c.invoice_id, custId.get(r.customer_name.toLowerCase()), r.total_minor.toString(), r.issue_date, r.due_date, r.po_number, r.status, businessId],
+  // 4. changes, in one statement. The rows were locked when the plan was made, so every one must match (V2-01/02).
+  if (plan.changes.length) {
+    const ch = plan.changes;
+    const { rowCount } = await tx.query(
+      `update public.invoices i set customer_id = x.customer_id, total_minor = x.total, issue_date = x.issue, due_date = x.due,
+              po_number = x.po, lifecycle = x.status::public.invoice_lifecycle
+         from unnest($2::uuid[], $3::uuid[], $4::bigint[], $5::date[], $6::date[], $7::text[], $8::text[])
+              as x(id, customer_id, total, issue, due, po, status)
+        where i.id = x.id and i.business_id = $1 and i.lifecycle <> 'settled'`,
+      [businessId, ch.map((c) => c.invoice_id), ch.map((c) => custId.get(c.next.customer_name.toLowerCase())), ch.map((c) => c.next.total_minor.toString()),
+       ch.map((c) => c.next.issue_date), ch.map((c) => c.next.due_date), ch.map((c) => c.next.po_number), ch.map((c) => c.next.status)],
     );
+    if (rowCount !== ch.length) throw new ApiError(409, "has_errors", "Some invoices changed while importing. Preview the file again.");
   }
 
   // 5. one audit event per invoice (FR-02 AC3)
@@ -483,10 +505,20 @@ export async function syncLifecycle(tx: Tx, businessId: string, actor: string, i
     await tx.query(
       `insert into public.holds (business_id, invoice_id, type, reason, created_by)
        select $1, x, 'reopened_needs_review', 'A payment was reversed after the invoice was settled. Check before chasing.', $2
-         from unnest($3::uuid[]) as x`,
+         from unnest($3::uuid[]) as x
+        where not exists (select 1 from public.holds h where h.invoice_id = x and h.type = 'reopened_needs_review' and h.released_at is null)`,
       [businessId, actor, reopened],
     );
   }
+  // FR-04: an overpaid invoice is settled and flagged for a person to review (one open task per invoice; V2-12).
+  await tx.query(
+    `insert into public.followup_tasks (business_id, invoice_id, kind, note)
+     select $1, b.invoice_id, 'overpaid_review', 'Overpaid by ' || (-b.balance_minor)::text || ' minor units (' || b.currency || '). Check and refund or credit.'
+       from public.invoice_balances b
+      where b.business_id = $1 and b.invoice_id = any($2::uuid[]) and b.balance_minor < 0
+        and not exists (select 1 from public.followup_tasks f where f.invoice_id = b.invoice_id and f.kind = 'overpaid_review' and f.done_at is null)`,
+    [businessId, invoiceIds],
+  );
   if (rows.length) {
     await tx.query(
       `insert into public.audit_events (business_id, actor, entity, entity_id, action)

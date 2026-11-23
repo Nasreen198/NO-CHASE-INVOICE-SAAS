@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from "react";
+import { useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import { FileUp } from "lucide-react";
 import { Button, ErrorNote, Input, Panel, PanelTitle, Pill } from "../components/ui";
@@ -7,7 +7,9 @@ import { cn } from "../lib/cn";
 
 type Kind = "invoices" | "payments";
 type Preview = InvoicePreview | PaymentPreview;
-const MAX_BYTES = 4 * 1024 * 1024;
+// JSON escaping makes the upload larger than the file, so the browser limit stays under the server's 4 MB (V2-17).
+const MAX_BYTES = 3 * 1024 * 1024;
+const LIST_CAP = 1000;
 
 const TEMPLATES: Record<Kind, { href: string; columns: string }> = {
   invoices: {
@@ -20,12 +22,22 @@ const TEMPLATES: Record<Kind, { href: string; columns: string }> = {
   },
 };
 
-function Tabs<T extends string>({ value, onChange, tabs, label }: { value: T; onChange: (v: T) => void; tabs: Array<[T, string]>; label: string }) {
+/** WAI-ARIA tabs: arrow keys, Home/End, one tab stop (V2-09). */
+function Tabs<T extends string>({ id, value, onChange, tabs, label, disabled }: { id: string; value: T; onChange: (v: T) => void; tabs: Array<[T, string]>; label: string; disabled?: boolean }) {
+  function onKey(e: KeyboardEvent<HTMLButtonElement>, i: number) {
+    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    const k = tabs[(next + tabs.length) % tabs.length]![0];
+    onChange(k);
+    document.getElementById(`${id}-tab-${k}`)?.focus();
+  }
   return (
     <div role="tablist" aria-label={label} className="flex flex-wrap gap-1.5">
-      {tabs.map(([k, text]) => (
-        <button key={k} role="tab" aria-selected={value === k} onClick={() => onChange(k)}
-          className={cn("rounded-lg px-3 py-1.5 text-[12.5px]", value === k ? "bg-card2 text-ink" : "text-muted hover:text-ink")}>
+      {tabs.map(([k, text], i) => (
+        <button key={k} id={`${id}-tab-${k}`} role="tab" type="button" aria-selected={value === k} aria-controls={`${id}-panel`}
+          tabIndex={value === k ? 0 : -1} disabled={disabled} onClick={() => onChange(k)} onKeyDown={(e) => onKey(e, i)}
+          className={cn("rounded-lg px-3 py-1.5 text-[12.5px] disabled:opacity-50", value === k ? "bg-card2 text-ink" : "text-muted hover:text-ink")}>
           {text}
         </button>
       ))}
@@ -52,23 +64,25 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
   const [tab, setTab] = useState<"new" | "changes" | "errors" | "warnings">("new");
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const [errorRows, setErrorRows] = useState<RowError[]>([]);
   const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   function reset(k: Kind) {
-    setKind(k); setPreview(null); setError(null); setDone(null); setReasons({});
+    setKind(k); setPreview(null); setError(null); setErrorRows([]); setDone(null); setReasons({});
     if (fileRef.current) fileRef.current.value = "";
   }
 
   async function upload(file: File) {
-    setError(null); setDone(null); setPreview(null); setReasons({});
-    if (file.size > MAX_BYTES) { setError("The file is larger than 4 MB. Split it into smaller files."); return; }
+    setError(null); setErrorRows([]); setDone(null); setPreview(null); setReasons({});
+    if (file.size > MAX_BYTES) { setError("The file is larger than 3 MB. Split it into smaller files."); return; }
+    const forKind = kind;
     setBusy(true);
     try {
       const csv = await file.text();
-      const p = await api<Preview>(`/imports/${kind}`, { method: "POST", body: { csv, file_name: file.name.slice(0, 200) } });
+      const p = await api<Preview>(`/imports/${forKind}`, { method: "POST", body: { csv, file_name: file.name.slice(0, 200) } });
       setPreview(p);
       setTab(p.errors.length ? "errors" : "new");
     } catch (e) {
@@ -91,7 +105,16 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
       setPreview(null);
       if (fileRef.current) fileRef.current.value = "";
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Could not commit the import.");
+      // Any refusal means the preview is out of date: clear it and ask for a fresh upload (V2-08).
+      const details = e instanceof ApiError ? (e.details as { errors?: RowError[]; invoice_numbers?: string[] } | undefined) : undefined;
+      if (e instanceof ApiError && e.code === "reasons_required" && preview.type === "invoices" && details?.invoice_numbers?.every((n) => preview.changes.some((c) => c.invoice_number === n))) {
+        setError(e.message);
+      } else {
+        setError(`${e instanceof ApiError ? e.message : "Could not commit the import."} Nothing was imported. Upload the file again to see a fresh preview.`);
+        setErrorRows(details?.errors ?? []);
+        setPreview(null);
+        if (fileRef.current) fileRef.current.value = "";
+      }
     } finally {
       setBusy(false);
     }
@@ -111,7 +134,8 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
     <div className="flex flex-col gap-2.5">
       <Panel>
         <PanelTitle>Import CSV</PanelTitle>
-        <Tabs label="What to import" value={kind} onChange={reset} tabs={[["invoices", "Invoices and clients"], ["payments", "Payments"]]} />
+        <Tabs id="kind" label="What to import" value={kind} onChange={reset} disabled={busy} tabs={[["invoices", "Invoices and clients"], ["payments", "Payments"]]} />
+        <div id="kind-panel" role="tabpanel" aria-labelledby={`kind-tab-${kind}`}>
         <p className="mt-3 text-[12.5px] text-muted">
           <b className="font-semibold text-ink">Columns:</b> {TEMPLATES[kind].columns} Amounts use digits and a dot (e.g. 1500.00), dates use YYYY-MM-DD.{" "}
           <a className="text-accent2 underline" href={TEMPLATES[kind].href} download>Download the template</a>
@@ -131,11 +155,13 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
         </label>
         {busy ? <p role="status" className="mt-3 text-[12.5px] text-muted">Working…</p> : null}
         {error ? <div className="mt-3"><ErrorNote>{error}</ErrorNote></div> : null}
+        {errorRows.length ? <div className="mt-3 max-h-[260px] overflow-auto"><ErrorTable errors={errorRows} /></div> : null}
         {done ? (
           <p role="status" className="mt-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">
             {done} <Link to="/invoices" className="underline">View invoices</Link>
           </p>
         ) : null}
+        </div>
       </Panel>
 
       {preview ? (
@@ -152,13 +178,15 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
             ) : <Pill tone="ok">{preview.summary.payments} payment row(s)</Pill>}
             <Pill tone={preview.summary.errors ? "accent" : "neutral"}>{preview.summary.errors} error(s)</Pill>
           </div>
-          <Tabs label="Preview sections" value={tab} onChange={setTab} tabs={[
+          <Tabs id="preview" label="Preview sections" value={tab} onChange={setTab} tabs={[
             ["new", preview.type === "invoices" ? "New" : "Payments"],
             ...(preview.type === "invoices" ? [["changes", `Changes (${preview.summary.changes})`] as ["changes", string]] : []),
             ["errors", `Errors (${preview.summary.errors})`],
             ["warnings", `Notes (${preview.summary.warnings})`],
           ]} />
-          <div className="mt-3 max-h-[420px] overflow-auto" role="tabpanel">
+          {Math.max(preview.errors.length, preview.warnings.length, preview.type === "invoices" ? preview.new_invoices.length : preview.payments.length) >= LIST_CAP
+            ? <p className="mt-2 text-[11.5px] text-dim">Lists show the first {LIST_CAP.toLocaleString()} rows; the counts above cover the whole file.</p> : null}
+          <div id="preview-panel" className="mt-3 max-h-[420px] overflow-auto" role="tabpanel" aria-labelledby={`preview-tab-${tab}`} tabIndex={0}>
             {tab === "errors" ? (preview.errors.length ? <ErrorTable errors={preview.errors} /> : <p className="text-[12.5px] text-muted">No errors.</p>) : null}
             {tab === "warnings" ? (preview.warnings.length
               ? <ul className="list-disc pl-5 text-[12.5px] text-muted">{preview.warnings.map((w, i) => <li key={i}>Row {w.row}: {w.message}</li>)}</ul>

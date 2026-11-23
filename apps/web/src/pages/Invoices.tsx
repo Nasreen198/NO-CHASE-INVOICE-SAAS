@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Download, Upload } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
@@ -18,16 +18,23 @@ function StatusPill({ i }: { i: InvoiceListItem }) {
   return <Pill tone={tone}>{label}</Pill>;
 }
 
-function today(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** Today in the business's time zone, as YYYY-MM-DD (the server checks the same way; V2-17). */
+function todayIn(timeZone: string | undefined): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
 }
+const PAGE = 100;
 
 /** FR-04: record a payment, credit note or reversal against one invoice. */
 function PaymentForm({ invoice, onDone, onCancel }: { invoice: InvoiceListItem; onDone: (msg: string) => void; onCancel: () => void }) {
+  const { me } = useAuth();
+  const today = todayIn(me?.business?.time_zone);
   const [kind, setKind] = useState("payment");
   const [amount, setAmount] = useState("");
-  const [paidOn, setPaidOn] = useState(today());
+  const [paidOn, setPaidOn] = useState(today);
   const [reference, setReference] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,7 +69,7 @@ function PaymentForm({ invoice, onDone, onCancel }: { invoice: InvoiceListItem; 
         <Input id={`a-${id}`} inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={invoice.currency_exponent ? `0.${"0".repeat(invoice.currency_exponent)}` : "0"} />
       </Field>
       <Field label="Paid on" htmlFor={`d-${id}`}>
-        <Input id={`d-${id}`} type="date" required max={today()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+        <Input id={`d-${id}`} type="date" required max={today} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
       </Field>
       <Field label="Reference (optional)" htmlFor={`r-${id}`}>
         <Input id={`r-${id}`} maxLength={200} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Bank ref, UTR, cheque no." />
@@ -87,20 +94,29 @@ export function Invoices() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [shown, setShown] = useState(PAGE);
+  const latest = useRef(0);
 
+  // Only the newest request may update the list, so slow answers can't overwrite newer ones (V2-17).
   const load = useCallback(async () => {
+    const ticket = ++latest.current;
     setError(null);
-    const params = new URLSearchParams({ limit: "200" });
+    setLoading(true);
+    const params = new URLSearchParams({ limit: String(shown) });
     if (q.trim()) params.set("q", q.trim());
     if (status) params.set("status", status);
     try {
       const r = await api<{ items: InvoiceListItem[]; total: number }>(`/invoices?${params}`);
+      if (ticket !== latest.current) return;
       setItems(r.items);
       setTotal(r.total);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load invoices");
+      if (ticket === latest.current) setError(e instanceof Error ? e.message : "Could not load invoices");
+    } finally {
+      if (ticket === latest.current) setLoading(false);
     }
-  }, [q, status]);
+  }, [q, status, shown]);
 
   useEffect(() => {
     const t = setTimeout(() => void load(), 250);
@@ -128,6 +144,7 @@ export function Invoices() {
         {canWrite ? <Link to="/import" className="inline-flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-semibold text-on-accent hover:bg-accent2"><Upload size={15} /> Import CSV</Link> : null}
         <Button variant="ghost" onClick={() => download("/invoices/export.csv", "nochase-invoices.csv").catch((e) => setError(e.message))}><Download size={15} /> Export CSV</Button>
       </div>
+      {loading && !items ? <p role="status" className="mb-3 text-[12.5px] text-muted">Loading invoices…</p> : null}
       {notice ? <p role="status" className="mb-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">{notice}</p> : null}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {items && items.length === 0 ? (
@@ -137,7 +154,7 @@ export function Invoices() {
       ) : null}
       {items && items.length > 0 ? (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-left text-[12.5px]">
+          <table className="w-full min-w-[820px] border-collapse text-left text-[12.5px]">
             <caption className="sr-only">Invoices with their balance in each invoice's own currency</caption>
             <thead className="text-[11px] text-dim">
               <tr>
@@ -145,7 +162,8 @@ export function Invoices() {
                 <th scope="col" className="py-2 pr-3 font-medium">Client</th>
                 <th scope="col" className="py-2 pr-3 font-medium">Due</th>
                 <th scope="col" className="py-2 pr-3 text-right font-medium">Total</th>
-                <th scope="col" className="py-2 pr-3 text-right font-medium">Received</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">Paid</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">Credits</th>
                 <th scope="col" className="py-2 pr-3 text-right font-medium">Balance</th>
                 <th scope="col" className="py-2 pr-3 font-medium">Status</th>
                 {canWrite ? <th scope="col" className="py-2 font-medium"><span className="sr-only">Actions</span></th> : null}
@@ -153,7 +171,8 @@ export function Invoices() {
             </thead>
             <tbody>
               {items.map((i) => {
-                const received = (BigInt(i.paid_minor) + BigInt(i.credit_minor) - BigInt(i.reversed_minor)).toString();
+                // FR-05: "received" is money paid (less reversals); credit notes are shown on their own.
+                const received = (BigInt(i.paid_minor) - BigInt(i.reversed_minor)).toString();
                 const issued = i.lifecycle === "open" || i.lifecycle === "settled";
                 return (
                   <Fragment key={i.id}>
@@ -163,6 +182,7 @@ export function Invoices() {
                       <td className="py-2.5 pr-3 text-muted">{i.due_date ?? "–"}</td>
                       <td className="py-2.5 pr-3 text-right tabular-nums">{formatMoney(i.total_minor, i.currency, i.currency_exponent)}</td>
                       <td className="py-2.5 pr-3 text-right tabular-nums text-muted">{formatMoney(received, i.currency, i.currency_exponent)}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums text-muted">{i.credit_minor === "0" ? "–" : formatMoney(i.credit_minor, i.currency, i.currency_exponent)}</td>
                       <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{formatMoney(i.balance_minor, i.currency, i.currency_exponent)}</td>
                       <td className="py-2.5 pr-3"><StatusPill i={i} /></td>
                       {canWrite ? (
@@ -173,7 +193,7 @@ export function Invoices() {
                     </tr>
                     {paying === i.id ? (
                       <tr>
-                        <td colSpan={canWrite ? 8 : 7} className="pb-3">
+                        <td colSpan={canWrite ? 9 : 8} className="pb-3">
                           <PaymentForm invoice={i} onCancel={() => setPaying(null)} onDone={(msg) => { setPaying(null); setNotice(msg); void load(); }} />
                         </td>
                       </tr>
@@ -183,6 +203,12 @@ export function Invoices() {
               })}
             </tbody>
           </table>
+        </div>
+      ) : null}
+      {items && items.length < total ? (
+        <div className="mt-3 flex items-center gap-3">
+          <Button variant="ghost" disabled={loading} onClick={() => setShown((n) => Math.min(n + PAGE, 500))}>{loading ? "Loading…" : "Show more"}</Button>
+          {shown >= 500 ? <p className="text-[12px] text-dim">Showing the first 500. Search or filter to find others.</p> : null}
         </div>
       ) : null}
     </Panel>

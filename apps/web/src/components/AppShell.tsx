@@ -78,6 +78,7 @@ export function AppShell() {
           <nav className="flex w-full gap-2 md:hidden" aria-label="Mobile navigation">
             <NavLink to="/" end className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Dashboard</NavLink>
             <NavLink to="/invoices" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Invoices</NavLink>
+            {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import</NavLink> : null}
             <NavLink to="/settings" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
             <button onClick={signOut} className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>

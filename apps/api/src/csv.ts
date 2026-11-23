@@ -21,29 +21,25 @@ function splitRows(text: string): { rows: Array<{ line: number; cells: string[] 
   let cells: string[] = [];
   let cell = "";
   let inQuotes = false;
-  let line = 1;
-  let rowStart = 1;
+  let record = 1; // spreadsheet row of the record being read (a cell with line breaks is still one row; V2-06)
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (inQuotes) {
       if (ch === '"') {
         if (text[i + 1] === '"') { cell += '"'; i++; } else inQuotes = false;
-      } else {
-        if (ch === "\n") line++;
-        cell += ch;
-      }
+      } else cell += ch;
       continue;
     }
     if (ch === '"' && cell === "") inQuotes = true;
     else if (ch === ",") { cells.push(cell); cell = ""; }
     else if (ch === "\r" && text[i + 1] === "\n") { /* handled by \n */ }
     else if (ch === "\n" || ch === "\r") {
-      cells.push(cell); rows.push({ line: rowStart, cells }); cells = []; cell = "";
-      line++; rowStart = line;
+      cells.push(cell); rows.push({ line: record, cells }); cells = []; cell = "";
+      record++;
     } else cell += ch;
   }
-  if (inQuotes) return { rows, error: `A quoted value starting on row ${rowStart} is never closed` };
-  if (cell !== "" || cells.length) { cells.push(cell); rows.push({ line: rowStart, cells }); }
+  if (inQuotes) return { rows, error: `A quoted value starting on row ${record} is never closed` };
+  if (cell !== "" || cells.length) { cells.push(cell); rows.push({ line: record, cells }); }
   return { rows };
 }
 
@@ -63,7 +59,7 @@ export function parseCsv(input: string, maxRows: number): CsvResult {
   const records: CsvRecord[] = [];
   for (const r of nonBlank) {
     if (r.cells.length > headers.length && r.cells.slice(headers.length).some((c) => c.trim() !== "")) {
-      errors.push({ row: r.line, column: null, message: `This row has ${r.cells.length} values but the header has ${headers.length} columns` });
+      errors.push({ row: r.line, column: null, message: `This row has ${r.cells.length} values but the header has ${headers.length} columns. If an amount has commas (e.g. 1,50,000), use digits and a dot, e.g. 150000.00` });
       continue;
     }
     const values: Record<string, string> = {};
@@ -76,6 +72,6 @@ export function parseCsv(input: string, maxRows: number): CsvResult {
 /** Escapes one value for CSV export, neutralising spreadsheet formulas (=, +, -, @, tab, CR). */
 export function csvCell(value: unknown): string {
   let s = value === null || value === undefined ? "" : String(value);
-  if (/^[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+  if (/^\s*[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) || s.startsWith("'") ? `"${s.replace(/"/g, '""')}"` : s;
 }

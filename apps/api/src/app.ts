@@ -5,10 +5,10 @@ import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import type { AuthUser } from "./auth.js";
 import { withUser, type Db, type Tx } from "./db.js";
-import { ApiError, conflict, forbidden } from "./errors.js";
+import { ApiError, conflict, forbidden, notFound } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { isMoneyCurrency } from "./currencies.js";
-import { registerM2 } from "./routes-m2.js";
+import { LoggedNotFound, registerM2 } from "./routes-m2.js";
 
 export type Role = "admin" | "member" | "viewer";
 
@@ -88,9 +88,10 @@ function mapDbError(code: string | undefined): ApiError | null {
   switch (code) {
     case "23505": return new ApiError(409, "conflict", "That already exists.");
     case "23503": return new ApiError(400, "invalid_reference", "A referenced record was not found.");
-    case "23514": case "23502": case "22P02": case "22001": case "22003":
+    case "23514": case "23502": case "22P02": case "22001": case "22003": case "22008": case "22007":
       return new ApiError(400, "validation_failed", "Some values are not allowed.");
     case "57014": return new ApiError(503, "timeout", "The request took too long. Try again.");
+    case "40P01": case "40001": return new ApiError(409, "busy", "Someone else changed these records at the same moment. Try again.");
     case "42501": return forbidden();
     default: return null;
   }
@@ -173,7 +174,18 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   /** Runs `fn` as the signed-in user, with their membership (or null). */
   async function asUser<T>(req: FastifyRequest, fn: (tx: Tx, user: AuthUser, m: Membership | null) => Promise<T>) {
     const user = await deps.verify(req);
-    return withUser(deps.db, user.claims, async (tx) => fn(tx, user, await loadMembership(tx)));
+    let logged = false;
+    const result = await withUser(deps.db, user.claims, async (tx) => {
+      try {
+        return await fn(tx, user, await loadMembership(tx));
+      } catch (e) {
+        // A cross-business attempt was logged: keep the transaction (and the event), then answer 404.
+        if (e instanceof LoggedNotFound) { logged = true; return undefined as T; }
+        throw e;
+      }
+    });
+    if (logged) throw notFound();
+    return result;
   }
 
   function requireRole(m: Membership | null, roles: Role[]): Membership {

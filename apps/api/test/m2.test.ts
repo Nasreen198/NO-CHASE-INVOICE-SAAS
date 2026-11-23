@@ -384,3 +384,104 @@ describe("Viewer can read but not import", () => {
     expect((await preview(viewer, "invoices", "x")).statusCode).toBe(403);
   });
 });
+
+describe("Milestone 2 audit fixes (V2-xx)", () => {
+  const PAY_HEAD = "invoice_number,amount,currency,paid_on,kind,reference";
+  beforeAll(async () => {
+    await importOk(scratch, "invoices", [INV_HEAD,
+      "AF-VOID,Audit Fix Co,,,USD,100.00,,2026-11-01,,,void", "AF-PAID,Audit Fix Co,,,USD,100.00,,2026-11-01,,,",
+      "AF-LOWER,Audit Fix Co,,,USD,100.00,,2026-11-01,,,", "AF-CREDIT,Audit Fix Co,,,USD,100.00,,2026-11-01,,,",
+      "AF-REV,Audit Fix Co,,,USD,100.00,,2026-11-01,,,", "AF-RACE,Audit Fix Co,,,USD,100.00,,2026-11-01,,,"].join("\n"));
+  });
+
+  it("V2-14: a Viewer gets 403 on every write route even with an empty body", async () => {
+    for (const url of ["/imports/invoices", "/imports/payments", `/imports/${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}/commit`]) {
+      const r = await app.inject({ method: "POST", url, headers: auth(viewer) });
+      expect(r.statusCode, url).toBe(403);
+    }
+    const inv = await invoiceByNumber(t01, "INV-004");
+    expect((await app.inject({ method: "POST", url: `/invoices/${inv.id}/payments`, headers: auth(viewer) })).statusCode).toBe(403);
+  });
+
+  it("a payment on a void invoice is refused", async () => {
+    const p = await preview(scratch, "payments", `${PAY_HEAD}\nAF-VOID,1.00,USD,2026-11-20,,`);
+    expect(p.json().errors[0].message).toBe("AF-VOID is void; payments need an issued invoice");
+  });
+
+  it("V2-11: a file without a status keeps void invoices void; an invoice with payments can't become void", async () => {
+    const keep = await preview(scratch, "invoices", "invoice_number,customer_name,currency,total,due_date\nAF-VOID,Audit Fix Co,USD,100.00,2026-11-01");
+    expect(keep.json().summary).toMatchObject({ changes: 0, unchanged: 1 });
+    const paid = await invoiceByNumber(scratch, "AF-PAID");
+    expect((await pay(scratch, paid.id!, { amount: "10.00", currency: "USD", paid_on: "2026-11-20" })).statusCode).toBe(201);
+    const v = await preview(scratch, "invoices", `${INV_HEAD}\nAF-PAID,Audit Fix Co,,,USD,100.00,,2026-11-01,,,void`);
+    expect(v.json().errors[0].message).toBe("AF-PAID has payments, so it can't become void");
+  });
+
+  it("V2-11/V2-12: lowering a total below what was received warns, settles, and opens an overpaid review task", async () => {
+    const i = await invoiceByNumber(scratch, "AF-LOWER");
+    await pay(scratch, i.id!, { amount: "60.00", currency: "USD", paid_on: "2026-11-20" });
+    const p = await preview(scratch, "invoices", `${INV_HEAD}\nAF-LOWER,Audit Fix Co,,,USD,50.00,,2026-11-01,,,`);
+    expect(p.json().warnings[0].message).toBe("AF-LOWER: the new total is not more than the USD 60.00 already received, so it will be marked paid and overpaid");
+    expect((await commit(scratch, p.json().batch_id, { "AF-LOWER": "Corrected invoice" })).statusCode).toBe(200);
+    const after = await invoiceByNumber(scratch, "AF-LOWER");
+    expect([after.lifecycle, after.balance_minor]).toEqual(["settled", "-1000"]);
+    const t = await owner.query("select kind from followup_tasks where invoice_id = $1", [i.id]);
+    expect(t.rows.map((r) => r.kind)).toEqual(["overpaid_review"]);
+  });
+
+  it("a credit note can settle an invoice", async () => {
+    const i = await invoiceByNumber(scratch, "AF-CREDIT");
+    const r = await pay(scratch, i.id!, { amount: "100.00", currency: "USD", paid_on: "2026-11-20", kind: "credit_note" });
+    expect(r.json().invoice).toMatchObject({ balance_minor: "0", lifecycle: "settled" });
+  });
+
+  it("V2-12: settling and reopening twice keeps a single open review hold", async () => {
+    const i = await invoiceByNumber(scratch, "AF-REV");
+    for (const ref of ["a", "b"]) {
+      await pay(scratch, i.id!, { amount: "100.00", currency: "USD", paid_on: "2026-11-20", reference: ref });
+      await pay(scratch, i.id!, { amount: "100.00", currency: "USD", paid_on: "2026-11-21", kind: "reversal", reference: ref });
+    }
+    const h = await owner.query("select count(*)::int n from holds where invoice_id = $1 and type = 'reopened_needs_review' and released_at is null", [i.id]);
+    expect(h.rows[0].n).toBe(1);
+  });
+
+  it("V2-01: an import commit and a payment at the same moment never leave a void invoice with a payment", async () => {
+    const i = await invoiceByNumber(scratch, "AF-RACE");
+    const p = await preview(scratch, "invoices", `${INV_HEAD}\nAF-RACE,Audit Fix Co,,,USD,100.00,,2026-11-01,,,void`);
+    expect(p.json().can_commit).toBe(true);
+    const [c, m] = await Promise.all([
+      commit(scratch, p.json().batch_id, { "AF-RACE": "Cancelled" }),
+      pay(scratch, i.id!, { amount: "5.00", currency: "USD", paid_on: "2026-11-20" }),
+    ]);
+    const s = await owner.query("select lifecycle::text, (select count(*)::int from payments where invoice_id = $1) n from invoices where id = $1", [i.id]);
+    expect(s.rows[0].lifecycle === "void" && s.rows[0].n > 0, `commit ${c.statusCode}, payment ${m.statusCode}`).toBe(false);
+    expect([200, 409]).toContain(c.statusCode);
+  });
+
+  it("V2-03: an expired preview can't be committed, and a committed one keeps no file content", async () => {
+    const p = await preview(scratch, "invoices", `${INV_HEAD}\nAF-OLD,Audit Fix Co,,,USD,1.00,,2026-12-01,,,`);
+    await owner.query("update import_batches set created_at = now() - interval '25 hours' where id = $1", [p.json().batch_id]);
+    const c = await commit(scratch, p.json().batch_id);
+    expect([c.statusCode, c.json().code]).toEqual([409, "preview_expired"]);
+    const ok = await preview(scratch, "invoices", `${INV_HEAD}\nAF-NEW,Audit Fix Co,,,USD,1.00,,2026-12-01,,,`);
+    await commit(scratch, ok.json().batch_id);
+    const b = await owner.query("select status, payload from import_batches where id = $1", [ok.json().batch_id]);
+    expect(b.rows[0]).toEqual({ status: "committed", payload: null });
+    const old = await owner.query("select status, payload from import_batches where id = $1", [p.json().batch_id]);
+    expect(old.rows[0]).toEqual({ status: "expired", payload: null });
+  });
+
+  it("V2-16: foreign ids on the new routes are 404 and logged as security events", async () => {
+    const theirs = await invoiceByNumber(t01, "INV-004");
+    expect((await pay(scratch, theirs.id!, { amount: "1.00", currency: "USD", paid_on: "2026-11-20" })).statusCode).toBe(404);
+    const tb = await preview(t01, "invoices", `${INV_HEAD}\nT-X,X,,,USD,1.00,,2026-12-01,,,`);
+    expect((await commit(scratch, tb.json().batch_id)).statusCode).toBe(404);
+    const ev = await owner.query("select entity_id from audit_events where business_id = $1 and action = 'cross_tenant_access_refused'", [biz[scratch.id]]);
+    expect(ev.rows.map((r) => r.entity_id)).toEqual(expect.arrayContaining([theirs.id, tb.json().batch_id]));
+  });
+
+  it("V2-15: a repeated query parameter doesn't crash the list", async () => {
+    const r = await app.inject({ method: "GET", url: "/invoices?q=AF&q=zzz", headers: auth(scratch) });
+    expect(r.statusCode).toBe(200);
+  });
+});
