@@ -10,7 +10,7 @@ Starts from PRD v2.1 §14 and adds the planning-audit findings (2026-11-22). Lev
 | R-04 | Duplicate sends (double click, job rerun, retry) | Integrity | High | Medium | Idempotency keys; unique constraint on deliveries; job keys | Developer | M5–M6 | Open |
 | R-05 | AI invents facts or unsafe wording | Product safety | High | Medium | Facts snapshot; fact + policy check; templates default; P1 only | Developer | M7 | Open |
 | R-06 | Resend recipient restriction | Integration | High | Certain | D10: account inbox + simulation addresses | You | M5 | Open |
-| R-07 | WhatsApp sandbox can't use templates | Integration | High | Certain | D11: free-form in 24 h window; P1 | You | M7 | Open |
+| R-07 | WhatsApp sandbox can't use templates | Integration | High | Certain | WhatsApp on hold (CHG-11) | You | — | Closed (on hold) |
 | R-08 | Reply capture contradiction | Product | High | Certain | D12 / CHG-02 | You | M6 | Open |
 | R-09 | Architecture / data-model drift | Execution | High | High | D13, CHG-01, CHG-04 before M1 | You | M1 | Open |
 | R-10 | Market decision (India vs worldwide) | Product / legal | High | — | Decided: worldwide (C9, 2026-11-22); legal review per launch region | You | M1 | Closed |

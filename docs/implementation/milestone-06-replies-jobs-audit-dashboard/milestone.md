@@ -15,7 +15,7 @@ M3 and M5 🟢; D12 (reply capture).
 
 ## Scope
 - **In:** Reply categories form (paid, more time, promise, dispute, missing PO, opt-out, question, other); pg-boss daily schedule + 'Run daily job now'; next action +7 days; followup_tasks after 3 reminders; audit log view and export; dashboard cards from the mockup; Needs you today.
-- **Out:** AI reply suggestion (M7); WhatsApp (M7).
+- **Out:** AI reply suggestion (M7); WhatsApp (on hold, CHG-11).
 
 ## Implementation tasks
 | Area | Work |

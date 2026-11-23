@@ -156,8 +156,8 @@ Findings V2-01 to V2-17 (independent review):
 V2-01, 02, 03, 05, 06, 07, 08, 09, 10, 11, 12, 13 (documented as D28; changes now batched), 14, 15, 16 and 17. Each fix has a regression test in `m2-unit.test.ts` or `m2.test.ts` ("Milestone 2 audit fixes").
 
 ## Remaining Issues
-- **V2-04 (P2, decision):** correcting a wrong credit note. Razeen decides (D27); it is built in Milestone 3 if approved.
-- **Decisions awaiting confirmation:** D8 and D22–D26.
+- **V2-04 (P2):** correcting a wrong credit note. **Approved by Razeen (D27, 2026-11-23):** a credit note can be reversed; built in Milestone 3 (CHG-12).
+- **Decisions:** D8 and D22–D27 **approved by Razeen on 2026-11-23**. D28 (small import behaviours) awaits the developer's review.
 - **Merge and live check:** merge to `main`, then check the live deploy.
 - **Signed-in check:** a signed-in visual and responsive check of the Invoices and Import pages (P4).
 
@@ -183,13 +183,15 @@ FR-02 to FR-05 are PASS in `requirements-traceability.md`.
 ## Final Green-Gate Status
 🟡 **MILESTONE CONDITIONALLY VERIFIED: PROCEED WITH DOCUMENTED NON-BLOCKING ISSUES**
 
-**Why not 🟢:** decisions D8 and D22–D26 are built but still wait for Razeen's confirmation (Prompt 2: no unapproved assumption may be left open), and D27 needs his decision. The deploy is done and verified live. None of these blocks Milestone 3's start.
+**Update 2026-11-23:** Razeen approved D8 and D22–D27, and put WhatsApp on hold (CHG-11; WhatsApp was never part of this milestone).
+
+**Why not 🟢 yet:** one recorded assumption is still open: D28, four small import behaviours, waits for Nasreen's review. The deploy is done and verified live. Nothing blocks Milestone 3's start.
 
 | Item | Affects Milestone 3? |
 |---|---|
 | Merge to `main`, then live check | **Done 2026-11-23** (see above) |
-| D27: correcting a wrong credit note | Yes, if approved: small change in M3 |
-| D8, D22–D26 confirmation | No (each is a small change if Razeen differs) |
+| D27: correcting a wrong credit note (approved) | Yes: built in M3 (CHG-12) |
+| D28 review by Nasreen | No |
 | A look at Invoices and Import with real (synthetic) data on the live site | No |
 
 ## Permission to Proceed

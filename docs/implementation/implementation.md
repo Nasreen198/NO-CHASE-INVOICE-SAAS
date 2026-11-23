@@ -14,7 +14,7 @@ NoChase is a non-collecting invoice follow-up assistant: import → balance → 
 A working demo on free tiers, using synthetic data only:
 - one business can import invoices and payments, see explained statuses and a priority list, approve fact-checked reminders, and send them to the test inbox, with every safety check enforced
 - replies, promises, holds, scheduling, escalation and the audit log work
-- WhatsApp and AI are P1 extras, only if time allows
+- AI is a P1 extra, only if time allows. **WhatsApp is on hold** (Razeen, 2026-11-23): not built in the MVP (CHG-11)
 
 ## Architecture summary
 Confirmed stack plus the platform details from the audit. See `architecture.md`.

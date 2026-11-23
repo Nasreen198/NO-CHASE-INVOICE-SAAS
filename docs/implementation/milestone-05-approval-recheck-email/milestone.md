@@ -13,7 +13,7 @@ M4 🟢; D1 sign-off, D2, D4, D10; AS-08, AS-12.
 
 ## Scope
 - **In:** Approval queue (Approve / Revise / Not now), content hash, expiry, invalidation; final re-check (gate + balance + recipient + kill switch + allowlist + daily limit); Resend provider with idempotency key; deliveries table; failure handling; bulk approve for no-warning drafts.
-- **Out:** WhatsApp (M7); inbound email (removed, CHG-02).
+- **Out:** WhatsApp (on hold, CHG-11); inbound email (removed, CHG-02).
 
 ## Implementation tasks
 | Area | Work |

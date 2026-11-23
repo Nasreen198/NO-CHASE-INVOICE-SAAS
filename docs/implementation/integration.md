@@ -48,7 +48,8 @@
 | Fallback | Daily limit → "Waiting for quota" until the next day |
 | Lock-in | Low: behind `EmailProvider`; Amazon SES later |
 
-## Twilio (WhatsApp, P1)
+## Twilio (WhatsApp): ON HOLD
+**On hold (Razeen, 2026-11-23):** WhatsApp is not core and is not built in the MVP; it is a post-MVP extra. Nothing below is set up or built; kept for later.
 | Item | Detail |
 |---|---|
 | Purpose | Demo WhatsApp reminders to joined testers; replies and delivery status |
