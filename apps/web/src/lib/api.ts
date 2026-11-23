@@ -152,3 +152,36 @@ export interface PaymentPreview {
   errors: RowError[];
   warnings: RowWarning[];
 }
+
+/** Milestone 4: priority list and reminder drafts. */
+export interface PriorityClientRow {
+  customer_id: string;
+  customer_name: string;
+  rank: number;
+  reason: string;
+  draft_id: string | null;
+  invoices: Array<{ id: string; number: string; currency: string; exponent: number; balance_minor: string; due_date: string; days_late: number }>;
+}
+export interface DraftSnapshotInvoice {
+  id: string; number: string; currency: string; exponent: number; total_minor: string; received_minor: string; credit_minor: string;
+  balance_minor: string; due_date: string | null; days_late: number;
+}
+export interface Draft {
+  id: string;
+  customer_id: string;
+  customer_name: string;
+  recipient: string;
+  subject: string;
+  body: string;
+  template_name: string;
+  template_label: string;
+  status: "draft" | "blocked" | "cancelled" | "approved" | "queued" | "sent" | "failed";
+  block_reason: string | null;
+  checks: { ok: boolean; problems: string[]; warnings?: string[] } | null;
+  facts_snapshot: { invoices: DraftSnapshotInvoice[]; totals: Array<{ currency: string; exponent: number; balance_minor: string }>; recipient: { email: string; name: string | null } };
+  created_at: string;
+  updated_at: string;
+  replaced_by?: string | null;
+  /** read-only: why today's facts would give a different draft (null = still current) */
+  facts_changed?: string | null;
+}

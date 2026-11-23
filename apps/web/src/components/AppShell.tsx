@@ -1,5 +1,5 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { CheckSquare, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
+import { CheckSquare, ListOrdered, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { cn } from "../lib/cn";
@@ -8,7 +8,8 @@ interface NavItem { to: string; label: string; icon: ComponentType<{ size?: numb
 const NAV: NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutGrid, ready: true },
   { to: "/invoices", label: "Invoices", icon: FileText, ready: true },
-  { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: false },
+  { to: "/priority", label: "Priority", icon: ListOrdered, ready: true },
+  { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: true },
   { to: "/payments", label: "Payments", icon: CreditCard, ready: true },
   { to: "/clients", label: "Clients", icon: Users, ready: false },
   { to: "/replies", label: "Replies", icon: MessageSquare, ready: false },

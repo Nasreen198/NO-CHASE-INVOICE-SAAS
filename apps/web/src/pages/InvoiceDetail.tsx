@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
@@ -56,6 +56,17 @@ export function InvoiceDetail() {
   const [action, setAction] = useState<Action>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [f, setF] = useState<Record<string, string>>({});
+  const nav = useNavigate();
+  const [drafting, setDrafting] = useState(false);
+  async function prepareReminder() {
+    if (!d) return;
+    setDrafting(true); setNotice(null);
+    try {
+      const x = await api<{ id: string }>("/reminders/generate", { method: "POST", body: { customer_id: d.customer_id } });
+      nav(`/approvals/${x.id}`);
+    } catch (e) { setNotice(e instanceof ApiError ? e.message : "Could not prepare a reminder."); }
+    finally { setDrafting(false); }
+  }
   const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   const load = useCallback(async () => {
@@ -95,9 +106,14 @@ export function InvoiceDetail() {
             <dd className="mt-1 text-[13px] font-semibold">{d.next_step}</dd>
           </div>
         </dl>
-        <p className="mt-3 text-[12px] text-muted">
-          {d.chase.allowed ? <Pill tone="ok">Ready to chase</Pill> : <>Reminder blocked: <b className="font-semibold text-ink">{d.chase.reason}</b></>}
-        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-[12px] text-muted">
+          {d.chase.allowed ? <Pill tone="ok">Ready to chase</Pill> : <span>Reminder blocked: <b className="font-semibold text-ink">{d.chase.reason}</b></span>}
+          {canWrite && (d.chase.allowed || d.chase.reason === "Missing PO") ? (
+            <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={drafting} onClick={() => void prepareReminder()}>
+              {drafting ? "Preparing…" : "Prepare a reminder for this client"}
+            </Button>
+          ) : null}
+        </div>
       </Panel>
 
       <div className="grid gap-2.5 lg:grid-cols-2">

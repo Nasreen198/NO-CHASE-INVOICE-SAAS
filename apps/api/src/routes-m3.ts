@@ -14,6 +14,7 @@ import { toDecimal } from "./money.js";
 import { addBusinessDays, addDays, DISPUTE_REASONS } from "./rules.js";
 import { businessContext, evaluateInvoices, evaluationJson } from "./status.js";
 import { notFoundLogged } from "./routes-m2.js";
+import { recheckAllDrafts, recheckDrafts } from "./reminders.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -202,6 +203,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       const label = { manual: "manual hold", claimed_paid: "client says paid", missing_po: "missing PO", awaiting_client_approval: "awaiting client approval", wrong_contact: "wrong contact" }[type];
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "hold", entityId: rows[0]!.id, action: "hold_added",
         after: { invoice_id: id, type, label, until, reason: holdReason }, reason: holdReason ?? undefined });
+      await recheckDrafts(tx, mm.businessId, user.id, { invoiceIds: [id] });
       reply.status(201);
       return { hold_id: rows[0]!.id, until, ...evaluationJson((await evaluateInvoices(tx, mm.businessId, [id], ctx)).get(id)!) };
     }),
@@ -230,6 +232,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       await tx.query("update public.holds set released_at = now(), released_by = $2, release_note = $3 where id = $1", [id, user.id, note ?? null]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "hold", entityId: id, action: "hold_released",
         after: { invoice_id: hold!.invoice_id, type: hold!.type, label: HOLD_NAMES[hold!.type] ?? hold!.type, note: note ?? null } });
+      await recheckDrafts(tx, mm.businessId, user.id, { invoiceIds: [hold!.invoice_id] });
       return evaluationJson((await evaluateInvoices(tx, mm.businessId, [hold!.invoice_id], ctx)).get(hold!.invoice_id)!);
     }),
   );
@@ -266,6 +269,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
          values ($1, $2, $3, $4, $5, $6) returning id`, [mm.businessId, id, amount?.toString() ?? null, date, channel ?? null, user.id]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "promise", entityId: rows[0]!.id, action: "promise_recorded",
         after: { invoice_id: id, date, amount: amount === null ? null : toDecimal(amount, inv.currency_exponent), currency: inv.currency, channel: channel ?? null } });
+      await recheckDrafts(tx, mm.businessId, user.id, { invoiceIds: [id] });
       reply.status(201);
       return { promise_id: rows[0]!.id, ...evaluationJson((await evaluateInvoices(tx, mm.businessId, [id], ctx)).get(id)!) };
     }),
@@ -290,6 +294,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
         [mm.businessId, id, reason, note ?? null, user.id]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "dispute", entityId: rows[0]!.id, action: "dispute_opened",
         after: { invoice_id: id, reason, reason_label: DISPUTE_REASONS[reason], note: note ?? null } });
+      await recheckDrafts(tx, mm.businessId, user.id, { invoiceIds: [id] });
       reply.status(201);
       return { dispute_id: rows[0]!.id, ...evaluationJson((await evaluateInvoices(tx, mm.businessId, [id])).get(id)!) };
     }),
@@ -329,6 +334,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
         [id, outcome === "upheld" ? "resolved_upheld" : "resolved_rejected", user.id, note ?? null]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "dispute", entityId: id, action: "dispute_resolved",
         after: { invoice_id: d.invoice_id, outcome, note: note ?? null, credit: creditMinor === null ? null : toDecimal(creditMinor, inv.currency_exponent) } });
+      await recheckDrafts(tx, mm.businessId, user.id, { invoiceIds: [d.invoice_id] });
       return evaluationJson((await evaluateInvoices(tx, mm.businessId, [d.invoice_id], ctx)).get(d.invoice_id)!);
     }),
   );
@@ -349,6 +355,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       if (c.opted_out) return { contact_id: id, opted_out: true, changed: false };
       await tx.query("update public.contacts set opted_out = true, opted_out_at = now(), opted_out_reason = $2 where id = $1", [id, reason ?? null]);
       await auditForClient(tx, mm.businessId, user.id, c.customer_id, id, "opted_out", { contact_id: id }, undefined, reason);
+      await recheckDrafts(tx, mm.businessId, user.id, { customerIds: [c.customer_id] });
       return { contact_id: id, opted_out: true, changed: true };
     }),
   );
@@ -375,6 +382,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
         [mm.businessId, id, name ?? null, email]);
       await auditForClient(tx, mm.businessId, user.id, id, rows[0]!.id, "billing_contact_changed", { email },
         old[0] ? { email: old[0].email, opted_out: old[0].opted_out } : undefined);
+      await recheckDrafts(tx, mm.businessId, user.id, { customerIds: [id] });
       reply.status(201);
       return { contact_id: rows[0]!.id };
     }),
@@ -411,6 +419,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
          values ($1, 'payments', '(confirmed up to date, no file)', 0, 0, 0, 'committed', $2, $2, now())`,
         [mm.businessId, user.id]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "business", entityId: mm.businessId, action: "payments_confirmed_up_to_date" });
+      await recheckAllDrafts(tx, mm.businessId, user.id);
       const ctx = await businessContext(tx, mm.businessId);
       return { payments_fresh_on: ctx.paymentsFreshOn };
     }),

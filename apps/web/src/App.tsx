@@ -6,6 +6,8 @@ import { Dashboard } from "./pages/Dashboard";
 import { Import } from "./pages/Import";
 import { Invoices } from "./pages/Invoices";
 import { InvoiceDetail } from "./pages/InvoiceDetail";
+import { Priority } from "./pages/Priority";
+import { DraftReview, Drafts } from "./pages/Drafts";
 import { Login } from "./pages/Login";
 import { Onboarding } from "./pages/Onboarding";
 import { Settings } from "./pages/Settings";
@@ -36,6 +38,9 @@ function Gate() {
         <Route index element={<Dashboard />} />
         <Route path="invoices" element={<Invoices />} />
         <Route path="invoices/:id" element={<InvoiceDetail />} />
+        <Route path="priority" element={<Priority />} />
+        <Route path="approvals" element={<Drafts />} />
+        <Route path="approvals/:id" element={<DraftReview />} />
         <Route path="import" element={<ImportFor role={me.membership.role} kind="invoices" />} />
         <Route path="payments" element={<ImportFor role={me.membership.role} kind="payments" />} />
         <Route path="settings" element={<Settings />} />
