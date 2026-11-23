@@ -39,7 +39,7 @@ async function asApiUser(userId: string, sql: string, params: unknown[] = []): P
 
 beforeAll(async () => {
   const st = localStack();
-  db = createPool(st.dbUrl);
+  db = createPool(st.apiDbUrl);
   owner = ownerPool();
   app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [] });
   await app.ready();
@@ -114,7 +114,7 @@ describe("V1-16: browser role has no MAINTAIN privilege", () => {
 
 describe("V1-02: unknown-invoice lookups never deadlock the pool", () => {
   it("8 parallel requests on a pool of 2 all answer 404", async () => {
-    const small = createPool(localStack().dbUrl, 2);
+    const small = createPool(localStack().apiDbUrl, 2);
     const a2 = await buildApp({ db: small, verify: createVerifier(localStack().apiUrl), corsOrigins: [] });
     try {
       const results = await Promise.race([

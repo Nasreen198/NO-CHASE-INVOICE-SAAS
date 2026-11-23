@@ -22,7 +22,7 @@ const auth = (u: U) => ({ authorization: `Bearer ${u.token}` });
 
 beforeAll(async () => {
   const st = localStack();
-  db = createPool(st.dbUrl);
+  db = createPool(st.apiDbUrl);
   owner = ownerPool();
   app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [] });
   await app.ready();

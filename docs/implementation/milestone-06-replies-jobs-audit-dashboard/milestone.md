@@ -6,6 +6,8 @@
 Replies are recorded, the daily job keeps everything moving without ever sending, escalation happens after 3 unanswered reminders, every action is audited, and the dashboard matches the approved design.
 
 ## Requirements
+(Added 2026-11-23, decision D18: FR-01 team management: Admin "Team" page to add dashboard-created users to the business and change roles; last Admin cannot be removed; one business per user.)
+
 FR-17 (manual), FR-19, FR-20, FR-21, REQ-OPS-002, NFR-LOG, NFR-PERF (dashboard)
 
 ## Dependencies

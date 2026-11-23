@@ -7,8 +7,13 @@ function required(name: string): string {
 
 export interface Config {
   port: number;
-  /** Postgres connection (local: direct; cloud: Supabase session pooler, port 5432). */
+  /**
+   * Postgres connection for API requests: the restricted `nochase_api` login (decision D17), which can only
+   * switch into `api_user`, so row-level security always applies. Cloud: Supabase session pooler (port 5432).
+   */
   databaseUrl: string;
+  /** Owner connection for pg-boss background jobs only (falls back to DATABASE_URL in local development). */
+  jobsDatabaseUrl: string;
   /** e.g. http://127.0.0.1:54321 locally, https://<ref>.supabase.co in the cloud. */
   supabaseUrl: string;
   /** Browser origins allowed to call the API. */
@@ -26,6 +31,7 @@ export function loadConfig(): Config {
   return {
     port: Number(process.env.PORT ?? 8787),
     databaseUrl: required("DATABASE_URL"),
+    jobsDatabaseUrl: process.env.JOBS_DATABASE_URL ?? required("DATABASE_URL"),
     supabaseUrl,
     // Entries may be full origins or bare hosts (Render's Blueprint passes the web app's host without a scheme).
     corsOrigins: (process.env.CORS_ORIGINS ?? "http://127.0.0.1:5173,http://localhost:5173")
