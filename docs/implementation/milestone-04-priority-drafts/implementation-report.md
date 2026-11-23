@@ -8,7 +8,7 @@
 | Area | Result |
 |---|---|
 | Priority (FR-11) | `apps/api/src/priority.ts`: pure and deterministic, no AI. **Clients** with ready invoices are ranked: broken promise → most days late → larger amount (only within one currency) → fewer reminders → earlier due date → name (D34). Each row has a reason sentence, e.g. "$850.00 across 2 invoices · 20 days late (oldest) · no reminder sent yet". Route: `GET /priority` |
-| Templates (FR-12, AS-07) | `apps/api/src/templates.ts`: five templates (first, follow-up, part payment received, promised payment not received, PO request). **The wording is a draft** based on the approved PRD §20.4 example and policies P1–P10, and waits for Nasreen's approval. Every amount and date comes from the facts snapshot; money keeps each currency's own decimals; dates are written as "31 Oct 2026" |
+| Templates (FR-12, AS-07) | `apps/api/src/templates.ts`: five templates (first, follow-up, part payment received, promised payment not received, PO request). The wording is based on the approved PRD §20.4 example and policies P1–P10, and was **approved by Nasreen on 2026-11-23**. Every amount and date comes from the facts snapshot; money keeps each currency's own decimals; dates are written as "31 Oct 2026" |
 | Fact and policy checks | `apps/api/src/checks.ts`, run on every draft and every edit. <ul><li>**Fact check:** every invoice of the draft is listed in the message; no other invoice number of the business appears; every amount (grouped, decimal, or after a currency sign or code) and every date matches the snapshot.</li><li>**Policy check:** the forbidden phrases from the safety research (legal action, court, debt collector, late fee, interest charge, final demand…) and links.</li></ul>Each problem is named |
 | Drafts (FR-12) | `apps/api/src/reminders.ts`: one draft per client covering all its ready invoices, with one total per currency, never summed. The template is chosen from the facts: broken promise → part payment → follow-up → first. **Missing PO → PO request** (AC-12). The draft stores a facts snapshot, a content hash and the check results. One open draft per client (database index) |
 | Right recipient (FR-13) | The draft is blocked if there is no billing contact, the email is invalid, the contact opted out, or the contact belongs to another client. Emails are trimmed and lower-cased. A warning shows when the same email is also another client's contact |
@@ -22,7 +22,7 @@
 | Plan | What happened | Why | Approval |
 |---|---|---|---|
 | FR-11 "days late × amount band" | Days late, then amount only within one currency | Amounts in different currencies can't be compared without FX (D7) | D34 |
-| AS-07 "your wording" | Draft wording written by the builder from the approved PRD example | Needed to build and test now; easy to change in one file | Waiting for Nasreen's approval |
+| AS-07 "your wording" | Wording written by the builder from the approved PRD example | Needed to build and test now; easy to change in one file | **Approved by Nasreen, 2026-11-23** |
 
 ## Test results
 See `test.md`: M4-T01 to M4-T08 are PASS.
@@ -37,6 +37,6 @@ See `test.md`: M4-T01 to M4-T08 are PASS.
 Approval, the final re-check at send, sending, the test-inbox allowlist ("Live sending not enabled") and the 3-reminder escalation (Milestones 5–6). AI wording (Milestone 7).
 
 ## Remaining issues
-- **AS-07:** the template wording is a draft and waits for Nasreen's approval.
+- **AS-07:** the template wording was approved by Nasreen on 2026-11-23.
 - **D34–D36:** built as recommended; waiting for Razeen.
 - **Migration 1200:** on the test project only, until the audit.

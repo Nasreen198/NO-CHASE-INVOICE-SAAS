@@ -1,7 +1,7 @@
 /**
- * Reminder templates (FR-12, asset AS-07). DRAFT WORDING, written 2026-11-23 from the approved example in the
+ * Reminder templates (FR-12, asset AS-07). Wording written 2026-11-23 from the approved example in the
  * Complete PRD §20.4 and the safety policies P1-P10 (polite, facts only, no fees, threats or links).
- * Nasreen approves the final wording (AS-07); change it here only.
+ * APPROVED by Nasreen on 2026-11-23 (AS-07). Change it here only, and get the change approved.
  * Pure functions: the facts snapshot in, subject and body out. Every amount and date comes from the snapshot.
  */
 
