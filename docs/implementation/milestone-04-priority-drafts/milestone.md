@@ -1,6 +1,6 @@
 # Milestone 4: Priority and drafts (milestone.md)
 
-- **Status:** Built and audited 2026-11-23: 🟡 CONDITIONALLY VERIFIED (merge and live check pending; see validation-report.md).
+- **Status:** Built and audited 2026-11-23: 🟢 VERIFIED (see validation-report.md). Merged to `main` and live-verified 2026-11-23.
 
 ## Goal
 A ranked priority list that explains itself, and one combined, fact-checked reminder draft per client from your approved templates, with the right recipient.

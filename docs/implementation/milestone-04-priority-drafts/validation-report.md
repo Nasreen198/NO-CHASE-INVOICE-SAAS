@@ -158,15 +158,29 @@ All, each with a regression test ("Milestone 4 audit" in `m4-unit.test.ts` and `
 ## Requirement Traceability Status
 FR-11, FR-12 and FR-13 are PASS in `requirements-traceability.md`. FR-13's send-time parts are in Milestone 5.
 
+## Live deploy check (2026-11-23, after merge to `main`)
+- **API:** `/priority` and the draft routes answer 401 without sign-in; `/health` is OK.
+- **Web:** the new bundle is live.
+- **Signed in:** using Nasreen's existing session, pages viewed only and nothing created. No console errors anywhere.
+  - **Priority page:** 8 clients ranked with reason sentences, each in its own currency (€9,800.00 · 101 days late, £4,200.00, A$3,000.00, $3,000.00, ¥125,000, KWD 310.500…); "Prepare reminder" shown; no sideways scroll.
+  - **Dashboard:** the Priority card shows the top 5.
+  - **Approvals:** loads ("No open drafts").
+- **Not done:** no draft was created on the live site (that would write data). Making a draft is covered by the tests and is for Nasreen to try.
+
 ## Final Green-Gate Status
-🟡 **MILESTONE CONDITIONALLY VERIFIED: PROCEED WITH DOCUMENTED NON-BLOCKING ISSUES**
+🟢 **MILESTONE VERIFIED: SAFE TO PROCEED**
 
-**Why not 🟢 yet:** only the merge, deploy and live check remain (Prompt 2: the deployment must be stable). Every finding is fixed, and every decision and asset is approved.
+**What passed (Prompt 2, section 20):**
+- **Requirements:** FR-11 to FR-13 for this milestone, and AC1–AC5.
+- **Findings:** both P0 check bypasses and the P1 are fixed, each proven by regression tests. Every finding is fixed.
+- **Tests:** API 337/337, web 12/12, Python checks, type-checks and builds.
+- **Approvals:** AS-07 and D34–D36 approved, so no unapproved assumption is left open.
+- **Live:** deployed and verified. Test and demo databases are identical (0100–1200).
 
-| Item | Affects Milestone 5? |
-|---|---|
-| Merge to `main`, deploy, live check | Do first |
-| Approval and send must call the same checks, recipient confirmation and FR-13 send rules | **Yes: Milestone 5 scope** |
+**Carried into Milestone 5 (its scope, not defects):**
+- approval and send call the same checks and re-check;
+- recipient confirmation;
+- the FR-13 send-time rules (recipient changed since approval; test-inbox allowlist).
 
 ## Permission to Proceed
-**YES, after the merge and live check:** Milestone 5 may start.
+🟢 **SAFE TO PROCEED TO MILESTONE 5.**
