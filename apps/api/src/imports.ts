@@ -1,0 +1,519 @@
+/**
+ * Milestone 2: invoice and payment import (FR-02, FR-03, FR-04) and balances (FR-05).
+ *
+ * Every import is two steps: PREVIEW (validate + compare with the database, store the batch) and COMMIT
+ * (re-validate inside one transaction, then write). Commit is refused while any error exists (FR-03, D8).
+ * Amounts are bigint minor units; nothing here uses floating point.
+ */
+import { randomUUID } from "node:crypto";
+import type { Tx } from "./db.js";
+import { parseCsv, type CsvRecord } from "./csv.js";
+import { checkCurrency, parseAmount, toDecimal, type Exponent } from "./money.js";
+
+export const MAX_ROWS = 5000;
+
+export interface RowError { row: number; column: string | null; message: string }
+export interface RowWarning { row: number; message: string }
+
+const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
+
+/** A real calendar date in ISO form YYYY-MM-DD. */
+export function isIsoDate(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
+
+function addDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function checkColumns(headers: string[], known: readonly string[], required: readonly string[]) {
+  const errors: RowError[] = [];
+  const warnings: RowWarning[] = [];
+  for (const c of required) {
+    if (!headers.includes(c)) errors.push({ row: 1, column: c, message: `Missing column: ${c}` });
+  }
+  const seen = new Set<string>();
+  for (const h of headers) {
+    if (h && seen.has(h)) errors.push({ row: 1, column: h, message: `Column ${h} appears twice` });
+    seen.add(h);
+    if (h && !known.includes(h)) warnings.push({ row: 1, message: `Column "${h}" is not used and will be ignored` });
+  }
+  return { errors, warnings };
+}
+
+// ======================================================================================================
+// Invoices
+// ======================================================================================================
+
+export const INVOICE_COLUMNS = ["invoice_number", "customer_name", "contact_name", "contact_email", "currency", "total",
+  "issue_date", "due_date", "terms_days", "po_number", "status"] as const;
+const INVOICE_REQUIRED = ["invoice_number", "customer_name", "currency", "total"] as const;
+type InvoiceStatus = "open" | "draft" | "void";
+
+export interface InvoiceRow {
+  row: number;
+  invoice_number: string;
+  customer_name: string;
+  contact_name: string | null;
+  contact_email: string | null;
+  currency: string;
+  exponent: Exponent;
+  total_minor: bigint;
+  issue_date: string | null;
+  due_date: string | null;
+  po_number: string | null;
+  status: InvoiceStatus;
+}
+
+/** FR-03: row-level checks that need no database. */
+export function validateInvoiceRecords(records: CsvRecord[]) {
+  const errors: RowError[] = [];
+  const rows: InvoiceRow[] = [];
+  const numbers = new Map<string, number>();
+  const customerEmail = new Map<string, { email: string; row: number }>();
+
+  for (const { row, values } of records) {
+    const v = (k: string) => values[k] ?? "";
+    const before = errors.length;
+    const err = (column: string | null, message: string) => errors.push({ row, column, message });
+
+    for (const c of INVOICE_REQUIRED) if (!v(c)) err(c, `${c} is required`);
+    const number = v("invoice_number");
+    if (number.length > 100) err("invoice_number", "invoice_number is longer than 100 characters");
+    if (v("customer_name").length > 200) err("customer_name", "customer_name is longer than 200 characters");
+    if (v("po_number").length > 100) err("po_number", "po_number is longer than 100 characters");
+
+    const cur = v("currency") ? checkCurrency(v("currency")) : null;
+    if (cur && "error" in cur) err("currency", cur.error);
+    let total: bigint | null = null;
+    if (cur && !("error" in cur) && v("total")) {
+      const a = parseAmount(v("total"), cur.code, cur.exponent);
+      if ("error" in a) err("total", a.error); else total = a.minor;
+    }
+
+    const status = (v("status").toLowerCase() || "open") as InvoiceStatus;
+    if (!["open", "draft", "void"].includes(status)) err("status", "status must be open, draft or void (payments settle an invoice)");
+
+    const issue = v("issue_date") || null;
+    let due = v("due_date") || null;
+    if (issue && !isIsoDate(issue)) err("issue_date", "Use a date like 2026-11-23 (YYYY-MM-DD)");
+    if (due && !isIsoDate(due)) err("due_date", "Use a date like 2026-11-23 (YYYY-MM-DD)");
+    let terms: number | null = null;
+    if (v("terms_days")) {
+      if (!/^\d{1,3}$/.test(v("terms_days")) || Number(v("terms_days")) > 365) err("terms_days", "terms_days must be a whole number from 0 to 365");
+      else terms = Number(v("terms_days"));
+    }
+    if (terms !== null && !issue) err("terms_days", "terms_days needs issue_date");
+    if (errors.length === before && issue && terms !== null) {
+      const calc = addDays(issue, terms);
+      if (due && due !== calc) err("due_date", `due_date and terms_days disagree (issue_date + ${terms} days is ${calc})`);
+      due = due ?? calc;
+    }
+    if (errors.length === before && issue && due && due < issue) err("due_date", "due_date is before issue_date");
+    if (status !== "draft" && !due && errors.length === before) err("due_date", "Give due_date, or issue_date with terms_days");
+
+    const email = v("contact_email") || null;
+    if (email && (!EMAIL.test(email) || email.length > 254)) err("contact_email", "Invalid email address");
+
+    if (number) {
+      const first = numbers.get(number);
+      if (first !== undefined) err("invoice_number", `Duplicate invoice_number in this file (also on row ${first})`);
+      else numbers.set(number, row);
+    }
+    const cust = v("customer_name").toLowerCase();
+    if (cust && email) {
+      const seen = customerEmail.get(cust);
+      if (seen && seen.email.toLowerCase() !== email.toLowerCase()) {
+        err("contact_email", `${v("customer_name")} has a different contact_email on row ${seen.row}`);
+      } else if (!seen) customerEmail.set(cust, { email, row });
+    }
+
+    if (errors.length === before && cur && !("error" in cur) && total !== null) {
+      rows.push({
+        row, invoice_number: number, customer_name: v("customer_name"), contact_name: v("contact_name") || null,
+        contact_email: email, currency: cur.code, exponent: cur.exponent, total_minor: total, issue_date: issue,
+        due_date: due, po_number: v("po_number") || null, status,
+      });
+    }
+  }
+  return { rows, errors };
+}
+
+interface ExistingInvoice {
+  id: string; invoice_number: string; customer_id: string; customer_name: string; currency: string;
+  total_minor: string; issue_date: string | null; due_date: string | null; po_number: string | null;
+  lifecycle: string; paid_count: number;
+}
+
+export interface InvoiceChange {
+  row: number; invoice_id: string; invoice_number: string;
+  fields: Array<{ field: string; from: string | null; to: string | null }>;
+  next: InvoiceRow;
+}
+
+export interface InvoicePlan {
+  rows: number;
+  newInvoices: InvoiceRow[];
+  changes: InvoiceChange[];
+  unchanged: number;
+  newCustomers: string[];
+  errors: RowError[];
+  warnings: RowWarning[];
+}
+
+/** Parses + validates + compares with the business's existing invoices and customers. */
+export async function planInvoiceImport(tx: Tx, businessId: string, records: CsvRecord[], headerErrors: RowError[], headerWarnings: RowWarning[]): Promise<InvoicePlan> {
+  // With a broken header, row checks would only repeat the same problem on every row.
+  const { rows, errors } = headerErrors.length ? { rows: [] as InvoiceRow[], errors: [] as RowError[] } : validateInvoiceRecords(records);
+  const warnings = [...headerWarnings];
+  errors.unshift(...headerErrors);
+
+  const { rows: existing } = await tx.query<ExistingInvoice>(
+    `select i.id, i.invoice_number, i.customer_id, c.name as customer_name, i.currency, i.total_minor::text,
+            i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text,
+            (select count(*)::int from public.payments p where p.invoice_id = i.id) as paid_count
+       from public.invoices i join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
+      where i.business_id = $1 and i.invoice_number = any($2::text[])`,
+    [businessId, rows.map((r) => r.invoice_number)],
+  );
+  const byNumber = new Map(existing.map((e) => [e.invoice_number, e]));
+  const { rows: customers } = await tx.query<{ name: string }>(
+    "select name from public.customers where business_id = $1 and lower(name) = any($2::text[])",
+    [businessId, [...new Set(rows.map((r) => r.customer_name.toLowerCase()))]],
+  );
+  const knownCustomers = new Set(customers.map((c) => c.name.toLowerCase()));
+
+  const newInvoices: InvoiceRow[] = [];
+  const changes: InvoiceChange[] = [];
+  const newCustomers = new Map<string, string>();
+  let unchanged = 0;
+
+  for (const r of rows) {
+    if (!knownCustomers.has(r.customer_name.toLowerCase()) && !newCustomers.has(r.customer_name.toLowerCase())) {
+      newCustomers.set(r.customer_name.toLowerCase(), r.customer_name);
+    }
+    const e = byNumber.get(r.invoice_number);
+    if (!e) { newInvoices.push(r); continue; }
+    if (e.currency !== r.currency) {
+      errors.push({ row: r.row, column: "currency", message: `Currency can't change on an existing invoice (${e.currency})` });
+      continue;
+    }
+    const was = e.lifecycle === "settled" ? "open" : e.lifecycle;
+    const fields: InvoiceChange["fields"] = [];
+    const cmp = (field: string, from: string | null, to: string | null) => { if ((from ?? null) !== (to ?? null)) fields.push({ field, from, to }); };
+    if (e.customer_name.toLowerCase() !== r.customer_name.toLowerCase()) fields.push({ field: "customer_name", from: e.customer_name, to: r.customer_name });
+    cmp("total", toDecimal(e.total_minor, r.exponent), toDecimal(r.total_minor, r.exponent));
+    cmp("issue_date", e.issue_date, r.issue_date);
+    cmp("due_date", e.due_date, r.due_date);
+    cmp("po_number", e.po_number, r.po_number);
+    cmp("status", was, r.status);
+    if (fields.length === 0) { unchanged++; continue; }
+    if (e.lifecycle === "settled") {
+      errors.push({ row: r.row, column: null, message: `${r.invoice_number} is paid and locked; it can't be changed by import` });
+      continue;
+    }
+    if (e.paid_count > 0 && r.status !== "open") {
+      errors.push({ row: r.row, column: "status", message: `${r.invoice_number} has payments, so it can't become ${r.status}` });
+      continue;
+    }
+    changes.push({ row: r.row, invoice_id: e.id, invoice_number: r.invoice_number, fields, next: r });
+  }
+
+  // Existing customers keep their billing contact; say so when the file names a different one.
+  const { rows: contacts } = await tx.query<{ name: string; email: string | null }>(
+    `select lower(c.name) as name, k.email from public.customers c
+       join public.contacts k on k.customer_id = c.id and k.business_id = c.business_id and k.is_billing
+      where c.business_id = $1 and lower(c.name) = any($2::text[])`,
+    [businessId, [...knownCustomers]],
+  );
+  const billing = new Map(contacts.map((c) => [c.name, c.email]));
+  const warned = new Set<string>();
+  for (const r of rows) {
+    const k = r.customer_name.toLowerCase();
+    const cur = billing.get(k);
+    if (r.contact_email && cur && cur.toLowerCase() !== r.contact_email.toLowerCase() && !warned.has(k)) {
+      warned.add(k);
+      warnings.push({ row: r.row, message: `${r.customer_name} already has billing contact ${cur}; the file's ${r.contact_email} is not used` });
+    }
+  }
+
+  errors.sort((a, b) => a.row - b.row);
+  return { rows: records.length, newInvoices, changes, unchanged, newCustomers: [...newCustomers.values()], errors, warnings };
+}
+
+/** Writes a committed invoice plan (caller has checked: no errors, every change has a reason). */
+export async function applyInvoicePlan(tx: Tx, businessId: string, actor: string, plan: InvoicePlan, reasons: Record<string, string>) {
+  const all = [...plan.newInvoices, ...plan.changes.map((c) => c.next)];
+  // 1. customers
+  if (plan.newCustomers.length) {
+    await tx.query("insert into public.customers (business_id, name) select $1, unnest($2::text[])", [businessId, plan.newCustomers]);
+  }
+  const { rows: custRows } = await tx.query<{ id: string; name: string }>(
+    "select id, lower(name) as name from public.customers where business_id = $1 and lower(name) = any($2::text[])",
+    [businessId, [...new Set(all.map((r) => r.customer_name.toLowerCase()))]],
+  );
+  const custId = new Map(custRows.map((c) => [c.name, c.id]));
+
+  // 2. billing contacts for customers that have none
+  const { rows: haveBilling } = await tx.query<{ customer_id: string }>(
+    "select customer_id from public.contacts where business_id = $1 and is_billing and customer_id = any($2::uuid[])",
+    [businessId, [...custId.values()]],
+  );
+  const hasBilling = new Set(haveBilling.map((h) => h.customer_id));
+  const newContacts = new Map<string, { name: string | null; email: string }>();
+  for (const r of all) {
+    const id = custId.get(r.customer_name.toLowerCase())!;
+    if (r.contact_email && !hasBilling.has(id) && !newContacts.has(id)) newContacts.set(id, { name: r.contact_name, email: r.contact_email });
+  }
+  if (newContacts.size) {
+    const ids = [...newContacts.keys()];
+    await tx.query(
+      `insert into public.contacts (business_id, customer_id, name, email, is_billing)
+       select $1, x.customer_id, x.name, x.email, true from unnest($2::uuid[], $3::text[], $4::text[]) as x(customer_id, name, email)`,
+      [businessId, ids, ids.map((i) => newContacts.get(i)!.name), ids.map((i) => newContacts.get(i)!.email)],
+    );
+  }
+
+  // 3. new invoices (one statement)
+  const n = plan.newInvoices;
+  let created: Array<{ id: string; invoice_number: string }> = [];
+  if (n.length) {
+    const res = await tx.query<{ id: string; invoice_number: string }>(
+      `insert into public.invoices (business_id, customer_id, invoice_number, currency, currency_exponent, total_minor,
+                                    issue_date, due_date, po_number, lifecycle)
+       select $1, x.customer_id, x.num, x.cur, x.exp, x.total, x.issue, x.due, x.po, x.status::public.invoice_lifecycle
+         from unnest($2::uuid[], $3::text[], $4::text[], $5::smallint[], $6::bigint[], $7::date[], $8::date[], $9::text[], $10::text[])
+              as x(customer_id, num, cur, exp, total, issue, due, po, status)
+       returning id, invoice_number`,
+      [businessId, n.map((r) => custId.get(r.customer_name.toLowerCase())), n.map((r) => r.invoice_number), n.map((r) => r.currency),
+       n.map((r) => r.exponent), n.map((r) => r.total_minor.toString()), n.map((r) => r.issue_date), n.map((r) => r.due_date),
+       n.map((r) => r.po_number), n.map((r) => r.status)],
+    );
+    created = res.rows;
+  }
+
+  // 4. changes (usually few; one statement each)
+  for (const c of plan.changes) {
+    const r = c.next;
+    await tx.query(
+      `update public.invoices set customer_id = $2, total_minor = $3, issue_date = $4, due_date = $5, po_number = $6,
+              lifecycle = $7::public.invoice_lifecycle
+        where id = $1 and business_id = $8 and lifecycle <> 'settled'`,
+      [c.invoice_id, custId.get(r.customer_name.toLowerCase()), r.total_minor.toString(), r.issue_date, r.due_date, r.po_number, r.status, businessId],
+    );
+  }
+
+  // 5. one audit event per invoice (FR-02 AC3)
+  const byNum = new Map(n.map((r) => [r.invoice_number, r]));
+  const audit = [
+    ...created.map((c) => ({ id: c.id, action: "imported", before: null, after: snapshot(byNum.get(c.invoice_number)!), reason: null })),
+    ...plan.changes.map((c) => ({
+      id: c.invoice_id, action: "updated_by_import",
+      before: Object.fromEntries(c.fields.map((f) => [f.field, f.from])),
+      after: Object.fromEntries(c.fields.map((f) => [f.field, f.to])),
+      reason: reasons[c.invoice_number] ?? null,
+    })),
+  ];
+  if (audit.length) {
+    await tx.query(
+      `insert into public.audit_events (business_id, actor, entity, entity_id, action, before, after, reason)
+       select $1, $2, 'invoice', x.id, x.action, x.before, x.after, x.reason
+         from unnest($3::text[], $4::text[], $5::jsonb[], $6::jsonb[], $7::text[]) as x(id, action, before, after, reason)`,
+      [businessId, actor, audit.map((a) => a.id), audit.map((a) => a.action),
+       audit.map((a) => (a.before ? JSON.stringify(a.before) : null)), audit.map((a) => JSON.stringify(a.after)), audit.map((a) => a.reason)],
+    );
+  }
+  if (plan.changes.length) await syncLifecycle(tx, businessId, actor, plan.changes.map((c) => c.invoice_id));
+  return { created: created.length, updated: plan.changes.length, customers: plan.newCustomers.length };
+}
+
+function snapshot(r: InvoiceRow) {
+  return {
+    invoice_number: r.invoice_number, customer_name: r.customer_name, currency: r.currency,
+    total: toDecimal(r.total_minor, r.exponent), issue_date: r.issue_date, due_date: r.due_date, po_number: r.po_number, status: r.status,
+  };
+}
+
+// ======================================================================================================
+// Payments
+// ======================================================================================================
+
+export const PAYMENT_COLUMNS = ["invoice_number", "amount", "currency", "paid_on", "kind", "reference"] as const;
+const PAYMENT_REQUIRED = ["invoice_number", "amount", "currency", "paid_on"] as const;
+export type PaymentKind = "payment" | "credit_note" | "reversal";
+
+export interface PaymentRow {
+  row: number; invoice_number: string; kind: PaymentKind; amount_minor: bigint; currency: string; exponent: Exponent;
+  paid_on: string; reference: string | null;
+}
+
+export function validatePaymentRecords(records: CsvRecord[], today: string) {
+  const errors: RowError[] = [];
+  const rows: PaymentRow[] = [];
+  for (const { row, values } of records) {
+    const v = (k: string) => values[k] ?? "";
+    const before = errors.length;
+    const err = (column: string | null, message: string) => errors.push({ row, column, message });
+    for (const c of PAYMENT_REQUIRED) if (!v(c)) err(c, `${c} is required`);
+    const kind = (v("kind").toLowerCase() || "payment") as PaymentKind;
+    if (!["payment", "credit_note", "reversal"].includes(kind)) err("kind", "kind must be payment, credit_note or reversal");
+    const cur = v("currency") ? checkCurrency(v("currency")) : null;
+    if (cur && "error" in cur) err("currency", cur.error);
+    let amount: bigint | null = null;
+    if (cur && !("error" in cur) && v("amount")) {
+      const a = parseAmount(v("amount"), cur.code, cur.exponent);
+      if ("error" in a) err("amount", a.error); else amount = a.minor;
+    }
+    const paidOn = v("paid_on");
+    if (paidOn && !isIsoDate(paidOn)) err("paid_on", "Use a date like 2026-11-23 (YYYY-MM-DD)");
+    else if (paidOn && paidOn > today) err("paid_on", "paid_on can't be in the future");
+    if (v("reference").length > 200) err("reference", "reference is longer than 200 characters");
+    if (errors.length === before && cur && !("error" in cur) && amount !== null) {
+      rows.push({ row, invoice_number: v("invoice_number"), kind, amount_minor: amount, currency: cur.code, exponent: cur.exponent, paid_on: paidOn, reference: v("reference") || null });
+    }
+  }
+  return { rows, errors };
+}
+
+export interface PlannedPayment extends PaymentRow { invoice_id: string }
+export interface PaymentPlan {
+  rows: number;
+  payments: PlannedPayment[];
+  errors: RowError[];
+  warnings: RowWarning[];
+}
+
+/**
+ * FR-04/FR-05 checks against the database, in row order with running balances.
+ * `lock` = true takes row locks on the invoices (used at commit and for manual entry).
+ */
+export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[], baseErrors: RowError[], baseWarnings: RowWarning[], total: number, lock: boolean): Promise<PaymentPlan> {
+  const errors = [...baseErrors];
+  const warnings = [...baseWarnings];
+  const numbers = [...new Set(rows.map((r) => r.invoice_number))];
+  const { rows: invs } = await tx.query<{ id: string; invoice_number: string; currency: string; currency_exponent: number; lifecycle: string }>(
+    `select id, invoice_number, currency, currency_exponent, lifecycle::text from public.invoices
+      where business_id = $1 and invoice_number = any($2::text[]) order by id ${lock ? "for update" : ""}`,
+    [businessId, numbers],
+  );
+  const inv = new Map(invs.map((i) => [i.invoice_number, i]));
+  const ids = invs.map((i) => i.id);
+  const { rows: bal } = await tx.query<{ invoice_id: string; balance_minor: string; paid_minor: string; reversed_minor: string }>(
+    "select invoice_id, balance_minor::text, paid_minor::text, reversed_minor::text from public.invoice_balances where invoice_id = any($1::uuid[])",
+    [ids],
+  );
+  const state = new Map(bal.map((b) => [b.invoice_id, { balance: BigInt(b.balance_minor), paid: BigInt(b.paid_minor), reversed: BigInt(b.reversed_minor) }]));
+  const { rows: prior } = await tx.query<{ k: string }>(
+    `select invoice_id || '|' || kind || '|' || amount_minor || '|' || paid_on || '|' || coalesce(reference, '') as k
+       from public.payments where invoice_id = any($1::uuid[])`,
+    [ids],
+  );
+  const seen = new Set(prior.map((p) => p.k));
+
+  const payments: PlannedPayment[] = [];
+  for (const r of rows) {
+    const i = inv.get(r.invoice_number);
+    const err = (column: string | null, message: string) => errors.push({ row: r.row, column, message });
+    if (!i) { err("invoice_number", `No invoice ${r.invoice_number} in this business`); continue; }
+    if (i.currency !== r.currency) { err("currency", `Payment currency ${r.currency} doesn't match the invoice currency ${i.currency}`); continue; }
+    if (i.lifecycle === "draft" || i.lifecycle === "void") { err("invoice_number", `${r.invoice_number} is ${i.lifecycle}; payments need an issued invoice`); continue; }
+    const key = `${i.id}|${r.kind}|${r.amount_minor}|${r.paid_on}|${r.reference ?? ""}`;
+    if (seen.has(key)) { err(null, "Duplicate: this invoice already has the same amount, date and reference"); continue; }
+    const s = state.get(i.id)!;
+    const money = (m: bigint) => `${r.currency} ${toDecimal(m, i.currency_exponent)}`;
+    if (r.kind === "credit_note" && r.amount_minor > s.balance) {
+      err("amount", `Credit note is larger than the balance (${money(s.balance < 0n ? 0n : s.balance)})`); continue;
+    }
+    if (r.kind === "reversal" && r.amount_minor > s.paid - s.reversed) {
+      err("amount", `Reversal is more than the payments recorded (${money(s.paid - s.reversed)})`); continue;
+    }
+    seen.add(key);
+    if (r.kind === "payment") { s.paid += r.amount_minor; s.balance -= r.amount_minor; }
+    if (r.kind === "credit_note") s.balance -= r.amount_minor;
+    if (r.kind === "reversal") { s.reversed += r.amount_minor; s.balance += r.amount_minor; }
+    if (r.kind === "payment" && s.balance < 0n) warnings.push({ row: r.row, message: `${r.invoice_number} will be overpaid by ${money(-s.balance)}: needs review` });
+    payments.push({ ...r, invoice_id: i.id });
+  }
+  errors.sort((a, b) => a.row - b.row);
+  return { rows: total, payments, errors, warnings };
+}
+
+export async function applyPayments(tx: Tx, businessId: string, actor: string, source: "csv" | "manual", p: PlannedPayment[]) {
+  if (!p.length) return [];
+  const rows = p.map((x) => ({ id: randomUUID(), invoice_id: x.invoice_id }));
+  await tx.query(
+    `insert into public.payments (id, business_id, invoice_id, kind, amount_minor, currency, paid_on, reference, source, recorded_by)
+     select x.id, $1, x.invoice_id, x.kind::public.payment_kind, x.amount, x.currency, x.paid_on, x.reference, $2, $3
+       from unnest($4::uuid[], $5::uuid[], $6::text[], $7::bigint[], $8::text[], $9::date[], $10::text[])
+            as x(id, invoice_id, kind, amount, currency, paid_on, reference)`,
+    [businessId, source, actor, rows.map((r) => r.id), p.map((x) => x.invoice_id), p.map((x) => x.kind), p.map((x) => x.amount_minor.toString()),
+     p.map((x) => x.currency), p.map((x) => x.paid_on), p.map((x) => x.reference)],
+  );
+  await tx.query(
+    `insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
+     select $1, $2, 'payment', x.id, 'recorded', x.after from unnest($3::text[], $4::jsonb[]) as x(id, after)`,
+    [businessId, actor, rows.map((r) => r.id),
+     p.map((x) => JSON.stringify({ invoice_number: x.invoice_number, kind: x.kind, amount: toDecimal(x.amount_minor, x.exponent), currency: x.currency, paid_on: x.paid_on, reference: x.reference, source }))],
+  );
+  await syncLifecycle(tx, businessId, actor, [...new Set(p.map((x) => x.invoice_id))]);
+  return rows;
+}
+
+/**
+ * FR-05: an issued invoice is settled exactly when its balance is ≤ 0, and open otherwise.
+ * A settled invoice that reopens (e.g. after a reversal) gets a "reopened, needs review" hold (FR-04 edge case).
+ */
+export async function syncLifecycle(tx: Tx, businessId: string, actor: string, invoiceIds: string[]) {
+  const { rows } = await tx.query<{ id: string; lifecycle: string }>(
+    `with b as (
+       select i.id, i.lifecycle as was, case when v.balance_minor <= 0 then 'settled' else 'open' end::public.invoice_lifecycle as now
+         from public.invoices i join public.invoice_balances v on v.invoice_id = i.id
+        where i.business_id = $1 and i.id = any($2::uuid[]) and i.lifecycle in ('open', 'settled'))
+     update public.invoices i set lifecycle = b.now from b
+      where i.id = b.id and b.was <> b.now
+     returning i.id, i.lifecycle::text`,
+    [businessId, invoiceIds],
+  );
+  const reopened = rows.filter((r) => r.lifecycle === "open").map((r) => r.id);
+  if (reopened.length) {
+    await tx.query(
+      `insert into public.holds (business_id, invoice_id, type, reason, created_by)
+       select $1, x, 'reopened_needs_review', 'A payment was reversed after the invoice was settled. Check before chasing.', $2
+         from unnest($3::uuid[]) as x`,
+      [businessId, actor, reopened],
+    );
+  }
+  if (rows.length) {
+    await tx.query(
+      `insert into public.audit_events (business_id, actor, entity, entity_id, action)
+       select $1, $2, 'invoice', x.id, case when x.l = 'settled' then 'settled' else 'reopened' end
+         from unnest($3::text[], $4::text[]) as x(id, l)`,
+      [businessId, actor, rows.map((r) => r.id), rows.map((r) => r.lifecycle)],
+    );
+  }
+}
+
+// ======================================================================================================
+// Shared helpers for routes
+// ======================================================================================================
+
+export function readInvoiceCsv(csv: string) {
+  const parsed = parseCsv(csv, MAX_ROWS);
+  const cols = parsed.headers.length ? checkColumns(parsed.headers, INVOICE_COLUMNS, INVOICE_REQUIRED) : { errors: [], warnings: [] };
+  return { records: parsed.records, errors: [...parsed.errors, ...cols.errors], warnings: cols.warnings };
+}
+
+export function readPaymentCsv(csv: string) {
+  const parsed = parseCsv(csv, MAX_ROWS);
+  const cols = parsed.headers.length ? checkColumns(parsed.headers, PAYMENT_COLUMNS, PAYMENT_REQUIRED) : { errors: [], warnings: [] };
+  return { records: parsed.records, errors: [...parsed.errors, ...cols.errors], warnings: cols.warnings };
+}
+
+export async function businessToday(tx: Tx, businessId: string): Promise<string> {
+  const { rows } = await tx.query<{ d: string }>("select (now() at time zone time_zone)::date::text as d from public.businesses where id = $1", [businessId]);
+  return rows[0]!.d;
+}

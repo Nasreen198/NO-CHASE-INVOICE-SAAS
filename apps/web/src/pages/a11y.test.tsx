@@ -19,13 +19,25 @@ const settings = {
   admin_only_approval: false, sending_enabled: false,
 };
 
+const invoiceList = {
+  total: 2,
+  items: [
+    { id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", contact_email: "ap@harbor.example.com",
+      currency: "USD", currency_exponent: 2, total_minor: "400000", paid_minor: "100000", credit_minor: "0", reversed_minor: "0", balance_minor: "300000",
+      issue_date: "2026-10-01", due_date: "2026-10-31", po_number: null, lifecycle: "open" },
+    { id: "22222222-2222-2222-2222-222222222222", invoice_number: "INV-016", customer_name: "Sakura Works", contact_email: null,
+      currency: "JPY", currency_exponent: 0, total_minor: "125000", paid_minor: "0", credit_minor: "0", reversed_minor: "0", balance_minor: "125000",
+      issue_date: "2026-10-10", due_date: "2026-11-09", po_number: null, lifecycle: "settled" },
+  ],
+};
+
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/settings" ? settings : me)),
+  api: vi.fn(async (path: string) => (path === "/settings" ? settings : path.startsWith("/invoices") ? invoiceList : me)),
 }));
 
 const { Login } = await import("./Login");
@@ -33,6 +45,8 @@ const { Onboarding } = await import("./Onboarding");
 const { Dashboard } = await import("./Dashboard");
 const { Settings } = await import("./Settings");
 const { AppShell } = await import("../components/AppShell");
+const { Invoices } = await import("./Invoices");
+const { Import } = await import("./Import");
 
 async function violations(container: HTMLElement) {
   const r = await axe.run(container, {
@@ -78,4 +92,15 @@ describe("M1-T13 accessibility (axe-core)", () => {
     // The page has ~700 dropdown options (all time zones and currencies), so one scan takes a few seconds.
     expect(await violations(container)).toEqual([]);
   }, 30_000);
+
+  it("invoices page (with rows) inside the app shell has no violations", async () => {
+    const { container, findByText } = render(inShell(<Invoices />));
+    await findByText("INV-007");
+    expect(await violations(container)).toEqual([]);
+  });
+
+  it("import page inside the app shell has no violations", async () => {
+    const { container } = render(inShell(<Import />));
+    expect(await violations(container)).toEqual([]);
+  });
 });

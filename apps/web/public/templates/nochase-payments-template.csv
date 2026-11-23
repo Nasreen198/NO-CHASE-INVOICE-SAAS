@@ -1,0 +1,2 @@
+invoice_number,amount,currency,paid_on,kind,reference
+INV-1001,500.00,USD,2026-11-20,payment,BANK-REF-1

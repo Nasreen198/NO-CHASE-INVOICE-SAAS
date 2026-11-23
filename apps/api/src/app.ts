@@ -8,6 +8,7 @@ import { withUser, type Db, type Tx } from "./db.js";
 import { ApiError, conflict, forbidden } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { isMoneyCurrency } from "./currencies.js";
+import { registerM2 } from "./routes-m2.js";
 
 export type Role = "admin" | "member" | "viewer";
 
@@ -278,8 +279,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       asUser(req, async (tx, user, m) => {
         const mm = requireRole(m, ["admin", "member", "viewer"]);
         const { id } = req.params as { id: string };
-        const { rows } = await tx.query("select * from public.invoices where id = $1", [id]);
-        if (rows[0]) return rows[0];
+        const { rows } = await tx.query(
+          `select i.*, i.total_minor::text as total_minor, b.paid_minor::text, b.credit_minor::text, b.reversed_minor::text, b.balance_minor::text
+             from public.invoices i join public.invoice_balances b on b.invoice_id = i.id where i.id = $1`, [id]);
+        if (rows[0]) {
+          const { rows: payments } = await tx.query(
+            `select id, kind, amount_minor::text, currency, paid_on::text, reference, source, recorded_by, created_at
+               from public.payments where invoice_id = $1 order by paid_on, created_at`, [id]);
+          return { ...rows[0], payments };
+        }
         // Ownership lookup inside the same transaction (no second pool connection: finding V1-02).
         const { rows: owner } = await tx.query<{ business_id: string | null }>("select private.invoice_business($1) as business_id", [id]);
         if (owner[0]?.business_id && owner[0].business_id !== mm.businessId) {
@@ -294,10 +302,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       }),
   );
 
+  // ---- Milestone 2: import, payments, invoice list ----
+  registerM2(app, { asUser, requireRole });
+
   // ---- write routes built in later milestones: role guard is in place now ----
   const later: Array<[string, string, string]> = [
-    ["POST", "/imports/invoices", "Milestone 2"],
-    ["POST", "/imports/payments", "Milestone 2"],
     ["POST", "/reminders/generate", "Milestone 4"],
     ["POST", "/reminders/:id/approve", "Milestone 5"],
     ["POST", "/reminders/:id/send", "Milestone 5"],

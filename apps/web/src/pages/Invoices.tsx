@@ -1,0 +1,190 @@
+import { Fragment, useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { Download, Upload } from "lucide-react";
+import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { useAuth } from "../auth/AuthProvider";
+import { api, ApiError, download, type InvoiceListItem, type Lifecycle } from "../lib/api";
+import { formatMoney } from "../lib/money";
+
+const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+
+/** Status as text + colour (REQ-UI-002). Settled with a negative balance is flagged for review (FR-04). */
+function StatusPill({ i }: { i: InvoiceListItem }) {
+  if (i.lifecycle === "settled" && i.balance_minor.startsWith("-")) return <Pill tone="warn">Overpaid: needs review</Pill>;
+  const map: Record<Lifecycle, [string, "neutral" | "accent" | "warn" | "ok"]> = {
+    draft: ["Draft", "neutral"], open: ["Open", "accent"], settled: ["Paid", "ok"], void: ["Void", "neutral"],
+  };
+  const [label, tone] = map[i.lifecycle];
+  return <Pill tone={tone}>{label}</Pill>;
+}
+
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** FR-04: record a payment, credit note or reversal against one invoice. */
+function PaymentForm({ invoice, onDone, onCancel }: { invoice: InvoiceListItem; onDone: (msg: string) => void; onCancel: () => void }) {
+  const [kind, setKind] = useState("payment");
+  const [amount, setAmount] = useState("");
+  const [paidOn, setPaidOn] = useState(today());
+  const [reference, setReference] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const id = invoice.id.slice(0, 8);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ warnings: Array<{ message: string }> }>(`/invoices/${invoice.id}/payments`, {
+        method: "POST", body: { kind, amount: amount.trim(), currency: invoice.currency, paid_on: paidOn, reference: reference.trim() || undefined },
+      });
+      onDone(r.warnings[0]?.message ?? `Recorded on ${invoice.invoice_number}.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not record the payment.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-3 rounded-xl bg-card p-3 sm:grid-cols-2 lg:grid-cols-5" aria-label={`Record a payment on ${invoice.invoice_number}`}>
+      <Field label="Type" htmlFor={`k-${id}`}>
+        <select id={`k-${id}`} className={selectClass} value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="payment">Payment</option>
+          <option value="credit_note">Credit note</option>
+          <option value="reversal">Reversal (payment bounced)</option>
+        </select>
+      </Field>
+      <Field label={`Amount (${invoice.currency})`} htmlFor={`a-${id}`} hint={invoice.currency_exponent ? `Digits and a dot, up to ${invoice.currency_exponent} decimals` : "Whole numbers only"}>
+        <Input id={`a-${id}`} inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder={invoice.currency_exponent ? `0.${"0".repeat(invoice.currency_exponent)}` : "0"} />
+      </Field>
+      <Field label="Paid on" htmlFor={`d-${id}`}>
+        <Input id={`d-${id}`} type="date" required max={today()} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} />
+      </Field>
+      <Field label="Reference (optional)" htmlFor={`r-${id}`}>
+        <Input id={`r-${id}`} maxLength={200} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Bank ref, UTR, cheque no." />
+      </Field>
+      <div className="flex items-end gap-2">
+        <Button type="submit" variant="accent" disabled={busy}>{busy ? "Saving…" : "Record"}</Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+      {error ? <div className="sm:col-span-2 lg:col-span-5"><ErrorNote>{error}</ErrorNote></div> : null}
+    </form>
+  );
+}
+
+/** FR-05: every invoice with its exact balance in its own currency. Never summed across currencies. */
+export function Invoices() {
+  const { me } = useAuth();
+  const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
+  const [items, setItems] = useState<InvoiceListItem[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [paying, setPaying] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    const params = new URLSearchParams({ limit: "200" });
+    if (q.trim()) params.set("q", q.trim());
+    if (status) params.set("status", status);
+    try {
+      const r = await api<{ items: InvoiceListItem[]; total: number }>(`/invoices?${params}`);
+      setItems(r.items);
+      setTotal(r.total);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not load invoices");
+    }
+  }, [q, status]);
+
+  useEffect(() => {
+    const t = setTimeout(() => void load(), 250);
+    return () => clearTimeout(t);
+  }, [load]);
+
+  return (
+    <Panel>
+      <PanelTitle aside={items ? `${items.length} of ${total}` : undefined}>Invoices</PanelTitle>
+      <div className="mb-3 flex flex-wrap items-end gap-2.5">
+        <div className="min-w-[200px] flex-1">
+          <Field label="Search" htmlFor="inv-q"><Input id="inv-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Invoice number or client" /></Field>
+        </div>
+        <div className="w-40">
+          <Field label="Status" htmlFor="inv-s">
+            <select id="inv-s" className={selectClass} value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">All</option>
+              <option value="open">Open</option>
+              <option value="settled">Paid</option>
+              <option value="draft">Draft</option>
+              <option value="void">Void</option>
+            </select>
+          </Field>
+        </div>
+        {canWrite ? <Link to="/import" className="inline-flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-semibold text-on-accent hover:bg-accent2"><Upload size={15} /> Import CSV</Link> : null}
+        <Button variant="ghost" onClick={() => download("/invoices/export.csv", "nochase-invoices.csv").catch((e) => setError(e.message))}><Download size={15} /> Export CSV</Button>
+      </div>
+      {notice ? <p role="status" className="mb-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">{notice}</p> : null}
+      {error ? <ErrorNote>{error}</ErrorNote> : null}
+      {items && items.length === 0 ? (
+        <div className="grid h-40 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
+          {q || status ? "No invoices match." : "No invoices yet. Import a CSV to get started."}
+        </div>
+      ) : null}
+      {items && items.length > 0 ? (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] border-collapse text-left text-[12.5px]">
+            <caption className="sr-only">Invoices with their balance in each invoice's own currency</caption>
+            <thead className="text-[11px] text-dim">
+              <tr>
+                <th scope="col" className="py-2 pr-3 font-medium">Invoice</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Client</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Due</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">Total</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">Received</th>
+                <th scope="col" className="py-2 pr-3 text-right font-medium">Balance</th>
+                <th scope="col" className="py-2 pr-3 font-medium">Status</th>
+                {canWrite ? <th scope="col" className="py-2 font-medium"><span className="sr-only">Actions</span></th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((i) => {
+                const received = (BigInt(i.paid_minor) + BigInt(i.credit_minor) - BigInt(i.reversed_minor)).toString();
+                const issued = i.lifecycle === "open" || i.lifecycle === "settled";
+                return (
+                  <Fragment key={i.id}>
+                    <tr className="border-t border-line align-middle">
+                      <td className="py-2.5 pr-3 font-medium">{i.invoice_number}</td>
+                      <td className="max-w-[220px] truncate py-2.5 pr-3 text-muted" title={i.customer_name}>{i.customer_name}</td>
+                      <td className="py-2.5 pr-3 text-muted">{i.due_date ?? "–"}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums">{formatMoney(i.total_minor, i.currency, i.currency_exponent)}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums text-muted">{formatMoney(received, i.currency, i.currency_exponent)}</td>
+                      <td className="py-2.5 pr-3 text-right font-semibold tabular-nums">{formatMoney(i.balance_minor, i.currency, i.currency_exponent)}</td>
+                      <td className="py-2.5 pr-3"><StatusPill i={i} /></td>
+                      {canWrite ? (
+                        <td className="py-2.5 text-right">
+                          {issued ? <Button variant="ghost" className="px-2.5 py-1.5 text-xs" aria-expanded={paying === i.id} onClick={() => setPaying(paying === i.id ? null : i.id)}>Record payment</Button> : null}
+                        </td>
+                      ) : null}
+                    </tr>
+                    {paying === i.id ? (
+                      <tr>
+                        <td colSpan={canWrite ? 8 : 7} className="pb-3">
+                          <PaymentForm invoice={i} onCancel={() => setPaying(null)} onDone={(msg) => { setPaying(null); setNotice(msg); void load(); }} />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </Panel>
+  );
+}

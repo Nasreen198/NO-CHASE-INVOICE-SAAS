@@ -1,0 +1,2 @@
+invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status
+INV-1001,Example Client Ltd,Accounts,accounts@client.example.com,USD,1500.00,2026-11-01,,30,PO-77,open
