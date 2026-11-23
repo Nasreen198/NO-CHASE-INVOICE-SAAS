@@ -23,7 +23,11 @@ services:
         value: production
       - key: SUPABASE_URL          # demo project URL, e.g. https://<demo-ref>.supabase.co
         sync: false
-      - key: DATABASE_URL          # demo project "Session pooler" connection string (port 5432)
+      # Decision D17: the API's RESTRICTED login (user nochase_api.<demo-ref>), session pooler, port 5432
+      - key: DATABASE_URL
+        sync: false
+      # Owner login (user postgres.<demo-ref>), used ONLY by pg-boss background jobs
+      - key: JOBS_DATABASE_URL
         sync: false
       - key: DATABASE_CA_CERT      # optional: Supabase CA certificate (PEM text) to verify the database server
         sync: false

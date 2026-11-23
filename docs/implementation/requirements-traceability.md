@@ -7,8 +7,8 @@
 ## Functional requirements (PRD v2.1 §6)
 | Req | Title | Feature | Priority | Milestone | Planned tests | Code / component | Result |
 |---|---|---|---|---|---|---|---|
-| FR-01 | Business account and roles | — | P0 | M1 | FR-01 AC1–3; AT-XT group; AC-15 | `supabase/migrations/*`, `apps/api/src/app.ts` (/businesses, /me, role guard), `apps/web/src/pages/Onboarding.tsx` | PARTIAL 2026-11-23: isolation PASS (reads + writes, after V1-01 fix); invites/roles NOT IMPLEMENTED (D18) |
-| FR-22 | Settings and kill switch | — | P0 | M1 | FR-22 AC1–3 | `app.ts` (/settings), `pages/Settings.tsx` | PARTIAL 2026-11-23: AC1/ranges PASS; AC2 default PASS (sending in M5); AC3 view access needs D19 |
+| FR-01 | Business account and roles | — | P0 | M1 | FR-01 AC1–3; AT-XT group; AC-15 | `supabase/migrations/*`, `apps/api/src/app.ts` (/businesses, /me, role guard), `apps/web/src/pages/Onboarding.tsx` | PARTIAL 2026-11-23: isolation PASS (reads + writes, after V1-01 fix); invites/roles scheduled for Milestone 6 (D18) |
+| FR-22 | Settings and kill switch | — | P0 | M1 | FR-22 AC1–3 | `app.ts` (/settings), `pages/Settings.tsx` | PARTIAL 2026-11-23: AC1/ranges PASS; AC2 default PASS (sending in M5); AC3 PASS as decided in D19 (changes Admin-only; viewing allowed) |
 | FR-02 | Invoice and customer CSV import | — | P0 | M2 | US-03, US-04; FR-02 ACs | — | NOT RUN |
 | FR-03 | Import validation | — | P0 | M2 | US-04; AT-CU group; FR-03 ACs | — | NOT RUN |
 | FR-04 | Payments recording | — | P0 | M2 | FR-04 ACs; AT-LP group | — | NOT RUN |

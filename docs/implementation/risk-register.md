@@ -23,3 +23,4 @@ Starts from PRD v2.1 §14 and adds the planning-audit findings (2026-11-22). Lev
 | R-17 | Developer confirmation mistaken for founder approval | Governance | Medium | Medium | "Decided by" recorded on every decision | Developer | All | Open |
 | R-18 | Webhook spoofing (Twilio, Resend events) | Security | High | Low | Signature verification; schema checks; idempotent handlers | Developer | M5, M7 | Open |
 | R-19 | Wrong recipient | Product safety | High | Low | F9 checks; hash includes recipient; allowlist | Developer | M4–M5 | Open |
+| R-20 | Google Fonts sees visitors' IP addresses (EU privacy) | Privacy | Low | Certain | Accepted for the demo (D20); revisit before a pilot with real users | You | M7 | Accepted |

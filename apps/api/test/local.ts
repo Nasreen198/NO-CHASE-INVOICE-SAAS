@@ -15,7 +15,11 @@ import { createPool } from "../src/db.js";
 
 export interface LocalStack {
   apiUrl: string;
+  /** Owner connection: seeding and inspection only. */
   dbUrl: string;
+  /** Restricted nochase_api login used by the API under test (decision D17). Falls back to the owner URL if not configured. */
+  apiDbUrl: string;
+  apiLoginConfigured: boolean;
   anonKey: string;
   serviceKey: string;
 }
@@ -36,7 +40,10 @@ function fromEnvFile(): LocalStack | undefined {
     if (!e[k]) throw new Error(`Missing ${k} in .env.test`);
   }
   if (!e.TEST_DATABASE_URL!.includes(ref)) throw new Error("TEST_DATABASE_URL must belong to the test project");
-  return { apiUrl, dbUrl: e.TEST_DATABASE_URL!, anonKey: e.TEST_ANON_KEY!, serviceKey: e.TEST_SERVICE_ROLE_KEY! };
+  const apiDb = e.TEST_API_DATABASE_URL;
+  if (apiDb && !apiDb.includes(ref)) throw new Error("TEST_API_DATABASE_URL must belong to the test project");
+  return { apiUrl, dbUrl: e.TEST_DATABASE_URL!, apiDbUrl: apiDb ?? e.TEST_DATABASE_URL!, apiLoginConfigured: !!apiDb,
+           anonKey: e.TEST_ANON_KEY!, serviceKey: e.TEST_SERVICE_ROLE_KEY! };
 }
 
 function fromDocker(): LocalStack {
@@ -45,7 +52,8 @@ function fromDocker(): LocalStack {
   const s = JSON.parse(out.slice(out.indexOf("{"))) as Record<string, string>;
   const apiUrl = s.API_URL ?? "";
   if (!apiUrl.includes("127.0.0.1") && !apiUrl.includes("localhost")) throw new Error("Refusing: Docker stack is not local");
-  return { apiUrl, dbUrl: s.DB_URL ?? "", anonKey: s.ANON_KEY ?? s.PUBLISHABLE_KEY ?? "", serviceKey: s.SERVICE_ROLE_KEY ?? s.SECRET_KEY ?? "" };
+  return { apiUrl, dbUrl: s.DB_URL ?? "", apiDbUrl: s.DB_URL ?? "", apiLoginConfigured: false,
+           anonKey: s.ANON_KEY ?? s.PUBLISHABLE_KEY ?? "", serviceKey: s.SERVICE_ROLE_KEY ?? s.SECRET_KEY ?? "" };
 }
 
 export function localStack(): LocalStack {

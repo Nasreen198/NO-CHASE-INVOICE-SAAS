@@ -21,6 +21,22 @@ const app = await buildApp({
   },
 });
 
+// D17 guard: the API's own database login must not be able to bypass row-level security.
+try {
+  const { rows } = await db.query<{ bypass: boolean; superuser: boolean; user: string }>(
+    "select r.rolbypassrls as bypass, r.rolsuper as superuser, current_user as user from pg_roles r where r.rolname = current_user",
+  );
+  const me = rows[0];
+  if (me && (me.bypass || me.superuser)) {
+    app.log.error(`DATABASE_URL logs in as "${me.user}", which can bypass row-level security. Use the restricted nochase_api login (decision D17).`);
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_OWNER_DB_LOGIN !== "true") process.exit(1);
+  } else if (me) {
+    app.log.info(`API database login: ${me.user} (restricted)`);
+  }
+} catch (err) {
+  app.log.error({ err }, "could not check the API database login");
+}
+
 // Listen FIRST, so a job-queue problem can never keep the API (and /health) down (finding V1-19).
 await app.listen({ port: config.port, host: config.host });
 
@@ -29,7 +45,7 @@ if (config.startJobs) {
   (async () => {
     for (let attempt = 1; !jobs && !stopping; attempt++) {
       try {
-        jobs = await startJobs(config.databaseUrl, (m) => app.log.info(m));
+        jobs = await startJobs(config.jobsDatabaseUrl, (m) => app.log.info(m));
         app.log.info("background jobs started");
       } catch (err) {
         const wait = Math.min(60_000, 2_000 * attempt);
