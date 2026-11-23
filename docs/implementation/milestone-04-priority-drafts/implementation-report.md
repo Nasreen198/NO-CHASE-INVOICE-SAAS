@@ -38,5 +38,5 @@ Approval, the final re-check at send, sending, the test-inbox allowlist ("Live s
 
 ## Remaining issues
 - **AS-07:** the template wording was approved by Nasreen on 2026-11-23.
-- **D34–D36:** built as recommended; waiting for Razeen.
+- **D34–D36:** approved by Nasreen on 2026-11-23 (kept as built; revisited if Razeen asks).
 - **Migration 1200:** on the test project only, until the audit.
