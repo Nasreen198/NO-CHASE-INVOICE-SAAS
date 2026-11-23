@@ -19,6 +19,18 @@ const settings = {
   admin_only_approval: false, sending_enabled: false,
 };
 
+const outstanding = {
+  today: "2026-11-23", home_currency: "USD", invoice_count: 3,
+  currencies: [
+    { currency: "USD", exponent: 2, total_minor: "965000", invoices: 6, buckets: {
+      not_due: { total_minor: "200000", invoices: 2 }, d1_30: { total_minor: "765000", invoices: 4 }, d31_60: { total_minor: "0", invoices: 0 },
+      d61_90: { total_minor: "0", invoices: 0 }, d90_plus: { total_minor: "0", invoices: 0 } } },
+    { currency: "EUR", exponent: 2, total_minor: "980000", invoices: 1, buckets: {
+      not_due: { total_minor: "0", invoices: 0 }, d1_30: { total_minor: "0", invoices: 0 }, d31_60: { total_minor: "0", invoices: 0 },
+      d61_90: { total_minor: "0", invoices: 0 }, d90_plus: { total_minor: "980000", invoices: 1 } } },
+  ],
+};
+
 const invoiceList = {
   total: 2,
   items: [
@@ -37,7 +49,7 @@ vi.mock("../auth/AuthProvider", () => ({
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/settings" ? settings : path.startsWith("/invoices") ? invoiceList : me)),
+  api: vi.fn(async (path: string) => (path === "/settings" ? settings : path.startsWith("/invoices") ? invoiceList : path === "/dashboard/outstanding" ? outstanding : me)),
 }));
 
 const { Login } = await import("./Login");
@@ -81,8 +93,9 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(await violations(container)).toEqual([]);
   });
 
-  it("dashboard inside the app shell has no violations", async () => {
-    const { container } = render(inShell(<Dashboard />));
+  it("dashboard inside the app shell has no violations (with real figures)", async () => {
+    const { container, findByText } = render(inShell(<Dashboard />));
+    await findByText(/Also outstanding in other currencies/);
     expect(await violations(container)).toEqual([]);
   });
 

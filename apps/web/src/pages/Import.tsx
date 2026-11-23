@@ -136,6 +136,12 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
         <PanelTitle>Import CSV</PanelTitle>
         <Tabs id="kind" label="What to import" value={kind} onChange={reset} disabled={busy} tabs={[["invoices", "Invoices and clients"], ["payments", "Payments"]]} />
         <div id="kind-panel" role="tabpanel" aria-labelledby={`kind-tab-${kind}`}>
+        {/* Says what each tab is for: a file of many records. One payment is recorded on the Invoices page. */}
+        <p className="mt-3 rounded-lg bg-card px-3 py-2 text-[12.5px] text-ink">
+          {kind === "invoices"
+            ? <>Upload a file of invoices (for example an export from your accounting tool). New clients are added automatically.</>
+            : <>Upload a file of payments, credit notes or bounced payments (for example a bank export). To record <b className="font-semibold">one payment</b>, use <Link to="/invoices" className="text-accent2 underline">Record payment on the Invoices page</Link>.</>}
+        </p>
         <p className="mt-3 text-[12.5px] text-muted">
           <b className="font-semibold text-ink">Columns:</b> {TEMPLATES[kind].columns} Amounts use digits and a dot (e.g. 1500.00), dates use YYYY-MM-DD.{" "}
           <a className="text-accent2 underline" href={TEMPLATES[kind].href} download>Download the template</a>

@@ -96,6 +96,27 @@ describe("fixtures/demo sample files", () => {
     expect(holds.rows).toEqual([{ invoice_number: "NC-1012", type: "reopened_needs_review" }]);
   });
 
+  it("dashboard: outstanding per currency, open invoices only, never mixed", async () => {
+    const r = await app.inject({ method: "GET", url: "/dashboard/outstanding", headers: auth() });
+    expect(r.statusCode).toBe(200);
+    const d = r.json() as { home_currency: string; invoice_count: number; currencies: Array<{ currency: string; total_minor: string; invoices: number; buckets: Record<string, { total_minor: string; invoices: number }> }> };
+    expect(d.home_currency).toBe("USD");
+    expect(d.invoice_count).toBe(20);
+    expect(d.currencies[0]!.currency).toBe("USD"); // home currency first
+    const totals = Object.fromEntries(d.currencies.map((c) => [c.currency, [c.total_minor, c.invoices]]));
+    // Open, positive balances only: drafts, void, paid and overpaid invoices are left out.
+    expect(totals).toEqual({
+      USD: ["965000", 6], INR: ["60000000", 2], EUR: ["980000", 1], GBP: ["420000", 1],
+      AUD: ["300000", 1], SGD: ["540000", 1], JPY: ["125000", 1], KWD: ["310500", 1],
+    });
+    for (const c of d.currencies) {
+      const sum = Object.values(c.buckets).reduce((s, b) => s + BigInt(b.total_minor), 0n);
+      expect(sum, c.currency).toBe(BigInt(c.total_minor));
+    }
+    // Due 2026-08-14: 90+ days late from 2026-11-12 onwards.
+    expect(d.currencies.find((c) => c.currency === "EUR")!.buckets.d90_plus!.total_minor).toBe("980000");
+  });
+
   it("03-invoices-with-errors.csv: every row is refused with its message, and nothing can be committed", async () => {
     const p = await importFile("invoices", "03-invoices-with-errors.csv");
     expect(p.can_commit).toBe(false);
