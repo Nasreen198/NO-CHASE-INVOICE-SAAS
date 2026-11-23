@@ -66,7 +66,7 @@ export function AppShell() {
         </div>
       </aside>
       {/* Capped at 1600 px so fields and cards stay readable on very wide screens (audit P4). */}
-      <div className="flex w-full min-w-0 max-w-[1600px] flex-col gap-2.5">
+      <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[17px] font-semibold">{me?.business?.name ?? "NoChase"}</h1>

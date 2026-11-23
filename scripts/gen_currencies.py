@@ -9,7 +9,7 @@ Writes:
   apps/api/src/currencies.ts and apps/web/src/lib/currencies.ts (same code -> exponent map)
 Run with --check to verify the generated files are current (used by `npm run checks`).
 """
-import csv, sys
+import csv, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -71,11 +71,18 @@ def main():
         ROOT / "apps/api/src/currencies.ts": ts(rows),
         ROOT / "apps/web/src/lib/currencies.ts": ts(rows),
     }
+    mig = ROOT / "supabase/migrations/20261123000700_currencies.sql"
     if "--check" in sys.argv:
-        bad = [str(p) for p, t in files.items() if not p.exists() or p.read_text(encoding="utf-8") != t]
+        bad = [str(p) for p, t in files.items() if p != mig and (not p.exists() or p.read_text(encoding="utf-8") != t)]
+        # The applied migration is frozen; its seed must still equal the list the app uses.
+        seeded = sorted((c, int(e)) for c, e in re.findall(r"\('([A-Z]{3})', (\d)", mig.read_text(encoding="utf-8")))
+        if seeded != [(c, e) for c, e, _ in rows]:
+            bad.append(f"{mig} seed differs from the CSV (a changed ISO list needs a NEW migration)")
         print("currency files current" if not bad else "STALE: " + ", ".join(bad))
         sys.exit(1 if bad else 0)
     for p, t in files.items():
+        if p == mig and p.exists():
+            continue  # applied migrations are never rewritten (CLAUDE.md); list changes go in a new migration
         p.write_text(t, encoding="utf-8", newline="\n")
     print(f"{len(rows)} money currencies written")
 

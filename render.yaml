@@ -57,6 +57,7 @@ services:
         value: strict-origin-when-cross-origin
       # Content-Security-Policy (audit P4): scripts only from this site; the browser talks only to
       # Supabase and the NoChase API; fonts from Google Fonts (D20).
+      # If VITE_API_URL ever changes, update connect-src here too, or every API call is blocked.
       - path: /*
         name: Content-Security-Policy
         value: "default-src 'self'; script-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://nochase-api.onrender.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"

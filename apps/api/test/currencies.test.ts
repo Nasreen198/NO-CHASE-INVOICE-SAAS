@@ -44,7 +44,7 @@ afterAll(async () => { await owner?.end(); });
 
 describe("V1-06: currency reference table", () => {
   it("holds the official ISO 4217 money currencies, identical to the app's list", async () => {
-    const { rows } = await owner.query<{ code: string; exponent: number }>("select code, exponent from public.currencies where active order by code");
+    const { rows } = await owner.query<{ code: string; exponent: number }>("select code, exponent from public.currencies order by code");
     expect(rows.length).toBeGreaterThanOrEqual(150);
     expect(Object.fromEntries(rows.map((r) => [r.code, r.exponent]))).toEqual({ ...ISO_CURRENCIES });
   });
@@ -68,6 +68,14 @@ describe("V1-06: currency reference table", () => {
     const w = await tryRolledBack(async (c) => {
       await c.query("select set_config('role','authenticated',true), set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: user.id })]);
       await c.query("update public.currencies set exponent = 2 where code = 'JPY'");
+    });
+    expect(w).toMatch(/permission denied/i);
+  });
+
+  it("is not readable by signed-out visitors (anon)", async () => {
+    const w = await tryRolledBack(async (c) => {
+      await c.query("set local role anon");
+      await c.query("select 1 from public.currencies limit 1");
     });
     expect(w).toMatch(/permission denied/i);
   });
