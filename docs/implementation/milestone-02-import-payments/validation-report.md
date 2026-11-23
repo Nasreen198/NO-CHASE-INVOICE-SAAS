@@ -181,18 +181,30 @@ FR-02 to FR-05 are PASS in `requirements-traceability.md`.
 - **Still open:** a look at the screens **with data** (an import done by a person) on the live site.
 
 ## Final Green-Gate Status
-🟡 **MILESTONE CONDITIONALLY VERIFIED: PROCEED WITH DOCUMENTED NON-BLOCKING ISSUES**
+🟢 **MILESTONE VERIFIED: SAFE TO PROCEED**
 
-**Update 2026-11-23:** Razeen approved D8 and D22–D27, and put WhatsApp on hold (CHG-11; WhatsApp was never part of this milestone).
+**Update 2026-11-23:**
+- Razeen approved D8 and D22–D27, and put WhatsApp on hold (CHG-11; WhatsApp was never part of this milestone).
+- Nasreen accepted D28.
+- With these, no unapproved assumption is left open.
 
-**Why not 🟢 yet:** one recorded assumption is still open: D28, four small import behaviours, waits for Nasreen's review. The deploy is done and verified live. Nothing blocks Milestone 3's start.
+**What passed (Prompt 2, section 20):**
+- **Requirements:** every Milestone 2 requirement is implemented, and FR-02 to FR-05 and AC1–AC5 pass.
+- **Findings:** no P0 or P1. Every P2 is fixed, except V2-04, which became the approved new feature D27, scheduled for Milestone 3.
+- **Tests:** API 172/172, web 9/9, Python checks, type-checks and builds. Data integrity is confirmed (bigint money, ledger, locks, lifecycle follows balance).
+- **Security:** tenant isolation, role checks and formula-safe export, as checked above.
+- **Responsive:** live check at 375 px and desktop, with the phone-menu fix re-checked.
+- **Database:** test and demo are identical (migrations 0100–0900).
+- **Live:** deployed and verified.
+- **Docs and traceability:** match the build.
 
-| Item | Affects Milestone 3? |
+**Recorded follow-ups (not defects; none blocks Milestone 3):**
+
+| Item | Note |
 |---|---|
-| Merge to `main`, then live check | **Done 2026-11-23** (see above) |
-| D27: correcting a wrong credit note (approved) | Yes: built in M3 (CHG-12) |
-| D28 review by Nasreen | No |
-| A look at Invoices and Import with real (synthetic) data on the live site | No |
+| D27: reversal of a credit note | Built in Milestone 3 (CHG-12) |
+| A look at Invoices and Import with synthetic data on the live site | When Nasreen imports the template |
+| Database tests in CI (needs GitHub secrets), `DATABASE_CA_CERT`, Playwright | Carried from Milestone 1 |
 
 ## Permission to Proceed
-**YES:** Milestone 3 may start, provisionally on D3 and D6 as recommended.
+🟢 **SAFE TO PROCEED TO MILESTONE 3.**

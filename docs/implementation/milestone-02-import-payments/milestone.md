@@ -1,6 +1,6 @@
 # Milestone 2: Import and payments (milestone.md)
 
-- **Status:** Built and audited 2026-11-23: 🟡 CONDITIONALLY VERIFIED (see validation-report.md). Merged to `main` and live-verified 2026-11-23.
+- **Status:** Built and audited 2026-11-23: 🟢 VERIFIED (see validation-report.md). Merged to `main` and live-verified 2026-11-23.
 
 ## Goal
 Invoices, customers, contacts and payments can be imported from CSV (and payments entered manually) with strict validation, and every invoice shows the exact balance in its own currency.
