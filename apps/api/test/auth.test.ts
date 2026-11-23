@@ -61,3 +61,17 @@ describe("JWT verification (V1-14)", () => {
     expect(await status(createVerifier(URL_, down), await token({}))).toBe(503);
   });
 });
+
+describe("JWT verification: key problems vs token problems (V1R-03)", () => {
+  it("a key server answering with an HTTP error is 503, not 401", async () => {
+    const { errors } = await import("jose");
+    const httpError: JWTVerifyGetKey = async () => { throw new errors.JOSEError("Expected 200 OK from the JSON Web Key Set HTTP response"); };
+    expect(await status(createVerifier(URL_, httpError), await token({}))).toBe(503);
+  });
+  it("a token signed with an unknown key id is 401", async () => {
+    const other = await generateKeyPair("ES256");
+    const t = await new SignJWT({ role: "authenticated" }).setProtectedHeader({ alg: "ES256", kid: "unknown" })
+      .setIssuer(ISS).setAudience("authenticated").setSubject("u").setExpirationTime("1h").sign(other.privateKey);
+    expect(await status(createVerifier(URL_, keys), t)).toBe(401);
+  });
+});

@@ -3,18 +3,20 @@ import { createVerifier } from "./auth.js";
 import { loadConfig } from "./config.js";
 import { createPool } from "./db.js";
 import { startJobs } from "./jobs.js";
+import { ApiError } from "./errors.js";
 
 const config = loadConfig();
 const db = createPool(config.databaseUrl);
 let jobs: Awaited<ReturnType<typeof startJobs>> | undefined;
+let stopping = false;
 
 const app = await buildApp({
   db,
   verify: createVerifier(config.supabaseUrl),
   corsOrigins: config.corsOrigins,
-  trustProxy: config.trustProxy,
+  clientIpHeader: config.clientIpHeader,
   enqueueNoop: async () => {
-    if (!jobs) throw Object.assign(new Error("jobs not ready"), { statusCode: 503 });
+    if (!jobs) throw new ApiError(503, "jobs_off", "Background jobs are starting. Try again shortly.");
     return jobs.enqueueNoop();
   },
 });
@@ -25,7 +27,7 @@ await app.listen({ port: config.port, host: config.host });
 // Then start background jobs, retrying with back-off.
 if (config.startJobs) {
   (async () => {
-    for (let attempt = 1; !jobs; attempt++) {
+    for (let attempt = 1; !jobs && !stopping; attempt++) {
       try {
         jobs = await startJobs(config.databaseUrl, (m) => app.log.info(m));
         app.log.info("background jobs started");
@@ -38,7 +40,6 @@ if (config.startJobs) {
   })();
 }
 
-let stopping = false;
 const shutdown = async (signal: string) => {
   if (stopping) return;
   stopping = true;

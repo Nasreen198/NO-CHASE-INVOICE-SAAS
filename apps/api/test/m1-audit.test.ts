@@ -194,3 +194,69 @@ describe("V1-11: settings audit is precise", () => {
     await expect(owner.query("delete from businesses where id=$1", [bizY])).rejects.toThrow(/audit_events/);
   });
 });
+
+// ---------------- Re-audit findings (2026-11-23) ----------------
+describe("V1R-01: rate limits key on the edge's client IP, not X-Forwarded-For", () => {
+  it("fake X-Forwarded-For values do not reset the budget; a different real client gets its own", async () => {
+    const a5 = await buildApp({
+      db, verify: async () => { throw Object.assign(new Error("no"), { statusCode: 401 }); },
+      corsOrigins: [], rateLimitPerMinute: 3, clientIpHeader: "cf-connecting-ip",
+    });
+    try {
+      const codes: number[] = [];
+      for (let i = 0; i < 4; i++) {
+        codes.push((await a5.inject({ method: "GET", url: "/me", headers: { "cf-connecting-ip": "198.51.100.7", "x-forwarded-for": `203.0.113.${i}` } })).statusCode);
+      }
+      expect(codes.at(-1)).toBe(429);
+      const other = await a5.inject({ method: "GET", url: "/me", headers: { "cf-connecting-ip": "198.51.100.8" } });
+      expect(other.statusCode).toBe(401);
+    } finally {
+      await a5.close();
+    }
+  });
+});
+
+describe("V1R-02: invoice currency is locked once payments exist", () => {
+  it("changing the currency of a paid invoice is refused", async () => {
+    const xInv = await one("select id from invoices where business_id=$1 limit 1", [bizX]);
+    const r = await asApiUser(x.id, "update invoices set currency='EUR' where id=$1", [xInv]);
+    expect(r).toMatch(/currency cannot change/i);
+  });
+});
+
+describe("V1R-04: new functions are not executable by browser roles by default", () => {
+  it("a function created now is not executable by anon or authenticated", async () => {
+    const c = await owner.connect();
+    try {
+      await c.query("begin");
+      await c.query("create function public.zz_probe() returns int language sql as 'select 1'");
+      const r = await c.query("select has_function_privilege('anon','public.zz_probe()','EXECUTE') a, has_function_privilege('authenticated','public.zz_probe()','EXECUTE') b");
+      expect(r.rows[0]).toEqual({ a: false, b: false });
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+});
+
+describe("V1R-05 / V1R-06 / V1-06: jobs-off status, canonical and valid time zones", () => {
+  it("/jobs/noop answers 503 (not 500) while jobs are starting", async () => {
+    const { ApiError } = await import("../src/errors.js");
+    const a6 = await buildApp({ db, verify: createVerifier(localStack().apiUrl), corsOrigins: [],
+      enqueueNoop: async () => { throw new ApiError(503, "jobs_off", "starting"); } });
+    try {
+      const r = await a6.inject({ method: "POST", url: "/jobs/noop", headers: auth(x) });
+      expect(r.statusCode).toBe(503);
+    } finally {
+      await a6.close();
+    }
+  });
+  it("a time zone like 'utc' is stored in its canonical form", async () => {
+    const r = await app.inject({ method: "PATCH", url: "/settings", headers: auth(x), payload: { time_zone: "utc" } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().time_zone).toBe("UTC");
+  });
+  it("the database refuses an unknown time zone even without the API", async () => {
+    await expect(owner.query("update businesses set time_zone='Mars/Olympus' where id=$1", [bizX])).rejects.toThrow(/time zone/i);
+  });
+});
