@@ -75,12 +75,13 @@ export function AppShell() {
             </p>
           </div>
           {/* Phones: the menu gets its own full-width row under the title, with 36 px tall buttons. */}
-          <nav className="flex w-full gap-2 md:hidden" aria-label="Mobile navigation">
-            <NavLink to="/" end className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Dashboard</NavLink>
-            <NavLink to="/invoices" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Invoices</NavLink>
-            {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import</NavLink> : null}
-            <NavLink to="/settings" className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
-            <button onClick={signOut} className="flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
+          {/* Wraps onto a second row on narrow phones so every item (incl. Log out) stays visible. */}
+          <nav className="flex w-full flex-wrap gap-2 md:hidden" aria-label="Mobile navigation">
+            <NavLink to="/" end className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Dashboard</NavLink>
+            <NavLink to="/invoices" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Invoices</NavLink>
+            {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import</NavLink> : null}
+            <NavLink to="/settings" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
+            <button onClick={signOut} className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>
           <div className="ml-auto hidden h-[34px] w-[34px] place-items-center rounded-full bg-gradient-to-br from-accent2 to-warn font-bold text-[#111] md:grid" aria-hidden>
             {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}
