@@ -1,0 +1,21 @@
+invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status
+NC-1001,Acme Studio Ltd,Priya Shah,accounts@acme-studio.example.com,USD,1200.00,2026-11-01,,30,PO-4410,open
+NC-1002,Brightline Media,Arjun Rao,finance@brightline.example.com,INR,350000.00,2026-11-10,2026-12-10,30,,open
+NC-1003,Kite Design,Mia Chen,billing@kite-design.example.com,USD,800.00,2026-10-24,,30,,open
+NC-1004,Northwind Consulting,Tom Baker,ap@northwind.example.com,USD,2500.00,2026-10-14,2026-11-13,30,PO-7781,open
+NC-1005,Harbor Logistics,Grace Lee,payables@harbor-logistics.example.com,GBP,4200.00,2026-09-01,2026-10-01,30,,open
+NC-1006,Orion Analytics,Lukas Weber,ap@orion-analytics.example.com,EUR,9800.00,2026-07-15,2026-08-14,30,PO-2290,open
+NC-1007,Pinecrest Legal,Sara Khan,accounts@pinecrest.example.com,USD,4000.00,2026-10-01,2026-10-31,30,,open
+NC-1008,Sunrise Retail,Vikram Iyer,ap@sunrise-retail.example.com,INR,400000.00,2026-11-05,2026-12-05,30,,open
+NC-1009,Bluewave Tech,Noah Kim,finance@bluewave.example.com,USD,1800.00,2026-10-01,2026-10-31,30,,open
+NC-1010,Maple Events,Emma Brown,billing@maple-events.example.com,USD,500.00,2026-10-20,,14,,open
+NC-1011,Cedar Health,Liam Wilson,ap@cedar-health.example.com,AUD,3300.00,2026-09-26,2026-10-26,30,,open
+NC-1012,Granite Works,Olivia Davis,accounts@granite-works.example.com,USD,1500.00,2026-10-01,2026-10-31,30,,open
+NC-1013,Sakura Works,Hana Sato,keiri@sakura-works.example.com,JPY,125000,2026-10-10,2026-11-09,30,,open
+NC-1014,Gulf Trading,Omar Haddad,ap@gulf-trading.example.com,KWD,310.500,2026-10-13,2026-11-12,30,,open
+NC-1015,Willow Studio,Ava Moore,accounts@willow-studio.example.com,USD,950.00,2026-10-01,,14,,open
+NC-1016,Atlas Partners,Ethan Clark,ap@atlas-partners.example.com,USD,2100.00,,,,,draft
+NC-1017,Fern & Co,Zoe Hall,accounts@fern-co.example.com,USD,700.00,2026-10-20,2026-11-19,30,,void
+NC-1018,Acme Studio Ltd,Priya Shah,accounts@acme-studio.example.com,USD,650.00,2026-10-20,2026-11-19,30,PO-4398,open
+NC-1019,Quill Publishing,Ruth Adams,billing@quill.example.com,USD,300.00,2026-10-15,2026-11-14,30,,open
+NC-1020,Redwood Labs,,,SGD,5400.00,2026-09-20,2026-10-20,30,,open

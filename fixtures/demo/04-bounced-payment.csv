@@ -1,0 +1,2 @@
+invoice_number,amount,currency,paid_on,kind,reference
+NC-1012,1500.00,USD,2026-11-08,reversal,CHQ-1123-BOUNCED
