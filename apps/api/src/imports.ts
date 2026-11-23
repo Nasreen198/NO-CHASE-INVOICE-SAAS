@@ -351,6 +351,8 @@ export async function applyInvoicePlan(tx: Tx, businessId: string, actor: string
     );
   }
   if (plan.changes.length) await syncLifecycle(tx, businessId, actor, plan.changes.map((c) => c.invoice_id));
+  // A client's new ready invoice must not be left out of their open draft (audit V4-04).
+  if (created.length) await recheckDrafts(tx, businessId, actor, { invoiceIds: created.map((c) => c.id) });
   return { created: created.length, updated: plan.changes.length, customers: plan.newCustomers.length };
 }
 

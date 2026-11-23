@@ -140,7 +140,7 @@ describe("M4-T04 / M4-T05: editing re-runs the fact and policy checks", () => {
   it("a wrong amount is blocked with the named problem; fixing it unblocks", async () => {
     const d = (await call(member, "GET", "/reminders")).json().open.find((x: J) => x.customer_name === "Kite Studio");
     const bad = await call(member, "PATCH", `/reminders/${d.id}`, { body: d.body.replace("$600.00 due", "$650.00 due") });
-    expect(bad.json()).toMatchObject({ status: "blocked", block_reason: 'The amount "$650.00" doesn\'t match the records' });
+    expect(bad.json()).toMatchObject({ status: "blocked", block_reason: 'The amount "$650.00" doesn\'t match the records for K-104' });
     const ok = await call(member, "PATCH", `/reminders/${d.id}`, { body: d.body.replace("I hope you are well.", "Hope all is well.") });
     expect(ok.json()).toMatchObject({ status: "draft", checks: { ok: true } });
   });
@@ -214,5 +214,82 @@ describe("roles and tenants", () => {
     expect((await call(member, "POST", `/reminders/${d.id}/discard`, {})).json().status).toBe("cancelled");
     const a = await owner.query("select count(*)::int n from audit_events where entity = 'reminder' and entity_id = $1 and action = 'draft_discarded'", [d.id]);
     expect(a.rows[0].n).toBe(1);
+  });
+});
+
+describe("Milestone 4 audit fixes (V4-xx)", () => {
+  const ago = (n: number) => owner.query(`select (now()::date - ${n})::text d`).then((x) => x.rows[0].d as string);
+  beforeAll(async () => {
+    const d20 = await ago(20);
+    await importInvoices(admin, [
+      `MV-1,Move From Co,AP,ap@movefrom.example.com,USD,100.00,,${d20},,,`,
+      `MV-2,Move From Co,AP,ap@movefrom.example.com,USD,200.00,,${d20},,,`,
+      `MV-9,Move To Co,AP,ap@moveto.example.com,USD,50.00,,${d20},,,`,
+      `AD-1,Add Co,AP,ap@add.example.com,USD,100.00,,${d20},,,`,
+      `SH-1,Share One Co,AP,shared@share.example.com,USD,100.00,,${d20},,,`,
+      `SH-2,Share Two Co,AP,shared@share.example.com,USD,100.00,,${d20},,,`,
+      `MIX-1,Ready And PO Co,AP,ap@readypo.example.com,USD,100.00,,${d20},,,`,
+      `MIX-2,Ready And PO Co,AP,ap@readypo.example.com,USD,100.00,,${d20},,,`,
+    ]);
+    await call(member, "POST", `/invoices/${await invoiceId("MIX-2")}/holds`, { type: "missing_po" });
+  });
+
+  it("V4-03: an invoice moved to another client by re-import leaves the old client's draft", async () => {
+    const d = (await generate(member, "Move From Co")).json();
+    expect(d.facts_snapshot.invoices.map((i: J) => i.number)).toEqual(["MV-1", "MV-2"]);
+    const d20 = await ago(20);
+    const p = await call(admin, "POST", "/imports/invoices", { csv: `${HEAD}\nMV-2,Move To Co,AP,ap@moveto.example.com,USD,200.00,,${d20},,,` });
+    await call(admin, "POST", `/imports/${p.json().batch_id}/commit`, { reasons: { "MV-2": "Billed to the wrong client" } });
+    const old = (await call(member, "GET", `/reminders/${d.id}`)).json();
+    expect(old.status).toBe("cancelled");
+    const next = (await call(member, "GET", `/reminders/${old.replaced_by}`)).json();
+    expect(next.facts_snapshot.invoices.map((i: J) => i.number)).toEqual(["MV-1"]);
+    expect(next.body).not.toContain("MV-2");
+  });
+
+  it("V4-04: a new ready invoice imported for a client joins the client's open draft", async () => {
+    const d = (await generate(member, "Add Co")).json();
+    const d20 = await ago(20);
+    await importInvoices(admin, [`AD-2,Add Co,AP,ap@add.example.com,USD,300.00,,${d20},,,`]);
+    const old = (await call(member, "GET", `/reminders/${d.id}`)).json();
+    expect(old.status).toBe("cancelled");
+    expect(old.block_reason).toBe("Now also ready: AD-2");
+    const next = (await call(member, "GET", `/reminders/${old.replaced_by}`)).json();
+    expect(next.body).toContain("Total outstanding: $400.00");
+  });
+
+  it("V4-08: reading drafts never changes them; a stale draft is reported, not rewritten", async () => {
+    const d = (await generate(member, "Kite Studio")).json();
+    await owner.query("update import_batches set committed_at = now() - interval '10 days' where business_id = $1 and type = 'payments'", [biz]);
+    const before = await owner.query("select count(*)::int n from audit_events where business_id = $1", [biz]);
+    const r = (await call(member, "GET", `/reminders/${d.id}`)).json();
+    await call(member, "GET", "/reminders");
+    const after = await owner.query("select count(*)::int n from audit_events where business_id = $1", [biz]);
+    expect(after.rows[0].n).toBe(before.rows[0].n);
+    expect(r.status).toBe("draft");
+    expect(r.facts_changed).toMatch(/Payment data stale/);
+    // "Payments are up to date" is a write: it re-checks open drafts.
+    await call(member, "POST", "/payments/up-to-date", {});
+    expect((await call(member, "GET", `/reminders/${d.id}`)).json().facts_changed).toBeNull();
+  });
+
+  it("V4-10: a contact shared with another client asks for confirmation", async () => {
+    const d = (await generate(member, "Share One Co")).json();
+    expect(d.checks.warnings[0]).toMatch(/^CONFIRM RECIPIENT: shared@share\.example\.com is also the contact for Share Two Co/);
+  });
+
+  it("V4-11: a PO-held invoice left out of a payment reminder is named", async () => {
+    const d = (await generate(member, "Ready And PO Co")).json();
+    expect(d.facts_snapshot.invoices.map((i: J) => i.number)).toEqual(["MIX-1"]);
+    expect(d.checks.warnings).toContain("MIX-2 is waiting for a PO number and is not in this reminder. Ask for the PO once this one is dealt with.");
+  });
+
+  it("V4-01/02 end to end: the reviewer's combined example is blocked when saved", async () => {
+    const d = (await call(member, "GET", "/reminders")).json().open.find((x: J) => x.customer_name === "Ready And PO Co");
+    const r = await call(member, "PATCH", `/reminders/${d.id}`, { body: `${d.body}\nUnpaid accounts are passed to our lawyers and debt collectors. Pay at pay.example.com by 30/11/2026.` });
+    expect(r.json().status).toBe("blocked");
+    expect(r.json().checks.problems).toEqual(expect.arrayContaining([
+      '"lawyers" is not allowed in a reminder', '"debt collectors" is not allowed in a reminder', "Links are not allowed in a reminder",
+      'Write dates like 31 Oct 2026, not "30/11/2026"']));
   });
 });

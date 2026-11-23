@@ -14,7 +14,7 @@ import { toDecimal } from "./money.js";
 import { addBusinessDays, addDays, DISPUTE_REASONS } from "./rules.js";
 import { businessContext, evaluateInvoices, evaluationJson } from "./status.js";
 import { notFoundLogged } from "./routes-m2.js";
-import { recheckDrafts } from "./reminders.js";
+import { recheckAllDrafts, recheckDrafts } from "./reminders.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -419,6 +419,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
          values ($1, 'payments', '(confirmed up to date, no file)', 0, 0, 0, 'committed', $2, $2, now())`,
         [mm.businessId, user.id]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "business", entityId: mm.businessId, action: "payments_confirmed_up_to_date" });
+      await recheckAllDrafts(tx, mm.businessId, user.id);
       const ctx = await businessContext(tx, mm.businessId);
       return { payments_fresh_on: ctx.paymentsFreshOn };
     }),

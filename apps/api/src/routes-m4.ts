@@ -7,7 +7,7 @@ import type { Tx } from "./db.js";
 import { ApiError } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { rank, type PriorityClient } from "./priority.js";
-import { checkDraft, contentHash, generateDraft, recheckDrafts } from "./reminders.js";
+import { checkDraft, contentHash, draftStaleness, generateDraft, recheckDrafts } from "./reminders.js";
 import { businessContext, evaluateInvoices } from "./status.js";
 import { TEMPLATE_LABEL, type FactsSnapshot } from "./templates.js";
 import { notFoundLogged } from "./routes-m2.js";
@@ -110,12 +110,8 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
   app.get("/reminders", async (req) =>
     asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
-      // Facts may have changed since the drafts were made (e.g. a day passed): re-check them first.
-      if (mm.role !== "viewer") {
-        const { rows: open } = await tx.query<{ customer_id: string }>(
-          "select customer_id from public.reminders where business_id = $1 and status in ('draft', 'blocked')", [mm.businessId]);
-        if (open.length) await recheckDrafts(tx, mm.businessId, user.id, { customerIds: open.map((o) => o.customer_id) });
-      }
+      void user;
+      // Reads never change data (audit V4-08): drafts are re-checked whenever their facts change, and at approval.
       const { rows: open } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.business_id = $1 and r.status in ('draft', 'blocked') order by r.created_at desc`, [mm.businessId]);
       const { rows: closed } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.business_id = $1 and r.status not in ('draft', 'blocked') order by r.updated_at desc limit 20`, [mm.businessId]);
       return { open: open.map(draftJson), recent: closed.map(draftJson) };
@@ -129,15 +125,14 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       const { rows: one } = await tx.query<{ customer_id: string; status: string }>(
         "select customer_id, status::text from public.reminders where id = $1 and business_id = $2", [id, mm.businessId]);
       if (!one[0]) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
-      if (mm.role !== "viewer" && ["draft", "blocked"].includes(one[0]!.status)) {
-        await recheckDrafts(tx, mm.businessId, user.id, { customerIds: [one[0]!.customer_id] });
-      }
       const { rows } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.id = $1`, [id]);
       const d = draftJson(rows[0]!);
+      // Read-only: say if today's facts would give a different draft (e.g. a day passed and payment data went stale).
+      const stale = ["draft", "blocked"].includes(d.status) ? await draftStaleness(tx, mm.businessId, d.customer_id, d.facts_snapshot) : null;
       // If the re-check replaced it, point to the new draft.
       const { rows: next } = await tx.query<{ id: string }>(
         "select id from public.reminders where customer_id = $1 and business_id = $2 and status in ('draft', 'blocked') and id <> $3", [d.customer_id, mm.businessId, id]);
-      return { ...d, replaced_by: d.status === "cancelled" ? next[0]?.id ?? null : null };
+      return { ...d, replaced_by: d.status === "cancelled" ? next[0]?.id ?? null : null, facts_changed: stale };
     }),
   );
 

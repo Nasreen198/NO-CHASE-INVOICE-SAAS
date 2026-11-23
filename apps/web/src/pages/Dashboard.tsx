@@ -65,10 +65,11 @@ export function Dashboard() {
   const [needs, setNeeds] = useState<NeedsYou | null>(null);
   const [needsError, setNeedsError] = useState<string | null>(null);
   const [priority, setPriority] = useState<PriorityTop | null>(null);
+  const [priorityError, setPriorityError] = useState<string | null>(null);
 
   useEffect(() => {
     api<Outstanding>("/dashboard/outstanding").then(setData).catch((e) => setError(e instanceof Error ? e.message : "Could not load the figures"));
-    api<PriorityTop>("/priority").then(setPriority).catch(() => setPriority({ clients: [] }));
+    api<PriorityTop>("/priority").then(setPriority).catch((e) => setPriorityError(e instanceof Error ? e.message : "Could not load the list"));
     // A failure must never read as "nothing to do" (audit V3-04).
     api<NeedsYou>("/needs-you-today").then(setNeeds).catch((e) => setNeedsError(e instanceof Error ? e.message : "Could not load the list"));
   }, []);
@@ -161,7 +162,8 @@ export function Dashboard() {
             </li>
           ))}
           {priority && !priority.clients.length ? <li className="text-muted">Nothing is ready to chase right now.</li> : null}
-          {!priority ? <li role="status" className="text-muted">Loading…</li> : null}
+          {priorityError ? <li role="alert" className="text-accent2">Couldn't load the priority list: {priorityError}</li> : null}
+          {!priority && !priorityError ? <li role="status" className="text-muted">Loading…</li> : null}
         </ol>
         <p className="mt-3 flex gap-1.5 text-[11px] text-dim"><Pill tone="accent">Overdue</Pill><Pill tone="warn">On hold</Pill><Pill tone="ok">Paid</Pill></p>
       </Panel>

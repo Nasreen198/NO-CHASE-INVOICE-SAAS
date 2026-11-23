@@ -11,5 +11,5 @@ Strategy and levels: `../testing-strategy.md`. Statuses: NOT RUN / PASS / FAIL /
 | M4-T05 | FR-12 | Policy check | Text with 'late fee' / legal threat | Run policy check | Blocked | 'late fee', 'legal action', links blocked; phrase named | PASS | m4-unit + m4.test.ts | — |
 | M4-T06 | FR-12 | Missing PO | Invoice with missing_po hold | Generate | PO-request template used | PO-request template ('PO number needed: …') | PASS | m4-unit + m4.test.ts | — |
 | M4-T07 | FR-13 | No billing contact | Customer without billing contact | Generate | Blocked 'No billing contact' | 409 'No billing contact' | PASS | m4.test.ts | — |
-| M4-T08 | FR-12 | Held invoice excluded | Customer's only invoice gets a hold after drafting | Re-evaluate | Draft cancelled | Draft cancelled: 'Nothing is ready to chase for this client (Disputed)' | PASS | m4.test.ts | — |
+| M4-T08 | FR-12 | Held invoice excluded | Customer's only invoice gets a hard stop (dispute) after drafting | Re-evaluate | Draft cancelled | Draft cancelled: 'Nothing is ready to chase for this client (Disputed)' | PASS | m4.test.ts | — |
 | M4-T09 | Regression | M1–M3 suites + Python checks | — | Run all | All pass | API 285/285, web 12/12, checks pass | PASS | full vitest run 2026-11-23 | — |

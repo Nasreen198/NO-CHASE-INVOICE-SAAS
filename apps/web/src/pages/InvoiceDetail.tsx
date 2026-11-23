@@ -110,7 +110,7 @@ export function InvoiceDetail() {
           {d.chase.allowed ? <Pill tone="ok">Ready to chase</Pill> : <span>Reminder blocked: <b className="font-semibold text-ink">{d.chase.reason}</b></span>}
           {canWrite && (d.chase.allowed || d.chase.reason === "Missing PO") ? (
             <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={drafting} onClick={() => void prepareReminder()}>
-              {drafting ? "Preparing…" : d.chase.allowed ? "Prepare reminder" : "Prepare PO request"}
+              {drafting ? "Preparing…" : "Prepare a reminder for this client"}
             </Button>
           ) : null}
         </div>

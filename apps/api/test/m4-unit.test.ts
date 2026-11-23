@@ -124,6 +124,80 @@ describe("M4-T01 / FR-11: priority order and reasons", () => {
   });
   it("mixed currencies are listed side by side, never summed", () => {
     const r = rank([{ customer_id: "m", customer_name: "Mixed", invoices: [p({ id: "m1" }), p({ id: "m2", currency: "INR", balance_minor: "35000000" })] }]);
-    expect(r[0]!.reason).toMatch(/^₹350,000\.00 \+ \$1,000\.00 across 2 invoices/);
+    expect(r[0]!.reason).toMatch(/^₹350,000\.00 and \$1,000\.00 across 2 invoices/);
+  });
+});
+
+describe("Milestone 4 audit: the reviewer's bypasses are now caught (V4-01, V4-02)", () => {
+  const { subject, body } = render(KITE);
+  const fact = (extra: string, replace?: [string, string]) =>
+    factCheck(KITE, subject, replace ? body.replace(replace[0], replace[1]) : `${body}\n${extra}`, ["INV-200", "1042"]);
+  const policy = (extra: string) => policyCheck(subject, `${body}\n${extra}`);
+
+  const policyBypasses = [
+    "late fees", "late-fee", "Late  fee", "legal\naction", "lawyers", "attorneys", "courts", "debt collectors", "debt-collector",
+    "collection agencies", "penalties", "interest", "charges", "surcharge", "admin fee", "discount", "legal proceedings",
+    "we will sue", "credit score", "suspend your account", "final notice", "Pay at pay.example.com", "bit.ly/abc", "mailto:x@y.com", "<a href='x'>here</a>",
+  ];
+  for (const p of policyBypasses) it(`policy blocks: ${JSON.stringify(p)}`, () => expect(policy(p).ok).toBe(false));
+  it("the reviewer's combined example is blocked", () => {
+    expect(runChecks(KITE, subject, `${body}\nUnpaid accounts are passed to our lawyers and debt collectors. Pay at pay.example.com by 30/11/2026.`, []).ok).toBe(false);
+  });
+  it("no false positive on 'courtesy', an email address or the plain template", () => {
+    expect(policy("As a courtesy, here is a summary. Reply to finance@kite.example.com.").ok).toBe(true);
+  });
+
+  const factBypasses: Array<[string, string, [string, string]?]> = [
+    ["bare words: 650 dollars", "Please pay 650 dollars."],
+    ["amount in words", "Please pay fifty dollars today."],
+    ["lowercase code", "usd 650 is due."],
+    ["percentage", "5% interest applies."],
+    ["wrong currency on the total", "", ["Total outstanding: $850.00", "Total outstanding: €850.00"]],
+    ["fake total (one invoice's balance)", "", ["Total outstanding: $850.00", "Total outstanding: $600.00"]],
+    ["amounts swapped between invoices", "", ["$600.00 due (due 31 Oct 2026)", "$250.00 due (due 31 Oct 2026)"]],
+    ["due dates swapped between invoices", "", ["(due 31 Oct 2026)", "(due 5 Nov 2026)"]],
+    ["numeric date", "Please pay by 30/10/2026."],
+    ["month and day, no year", "Please pay by October 30."],
+    ["ordinal date", "Please pay by 30th Oct 2026."],
+    ["US-style date", "Please pay by Oct 30, 2026."],
+    ["slash ISO-ish date", "Please pay by 2026/10/30."],
+    ["no year", "Please pay by 1 Dec."],
+    ["amount containing another invoice's number", "We received $1042.99 last week."],
+    ["another numeric invoice", "See also invoice 1042."],
+  ];
+  for (const [name, extra, replace] of factBypasses) {
+    it(`fact check blocks: ${name}`, () => expect(fact(extra, replace).ok, JSON.stringify(fact(extra, replace).problems)).toBe(false));
+  }
+
+  it("V4-07: names with numbers and short invoice numbers don't block a correct template", () => {
+    const s = { ...KITE, business: { id: "b", name: "Studio 1.5" }, customer: { id: "c", name: "Bolt 2,000 Ltd" } };
+    const r = render(s);
+    expect(runChecks(s, r.subject, r.body, ["3", "12"]).problems).toEqual([]);
+  });
+  it("every template passes for JPY, KWD and INR", () => {
+    for (const [cur, exp, total] of [["JPY", 0, "125000"], ["KWD", 3, "310500"], ["INR", 2, "35000000"]] as const) {
+      for (const t of ["first", "follow_up", "partial", "broken_promise", "po_request"] as const) {
+        const s = snap([inv({ number: "Z-1", currency: cur, exponent: exp, total_minor: total, balance_minor: t === "partial" ? String(BigInt(total) - 1000n) : total,
+          received_minor: t === "partial" ? "1000" : "0", promise_date: t === "broken_promise" ? "2026-11-12" : null })], t);
+        const r = render(s);
+        expect(runChecks(s, r.subject, r.body, []).problems, `${cur} ${t}`).toEqual([]);
+      }
+    }
+  });
+});
+
+describe("V4-05: the priority order is the same for every input order", () => {
+  const p = (id: string, currency: string, minor: string): PriorityInvoice => ({
+    id, number: id, currency, exponent: 2, balance_minor: minor, due_date: "2026-10-31", days_late: 20, broken_promise_date: null, reminder_count: 0,
+  });
+  const zed = { customer_id: "z", customer_name: "Zed", invoices: [p("z1", "USD", "100000")] };
+  const mid = { customer_id: "m", customer_name: "Mid", invoices: [p("m1", "EUR", "5000")] };
+  const alpha = { customer_id: "a", customer_name: "Alpha", invoices: [p("a1", "USD", "5000")] };
+  const perms = [[zed, mid, alpha], [zed, alpha, mid], [mid, zed, alpha], [mid, alpha, zed], [alpha, zed, mid], [alpha, mid, zed]];
+  it("all six orders give one ranking, with USD 1,000 above USD 50", () => {
+    const results = perms.map((x) => rank(x).map((c) => c.customer_id).join(""));
+    expect(new Set(results).size).toBe(1);
+    const order = results[0]!;
+    expect(order.indexOf("z")).toBeLessThan(order.indexOf("a"));
   });
 });

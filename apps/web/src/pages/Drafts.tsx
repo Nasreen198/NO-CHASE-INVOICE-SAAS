@@ -62,6 +62,7 @@ export function DraftReview() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<"rebuild" | "discard" | null>(null);
 
   const show = (x: Draft) => { setD(x); setSubject(x.subject); setBody(x.body); };
   const load = useCallback(async () => {
@@ -117,6 +118,11 @@ export function DraftReview() {
           </p>
         ) : null}
         {d.checks?.warnings?.length ? <ul className="mt-3 list-disc pl-5 text-[12px] text-warn">{d.checks.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
+        {open && d.facts_changed ? (
+          <p role="alert" className="mt-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-[12.5px] text-accent2">
+            The records have changed since this draft was made: {d.facts_changed}. Start again from the template before using it.
+          </p>
+        ) : null}
       </Panel>
 
       <Panel>
@@ -162,8 +168,18 @@ export function DraftReview() {
         {open && canWrite ? (
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="accent" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Saving…" : "Save and re-check"}</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => void rebuild()}>Start again from the template</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => void discard()}>Discard draft</Button>
+            {confirm ? (
+              <span className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-2 py-1 text-[12px]">
+                {confirm === "rebuild" ? "Replace this text with a fresh draft from the template?" : "Discard this draft?"}{dirty ? " Your unsaved changes will be lost." : ""}
+                <Button variant="accent" className="px-2.5 py-1 text-xs" disabled={busy} onClick={() => { const c = confirm; setConfirm(null); void (c === "rebuild" ? rebuild() : discard()); }}>Yes</Button>
+                <Button variant="ghost" className="px-2.5 py-1 text-xs" onClick={() => setConfirm(null)}>No</Button>
+              </span>
+            ) : (
+              <>
+                <Button variant="ghost" disabled={busy} onClick={() => setConfirm("rebuild")}>Start again from the template</Button>
+                <Button variant="ghost" disabled={busy} onClick={() => setConfirm("discard")}>Discard draft</Button>
+              </>
+            )}
             <span className="self-center text-[11.5px] text-dim">Approval and sending arrive in the next milestone.</span>
           </div>
         ) : null}

@@ -50,12 +50,11 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
   const email = (k.email ?? "").trim().toLowerCase();
   if (!email || !EMAIL.test(email)) return { ok: false, reason: "The billing contact has no valid email" };
   if (k.opted_out) return { ok: false, reason: "Contact opted out" };
-  if (k.customer_id !== customerId) return { ok: false, reason: "The contact belongs to another client" };
   const warnings: string[] = [];
   const { rows: shared } = await tx.query<{ name: string }>(
     `select distinct c.name from public.contacts k join public.customers c on c.id = k.customer_id and c.business_id = k.business_id
       where k.business_id = $1 and k.customer_id <> $2 and lower(trim(k.email)) = $3`, [businessId, customerId, email]);
-  if (shared.length) warnings.push(`${email} is also the contact for ${shared.map((s) => s.name).join(", ")}. Check it is the right person.`);
+  if (shared.length) warnings.push(`CONFIRM RECIPIENT: ${email} is also the contact for ${shared.map((s) => s.name).join(", ")}. Check it is the right person before approving.`);
 
   let chosen: InvRow[];
   let template: TemplateName;
@@ -65,6 +64,7 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
     const partial = ready.some((i) => BigInt(i.paid_minor) - BigInt(i.reversed_minor) > 0n);
     const reminded = ready.some((i) => i.reminder_count > 0);
     template = isBroken ? "broken_promise" : partial ? "partial" : reminded ? "follow_up" : "first";
+    for (const p of po) warnings.push(`${p.invoice_number} is waiting for a PO number and is not in this reminder. Ask for the PO once this one is dealt with.`);
   } else if (po.length) {
     chosen = po; // AC-12: ask for the PO, not for payment
     template = "po_request";
@@ -161,6 +161,20 @@ export async function generateDraft(tx: Tx, businessId: string, actor: string, c
   return insertDraft(tx, businessId, actor, cand, "draft_created");
 }
 
+/** Read-only: would this draft still be made the same way today? (GET routes never write; audit V4-08.) */
+export async function draftStaleness(tx: Tx, businessId: string, customerId: string, snapshot: FactsSnapshot): Promise<string | null> {
+  const cand = await buildCandidate(tx, businessId, customerId);
+  if (!cand.ok) return cand.reason;
+  return factsKey(cand.snapshot) === factsKey(snapshot) ? null : whatChanged(snapshot, cand.snapshot);
+}
+
+/** Re-checks every open draft of the business (after a settings or payment-freshness change). */
+export async function recheckAllDrafts(tx: Tx, businessId: string, actor: string) {
+  const { rows } = await tx.query<{ customer_id: string }>(
+    "select customer_id from public.reminders where business_id = $1 and status in ('draft', 'blocked')", [businessId]);
+  if (rows.length) await recheckDrafts(tx, businessId, actor, { customerIds: rows.map((r) => r.customer_id) });
+}
+
 /** Explains what changed between the draft and today's facts. */
 function whatChanged(old: FactsSnapshot, now: FactsSnapshot): string {
   if (old.recipient.email !== now.recipient.email) return `Recipient changed (${old.recipient.email} → ${now.recipient.email})`;
@@ -183,13 +197,15 @@ function whatChanged(old: FactsSnapshot, now: FactsSnapshot): string {
  * Nothing left to chase: cancelled with the reason.
  */
 export async function recheckDrafts(tx: Tx, businessId: string, actor: string, opts: { invoiceIds?: string[]; customerIds?: string[] }) {
-  const { rows: drafts } = await tx.query<{ id: string; customer_id: string; facts_snapshot: FactsSnapshot }>(
-    `select r.id, r.customer_id, r.facts_snapshot from public.reminders r
-      where r.business_id = $1 and r.status in ('draft', 'blocked')
+  const where = `r.business_id = $1 and r.status in ('draft', 'blocked')
         and (r.customer_id = any($2::uuid[])
-             or r.customer_id in (select i.customer_id from public.invoices i where i.business_id = $1 and i.id = any($3::uuid[])))
-      for update of r`,
-    [businessId, opts.customerIds ?? [], opts.invoiceIds ?? []]);
+             or r.customer_id in (select i.customer_id from public.invoices i where i.business_id = $1 and i.id = any($3::uuid[]))
+             or r.id in (select ri.reminder_id from public.reminder_invoices ri where ri.business_id = $1 and ri.invoice_id = any($3::uuid[])))`;
+  const params = [businessId, opts.customerIds ?? [], opts.invoiceIds ?? []];
+  // Lock the clients in a fixed order first (as generateDraft does), so two re-checks can't both rebuild a draft.
+  await tx.query(`select 1 from public.customers where id in (select r.customer_id from public.reminders r where ${where}) order by id for update`, params);
+  const { rows: drafts } = await tx.query<{ id: string; customer_id: string; facts_snapshot: FactsSnapshot }>(
+    `select r.id, r.customer_id, r.facts_snapshot from public.reminders r where ${where} order by r.customer_id for update of r`, params);
   if (!drafts.length) return;
   const ctx = await businessContext(tx, businessId);
   for (const d of drafts) {

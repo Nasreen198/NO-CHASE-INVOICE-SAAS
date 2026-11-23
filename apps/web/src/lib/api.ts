@@ -182,4 +182,6 @@ export interface Draft {
   created_at: string;
   updated_at: string;
   replaced_by?: string | null;
+  /** read-only: why today's facts would give a different draft (null = still current) */
+  facts_changed?: string | null;
 }

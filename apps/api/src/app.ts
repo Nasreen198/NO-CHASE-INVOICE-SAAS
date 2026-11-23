@@ -11,6 +11,7 @@ import { isMoneyCurrency } from "./currencies.js";
 import { LoggedNotFound, registerM2 } from "./routes-m2.js";
 import { registerM3 } from "./routes-m3.js";
 import { registerM4 } from "./routes-m4.js";
+import { recheckAllDrafts } from "./reminders.js";
 
 export type Role = "admin" | "member" | "viewer";
 
@@ -276,6 +277,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           [mm.businessId, ...changed.map((c) => changes[c])],
         );
         const after = rows[0] as Record<string, unknown>;
+        // Rule settings (grace, gap, freshness...) can change what is ready: re-check open drafts (audit V4-04).
+        await recheckAllDrafts(tx, mm.businessId, user.id);
         await writeAudit(tx, {
           businessId: mm.businessId, actor: user.id, entity: "settings", entityId: mm.businessId, action: "updated",
           before: Object.fromEntries(changed.map((c) => [c, before[c]])),
