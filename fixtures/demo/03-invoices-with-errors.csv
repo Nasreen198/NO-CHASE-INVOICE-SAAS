@@ -1,0 +1,16 @@
+invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status
+,Missing Number Co,,,USD,100.00,,2026-12-01,,,
+ERR-02,Indian Grouping Co,,,INR,"1,50,000",,2026-12-01,,,
+ERR-03,Symbol Co,,,INR,₹500,,2026-12-01,,,
+ERR-04,Dollar Sign Co,,,US$,100.00,,2026-12-01,,,
+ERR-05,Gold Bar Co,,,XAU,100.00,,2026-12-01,,,
+ERR-06,Yen Decimals Co,,,JPY,10.5,,2026-12-01,,,
+ERR-07,Too Many Decimals Co,,,USD,10.005,,2026-12-01,,,
+ERR-08,Backwards Dates Co,,,USD,100.00,2026-11-20,2026-11-10,,,
+ERR-09,Terms Mismatch Co,,,USD,100.00,2026-11-01,2026-11-20,30,,
+ERR-10,Bad Email Co,,not-an-email,USD,100.00,,2026-12-01,,,
+ERR-11,Wrong Date Co,,,USD,100.00,23/11/2026,2026-12-01,,,
+ERR-12,No Due Date Co,,,USD,100.00,,,,,
+ERR-13,Paid Status Co,,,USD,100.00,,2026-12-01,,,paid
+ERR-14,Duplicate Co,,,USD,100.00,,2026-12-01,,,
+ERR-14,Duplicate Co,,,USD,100.00,,2026-12-01,,,
