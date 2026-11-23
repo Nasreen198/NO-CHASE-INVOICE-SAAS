@@ -228,12 +228,36 @@ A second, independent reviewer re-checked every finding against the code and by 
 - Python checks 50/50, 74/74, 60/60, 52/52, 17/17.
 - Test and demo projects have identical migrations (0100–0500).
 
-## Final Green-Gate Status
-🔴 **MILESTONE FAILED: DO NOT PROCEED.** Everything that needed no decision is fixed and verified, including the live sign-in chain. **What remains are decisions:**
-- **D17 (blocking):** how the API logs in to the database. It decides how every Milestone 2 write route is built.
-- **D18, D19, D20, D21:** unapproved assumptions. The gate requires them to be decided, either accepted or changed.
+## Decisions taken (2026-11-23)
+- **D17: restricted API login.** Implemented: migration 0600 adds role `nochase_api` (NOINHERIT, no RLS bypass, member of `api_user` only). The API uses it; pg-boss keeps the owner login. A start-up guard refuses an owner login in production.
+  - **Tests:** 7 new D17 tests plus the full suite run through the restricted login: **API 90/90**.
+  - **Live:** the demo database shows the live API connected as `nochase_api`, and the API is healthy (the guard would have stopped it otherwise).
+- **D18:** team invites and roles move to Milestone 6 (added to its plan).
+- **D19:** settings are read-only for Members and Viewers (FR-22 AC3 covers changes).
+- **D20:** Google Fonts kept for now (risk R-20 accepted).
+- **D21:** the added libraries are approved.
 
-With D17 decided and implemented, and D18–D21 answered, the expected result is 🟡 (non-blocking items: CSP header, very wide settings above 1440 px, Playwright accessibility, invoice currency table carried into M2), or 🟢 if those are accepted as Milestone 2+ work.
+## Final Green-Gate Status
+🟡 **MILESTONE CONDITIONALLY VERIFIED: PROCEED WITH DOCUMENTED NON-BLOCKING ISSUES**
+
+**What passed:**
+- **Requirements:** every M1 requirement is verified or decided. FR-01 team invites are moved to M6 (D18); FR-22 AC3 passes as decided (D19).
+- **Findings:** no P0 or P1 open, and every P2 is resolved except the invoice currency table, which is Milestone 2's first task.
+- **Tests:** API 90/90, web 5/5, Python checks, type-checks and production builds.
+- **Live:** the sign-in chain is verified (Nasreen signed in and created her business), the API uses the restricted login, rate limits can't be spoofed, and the test and demo databases are identical (migrations 0100–0600).
+- **Docs:** they match the build.
+
+**Non-blocking issues carried forward:**
+
+| Item | Affects next milestone? |
+|---|---|
+| Invoice currency/exponent reference table and database check (V1-06) | **Yes: Milestone 2's first task**, before any import route |
+| Database (RLS/tenancy) tests run from a developer machine, not in CI (they need the test project's secrets) | No; consider GitHub secrets later |
+| No Content-Security-Policy header on the web app | No (P4) |
+| Settings fields very wide above 1440 px (no design for that width) | No (P4) |
+| Accessibility tested in jsdom, not Playwright; contrast checked by calculation | No (P4) |
+| `DATABASE_CA_CERT` not set (connection encrypted, server certificate not verified) | No; set it on Render when convenient (I-1-05) |
+| Google Fonts privacy (D20 accepted) | No |
 
 ## Permission to Proceed
-**NO**
+**YES**: Milestone 2 may start, beginning with the invoice currency table.

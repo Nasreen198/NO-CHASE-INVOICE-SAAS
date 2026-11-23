@@ -21,11 +21,11 @@ Updated 2026-11-22 after implementation and validation.
 | V1-02 | P1 | `/invoices/:id` used a 2nd pool connection inside a transaction, so the pool could deadlock | **Fixed** (lookup in-transaction via `private.invoice_business`; connection and statement timeouts) + test (8 parallel on pool 2) |
 | V1-03 | P1 | Render build: `NODE_ENV=production` made `npm ci` skip TypeScript, so the API never built | **Fixed and verified live 2026-11-23** (`npm ci --include=dev`; API answers on Render) |
 | V1-04 | P2 | Rate limits never applied; no proxy trust | **Fixed** (plugin awaited before routes, global 300/min, 10/min sign-up, 5/min jobs, trustProxy on Render) + tests |
-| V1-05 | P2 | API connects as the database owner (bypasses RLS outside `withUser`) | **Decision needed (D17)** |
+| V1-05 | P2 | API connects as the database owner (bypasses RLS outside `withUser`) | **Fixed 2026-11-23 (D17)**: restricted `nochase_api` login, verified by tests and live |
 | V1-06 | P2 | Currency/exponent not enforced | Home currency **fixed** (must be a real money currency). Invoice currency table **moved to Milestone 2, first task** |
 | V1-07 | P3 | Error shapes and 500s for client errors | **Fixed** + tests |
 | V1-08 | P3 | Missing indexes | **Fixed** (migration 0400) |
-| V1-09 | P3 | Inviting users / roles (FR-01) not implemented | **Decision needed (D18)** |
+| V1-09 | P3 | Inviting users / roles (FR-01) not implemented | **Scheduled for Milestone 6 (D18)** |
 | V1-10 | P3 | No CI | **Fixed** (`.github/workflows/ci.yml`) |
 | V1-11 | P3 | Audit trail erasable; imprecise before/after | **Fixed** (restrict on delete; `for update`; changed fields only) + tests |
 | V1-12 | P3 | Web dead ends (stuck loading, no sign-out on error, no reload on user switch, empty number became 0, raw validator text, "Step 1 of 4", free-text time zone) | **Fixed** |
@@ -33,7 +33,7 @@ Updated 2026-11-22 after implementation and validation.
 | V1-14 | P3 | JWT: no algorithm allowlist, tolerance or anonymous rejection; no expired-token test; outage gave 401 | **Fixed** + 7 tests |
 | V1-15 | P3 | About 6 round trips per request | **Improved** (role + claims + timeout in one statement) |
 | V1-16 | P4 | Browser role MAINTAIN; default function EXECUTE | **Fixed** + test |
-| V1-17 | P4 | Members/Viewers can view settings read-only (AC3 says 403) | **Decision needed (D19)** |
+| V1-17 | P4 | Members/Viewers can view settings read-only (AC3 says 403) | **Accepted (D19)**: read-only by decision |
 | V1-18 | P4 | Email format, type coercion | **Fixed** (format: email; coercion off) |
 | V1-19 | P4 | Unbounded job list; jobs could block start-up; shutdown; LAN listening; no API headers | **Fixed** |
 | V1-20 | P4 | Build silently fell back to localhost / fake key | **Fixed** (build refuses; also refuses a secret key) |

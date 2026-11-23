@@ -6,6 +6,8 @@
 Invoices, customers, contacts and payments can be imported from CSV (and payments entered manually) with strict validation, and every invoice shows the exact balance in its own currency.
 
 ## Requirements
+**First task (carried from the Milestone 1 audit, V1-06):** an ISO 4217 currency reference table (code, exponent, active) with database checks on invoices, payments and businesses, before any import route.
+
 FR-02, FR-03, FR-04, FR-05 (F10), NFR-INTEG, NFR-PERF (import)
 
 ## Dependencies

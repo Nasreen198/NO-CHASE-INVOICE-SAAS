@@ -2,7 +2,7 @@
 
 **Chain:** PRD requirement → milestone → task → code/component → test → validation result.
 
-**Status (2026-11-23):** Milestone 1 merged to `main`; audit (Prompt 2) result 🔴 pending live deploy check and decision D17. Other milestones not started.
+**Status (2026-11-23):** Milestone 1 audited (Prompt 2) and re-audited: 🟡 CONDITIONALLY VERIFIED, permission to proceed. Milestone 2 starts with the invoice currency table.
 
 ## Functional requirements (PRD v2.1 §6)
 | Req | Title | Feature | Priority | Milestone | Planned tests | Code / component | Result |

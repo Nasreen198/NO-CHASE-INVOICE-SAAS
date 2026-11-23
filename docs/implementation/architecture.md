@@ -36,7 +36,7 @@ flowchart LR
 5. **Idempotency:** `draft_id:content_hash` on every provider call; pg-boss job keys `business-id:date`.
 6. **AI:** redaction first; per-business cap (D15); templates and manual forms work with AI off.
 7. **Composite references (2026-11-23):** every reference between tables includes `business_id`, so the database itself refuses cross-business links (audit V1-01).
-8. **Current deviation:** the API logs in to the database as the owner and switches to `api_user` per request; a restricted login is proposed (decision D17).
+8. **Restricted API login (D17, 2026-11-23):** the API logs in as `nochase_api`, which can only switch into `api_user`; the owner login is used only by pg-boss and migrations.
 9. **Money and dates:** bigint minor units + ISO exponent; decimal strings in JSON; `date` / `timestamptz`; business time zone for "today".
 
 ## Data model (proposed, D13 / CHG-01)
