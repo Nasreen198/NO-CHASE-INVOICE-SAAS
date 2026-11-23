@@ -149,8 +149,8 @@ Findings V3-01 to V3-14 (independent review):
 V3-01 to V3-08 and V3-10 to V3-14, each with a regression test ("Milestone 3 audit fixes" in `m3-rules.test.ts` and `m3.test.ts`).
 
 ## Remaining Issues
-- **V3-09:** hold-versus-promise precedence. Razeen decides (D33); the build follows the documented display order.
-- **D29–D33:** await Razeen.
+- **V3-09:** hold-versus-promise precedence. **Approved by Razeen (D33):** as built.
+- **D29–D33:** approved by Razeen on 2026-11-23.
 - **I-3-05 (P4):** drop the unused column in a later migration.
 - **Deploy:** merge to `main`, deploy, then a live check.
 
@@ -164,16 +164,16 @@ FR-06 to FR-10 and FR-18 are PASS in `requirements-traceability.md`.
 ## Final Green-Gate Status
 🟡 **MILESTONE CONDITIONALLY VERIFIED: PROCEED WITH DOCUMENTED NON-BLOCKING ISSUES**
 
-**Why not 🟢:**
-- decisions D29–D33 are built but not yet confirmed by Razeen (Prompt 2: no unapproved assumption may be left open);
-- the merge, deploy and live check come next.
+**Update 2026-11-23:** Razeen approved D29–D33 (decision sheet items 20–24). No unapproved assumption is left open.
+
+**Why not 🟢 yet:** only the merge, deploy and live check remain (Prompt 2: the deployment must be stable when the milestone is meant to be live).
 
 Nothing found blocks Milestone 4.
 
 | Item | Affects Milestone 4? |
 |---|---|
 | Merge to `main`, deploy, live check | Do first |
-| D29–D33 confirmation | No (each is a small change) |
+| D29–D33 confirmation | **Done**: approved by Razeen 2026-11-23 |
 | I-3-05 unused column | No |
 
 ## Permission to Proceed

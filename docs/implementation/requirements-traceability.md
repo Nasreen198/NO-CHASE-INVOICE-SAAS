@@ -2,7 +2,7 @@
 
 **Chain:** PRD requirement → milestone → task → code/component → test → validation result.
 
-**Status (2026-11-23):** Milestone 1 audited (Prompt 2) three times: 🟢 VERIFIED, safe to proceed. Milestone 2 audited (Prompt 2): 🟢 VERIFIED; merged and live. Milestone 3 audited: 🟡 CONDITIONALLY VERIFIED (D29–D33 with Razeen).
+**Status (2026-11-23):** Milestone 1 audited (Prompt 2) three times: 🟢 VERIFIED, safe to proceed. Milestone 2 audited (Prompt 2): 🟢 VERIFIED; merged and live. Milestone 3 audited: 🟡 CONDITIONALLY VERIFIED; decisions approved, merge and live check pending.
 
 ## Functional requirements (PRD v2.1 §6)
 | Req | Title | Feature | Priority | Milestone | Planned tests | Code / component | Result |
