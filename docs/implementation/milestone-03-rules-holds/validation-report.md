@@ -161,20 +161,36 @@ V3-01 to V3-08 and V3-10 to V3-14, each with a regression test ("Milestone 3 aud
 ## Requirement Traceability Status
 FR-06 to FR-10 and FR-18 are PASS in `requirements-traceability.md`.
 
+## Live deploy check (2026-11-23, after merge to `main`)
+- **API:** new routes answer 401 without sign-in; `/health` is OK.
+- **Web:** the new bundle is live.
+- **Signed in:** using Nasreen's existing session in the app's browser, pages viewed only and nothing changed. No console errors anywhere.
+  - **Invoices:** all 21 show the computed status and next step, matching the rules. For example:
+    - NC-1012 "On hold: reopened, needs review";
+    - NC-1020 "Add a billing contact email";
+    - NC-1010 "Paid: overpaid, needs review";
+    - NC-1003 "Due today".
+  - **Invoice page (NC-1006):** reason, next step, actions and history load; no sideways scroll at 375 px.
+  - **Dashboard:** "Needs you today" shows 11 (8 ready to chase, 1 missing email, 1 bounced cheque, 1 overpaid), which is correct.
+
 ## Final Green-Gate Status
-🟡 **MILESTONE CONDITIONALLY VERIFIED: PROCEED WITH DOCUMENTED NON-BLOCKING ISSUES**
+🟢 **MILESTONE VERIFIED: SAFE TO PROCEED**
 
-**Update 2026-11-23:** Razeen approved D29–D33 (decision sheet items 20–24). No unapproved assumption is left open.
+**What passed (Prompt 2, section 20):**
+- **Requirements:** FR-06 to FR-10 and FR-18 are implemented, and milestone AC1–AC5 pass. The rules match the reference on 20/20 fixtures.
+- **Findings:** no P0. The P1 (V3-01) and every P2 are fixed with tests. V3-09 was decided by Razeen (D33).
+- **Tests:** API 248/248, web 10/10, Python checks, type-checks and builds.
+- **Security and data integrity:** hard stops enforced in code and in the database; tenant isolation with logged 404s; full audit trail.
+- **Approvals:** D29–D33 approved by Razeen, so no unapproved assumption is left open.
+- **Live:** deployed and verified. Test and demo databases are identical (0100–1100).
 
-**Why not 🟢 yet:** only the merge, deploy and live check remain (Prompt 2: the deployment must be stable when the milestone is meant to be live).
+**Recorded follow-ups (not defects; none blocks Milestone 4):**
 
-Nothing found blocks Milestone 4.
-
-| Item | Affects Milestone 4? |
+| Item | Note |
 |---|---|
-| Merge to `main`, deploy, live check | Do first |
-| D29–D33 confirmation | **Done**: approved by Razeen 2026-11-23 |
-| I-3-05 unused column | No |
+| I-3-05 unused column `businesses.payments_confirmed_at` | Drop in a later migration |
+| The daily job for review dates | Milestone 6 (D30) |
+| The send-time re-check calls the same gate | Milestone 5 |
 
 ## Permission to Proceed
-**YES, after the merge and live check:** Milestone 4 may start.
+🟢 **SAFE TO PROCEED TO MILESTONE 4.**
