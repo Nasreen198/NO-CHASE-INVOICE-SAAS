@@ -86,5 +86,18 @@ describe("GET /dashboard/overview", () => {
 
   it("someone without a business is refused", async () => {
     expect((await call(outsider, "GET", "/dashboard/overview")).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call(outsider, "GET", "/nav-counts")).statusCode).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("GET /nav-counts", () => {
+  it("counts open invoices, clients ready to chase, open drafts and payment freshness", async () => {
+    const r = await call(viewer, "GET", "/nav-counts");
+    expect(r.statusCode).toBe(200);
+    const j: J = r.json();
+    expect(j.open_invoices).toBe(3); // A-1, A-2, B-1 (C-1 paid, D-1 draft)
+    expect(j.ready_clients).toBe(1); // Alpha: both overdue invoices, one client
+    expect(j).toMatchObject({ drafts_open: 0, drafts_blocked: 0, payments_stale: false, payments_fresh_on: today });
+    expect(j.needs_you_today).toBeGreaterThanOrEqual(1);
   });
 });

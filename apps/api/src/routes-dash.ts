@@ -8,7 +8,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Tx } from "./db.js";
 import { businessContext, evaluateInvoices } from "./status.js";
-import { addDays } from "./rules.js";
+import { addDays, daysBetween } from "./rules.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -75,6 +75,35 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
         overdue_invoices: lateN,
         received_from: from,
         received,
+      };
+    }),
+  );
+
+  // ---- sidebar counts (design v7): small numbers beside the menu items. Read-only. ----
+  app.get("/nav-counts", async (req) =>
+    asUser(req, async (tx, _user, m) => {
+      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const ctx = await businessContext(tx, mm.businessId);
+      const ev = await evaluateInvoices(tx, mm.businessId, null, ctx);
+      let needsYou = 0;
+      const readyIds: string[] = [];
+      for (const [id, e] of ev) {
+        if (e.needsYouToday) needsYou += 1;
+        if (e.chase.allowed) readyIds.push(id);
+      }
+      const { rows } = await tx.query<{ open_invoices: number; ready_clients: number; drafts_open: number; drafts_blocked: number }>(
+        `select (select count(*)::int from public.invoices where business_id = $1 and lifecycle = 'open') as open_invoices,
+                (select count(distinct customer_id)::int from public.invoices where business_id = $1 and id = any($2::uuid[])) as ready_clients,
+                (select count(*)::int from public.reminders where business_id = $1 and status in ('draft', 'blocked')) as drafts_open,
+                (select count(*)::int from public.reminders where business_id = $1 and status = 'blocked') as drafts_blocked`,
+        [mm.businessId, readyIds],
+      );
+      const fresh = ctx.paymentsFreshOn;
+      return {
+        needs_you_today: needsYou,
+        ...rows[0]!,
+        payments_stale: !fresh || daysBetween(fresh, ctx.today) > ctx.settings.freshnessDays,
+        payments_fresh_on: fresh,
       };
     }),
   );

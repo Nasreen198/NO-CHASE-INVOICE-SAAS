@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Upload } from "lucide-react";
 import { Panel, PanelTitle } from "../components/ui";
 import { Donut, Rings, ShareRing, Spark, Wave, type WavePoint } from "../components/charts";
 import { useAuth } from "../auth/AuthProvider";
@@ -59,6 +59,8 @@ function greeting() {
 export function Dashboard() {
   const { me } = useAuth();
   const home = me?.business?.home_currency ?? "USD";
+  // Viewers can't import (FR-01 AC2), so they don't get the import buttons.
+  const canImport = me?.membership?.role === "admin" || me?.membership?.role === "member";
   const [days, setDays] = useState(30);
   const [data, setData] = useState<Outstanding | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -127,6 +129,12 @@ export function Dashboard() {
           <h2 className="text-[16px] font-semibold">{greeting()}</h2>
           <p className="text-xs text-muted">{data ? `Here is where your invoices stand on ${long(data.today)}.` : "Loading today's figures…"}</p>
         </div>
+        {canImport ? (
+          <div className="flex flex-wrap gap-2">
+            <Link to="/import" className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-panel hover:opacity-90"><Upload size={14} aria-hidden /> Import invoices</Link>
+            <Link to="/payments" className="inline-flex items-center gap-1.5 rounded-lg bg-card2 px-3 py-2 text-xs font-semibold text-ink hover:bg-line"><Upload size={14} aria-hidden /> Import payments</Link>
+          </div>
+        ) : null}
         <label className="flex items-center gap-3 rounded-[10px] bg-card px-3 py-2 text-xs text-muted">
           <span className="whitespace-nowrap">Show the last <b className="inline-block min-w-[52px] text-ink">{days} days</b></span>
           <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-32 accent-[var(--color-c4)] sm:w-40" aria-label="Number of days to show" />

@@ -1,8 +1,9 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { Moon, Sun, CheckSquare, ListOrdered, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
+import { api } from "../lib/api";
 import { cn } from "../lib/cn";
 import { applyTheme, storedTheme, type Theme } from "../lib/theme";
 import { Logo } from "./Logo";
@@ -30,6 +31,25 @@ export function ThemeSwitch() {
 }
 
 interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number }>; ready: boolean }
+
+/** Sidebar counts from GET /nav-counts (read-only). */
+export interface NavCounts {
+  needs_you_today: number; open_invoices: number; ready_clients: number; drafts_open: number; drafts_blocked: number;
+  payments_stale: boolean; payments_fresh_on: string | null;
+}
+/** A small badge beside a menu item; "hot" (coral) means something waits for a person. Screen readers get the words. */
+interface Badge { text: string; hot: boolean; words: string }
+function badgeFor(to: string, c: NavCounts | null): Badge | null {
+  if (!c) return null;
+  switch (to) {
+    case "/": return c.needs_you_today ? { text: String(c.needs_you_today), hot: true, words: `${c.needs_you_today} need you today` } : null;
+    case "/invoices": return { text: String(c.open_invoices), hot: false, words: `${c.open_invoices} open` };
+    case "/priority": return c.ready_clients ? { text: String(c.ready_clients), hot: true, words: `${c.ready_clients} client${c.ready_clients === 1 ? "" : "s"} ready to chase` } : null;
+    case "/approvals": return { text: String(c.drafts_open), hot: c.drafts_open > 0, words: `${c.drafts_open} draft${c.drafts_open === 1 ? "" : "s"} waiting${c.drafts_blocked ? `, ${c.drafts_blocked} need fixing` : ""}` };
+    case "/payments": return c.payments_stale ? { text: "Update", hot: true, words: "payment data needs updating" } : null;
+    default: return null;
+  }
+}
 const NAV: NavItem[] = [
   { to: "/", label: "Dashboard", icon: LayoutGrid, ready: true },
   { to: "/invoices", label: "Invoices", icon: FileText, ready: true },
@@ -42,7 +62,7 @@ const NAV: NavItem[] = [
   { to: "/audit", label: "Audit log", icon: ClipboardList, ready: false },
 ];
 
-function Item({ item }: { item: NavItem }) {
+function Item({ item, badge }: { item: NavItem; badge: Badge | null }) {
   const Icon = item.icon;
   if (!item.ready) {
     return (
@@ -61,17 +81,31 @@ function Item({ item }: { item: NavItem }) {
       }
     >
       <Icon size={16} /> {item.label}
+      {badge ? (
+        <>
+          <span aria-hidden className={cn("ml-auto rounded-full px-[7px] text-[11px] tabular-nums", badge.hot ? "bg-c1 font-bold text-on-rank" : "bg-card2 text-muted")}>{badge.text}</span>
+          <span className="sr-only">({badge.words})</span>
+        </>
+      ) : null}
     </NavLink>
   );
 }
 
 export function AppShell() {
   const { me, signOut } = useAuth();
+  const { pathname } = useLocation();
+  const [counts, setCounts] = useState<NavCounts | null>(null);
+  // Refreshed on every page change, so a number never stays stale after an import or a new draft. A failure just hides the numbers.
+  useEffect(() => {
+    let live = true;
+    api<NavCounts>("/nav-counts").then((c) => { if (live) setCounts(c); }).catch(() => { if (live) setCounts(null); });
+    return () => { live = false; };
+  }, [pathname]);
   return (
     <div className="grid min-h-full gap-2.5 p-2.5 md:grid-cols-[230px_1fr]">
       <aside className="hidden flex-col gap-1 rounded-[var(--radius-panel)] bg-panel px-4 py-5 md:flex" aria-label="Main navigation">
         <div className="mb-6 px-1"><Logo /></div>
-        <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} />)}</nav>
+        <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} badge={badgeFor(n.to, counts)} />)}</nav>
         <div className="mt-auto flex flex-col gap-0.5">
           <div className="mb-2.5 rounded-xl bg-card p-3 text-[11px] text-muted">
             <b className="mb-0.5 block text-xs text-ink">Demo mode</b>
