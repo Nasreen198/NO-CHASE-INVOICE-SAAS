@@ -1,25 +1,71 @@
 @import "tailwindcss";
 
-/* Design tokens from the approved mockup (docs/design/ui/nochase-dashboard.html, decision D16). */
+/*
+ * Design tokens. Approved design v7 (2026-11-24): light theme by default, light/dark switch,
+ * softer coral used sparingly, teal for money received. Logo 15B.
+ * The light values sit in @theme (Tailwind's defaults); [data-theme="dark"] on <html> swaps them.
+ * Text colours are checked for WCAG AA (4.5:1) on their usual backgrounds.
+ */
 @theme {
+  --color-bg: #f5f4f1;
+  --color-panel: #ffffff;
+  --color-card: #f6f5f2;
+  --color-card2: #eceae6;
+  --color-line: #e7e4df;
+  --color-ink: #1d1d20;
+  --color-muted: #5f5f68;
+  --color-dim: #6b6b73;
+  --color-accent: #e9784a;      /* coral: fills and marks */
+  --color-accent2: #b24c22;     /* coral as text and links (5.6:1 on white) */
+  --color-warn: #8a6100;
+  --color-ok: #1f7f73;
+  --color-grey: #b9b7b2;
+  --color-field: #8a8a92;       /* form field borders: 3:1 (WCAG 1.4.11) */
+  --color-on-accent: #1d1d20;   /* text on a coral fill */
+  --color-teal: #2a9d8f;
+  --color-c1: #fde6d8;
+  --color-c2: #f8c3a4;
+  --color-c3: #f29a6e;
+  --color-c4: #e9784a;
+  --color-c5: #cf5f33;
+  --color-track: #eeece8;
+  --color-need: #fff3ec;
+  --color-need-line: #f6d3bf;
+  --color-on-rank: #3a1608;     /* numbers on the coral rank dots */
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius-panel: 14px;
+}
+
+[data-theme="dark"] {
   --color-bg: #0b0b0c;
   --color-panel: #141416;
   --color-card: #1b1b1e;
   --color-card2: #222226;
   --color-line: #2a2a2f;
   --color-ink: #f3f3f4;
-  --color-muted: #8b8b93;
-  --color-dim: #82828b; /* was #5d5d66 (2.8:1); lightened for WCAG AA 4.5:1 (decision 2026-11-22) */
-  --color-accent: #ff4d1a;
-  --color-accent2: #ff7a45;
+  --color-muted: #9a9aa2;
+  --color-dim: #86868e;
+  --color-accent: #e9784a;
+  --color-accent2: #f6a57d;
   --color-warn: #f5c518;
-  --color-ok: #3ecf8e;
-  --color-grey: #6b6b74;
-  --color-field: #66666f; /* form field borders: 3:1 against the field (WCAG 1.4.11; audit V1-13) */
-  --color-on-accent: #111111; /* small text on the orange accent: 5.7:1 (white was 3.3:1) */
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --radius-panel: 14px;
+  --color-ok: #4fb8a8;
+  --color-grey: #4a4a52;
+  --color-field: #66666f;
+  --color-on-accent: #111111;
+  --color-teal: #4fb8a8;
+  --color-c1: #5a3a2c;
+  --color-c2: #8a5238;
+  --color-c3: #c46a43;
+  --color-c4: #e9784a;
+  --color-c5: #f29a6e;
+  --color-track: #222226;
+  --color-need: #241812;
+  --color-need-line: #4a2c1e;
+  --color-on-rank: #ffffff;
+  color-scheme: dark;
 }
+html { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
 
 html, body, #root { height: 100%; }
 body {
@@ -29,5 +75,6 @@ body {
   font-family: var(--font-sans);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+  transition: background-color .2s, color .2s;
 }
-:focus-visible { outline: 2px solid var(--color-accent2); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }

@@ -1,172 +1,313 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ErrorNote, Panel, PanelTitle, Pill } from "../components/ui";
+import { ChevronRight } from "lucide-react";
+import { Panel, PanelTitle } from "../components/ui";
+import { Donut, Rings, ShareRing, Spark, Wave, type WavePoint } from "../components/charts";
 import { useAuth } from "../auth/AuthProvider";
-import { api } from "../lib/api";
+import { api, type PriorityClientRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
+import { cn } from "../lib/cn";
 
 interface Bucket { total_minor: string; invoices: number }
-interface CurrencyOutstanding {
-  currency: string;
-  exponent: number;
-  total_minor: string;
-  invoices: number;
-  buckets: Record<BucketKey, Bucket>;
-}
-interface PriorityTop { clients: Array<{ customer_id: string; customer_name: string; reason: string; rank: number }> }
+type BucketKey = "not_due" | "d1_30" | "d31_60" | "d61_90" | "d90_plus";
+interface CurrencyOutstanding { currency: string; exponent: number; total_minor: string; invoices: number; buckets: Record<BucketKey, Bucket> }
+export interface Outstanding { today: string; home_currency: string; invoice_count: number; currencies: CurrencyOutstanding[] }
 interface NeedsYou {
   today: string;
   payments_fresh_on: string | null;
   count: number;
   items: Array<{ id: string; invoice_number: string; customer_name: string; next_step: string; status: { label: string } }>;
 }
-export interface Outstanding { today: string; home_currency: string; invoice_count: number; currencies: CurrencyOutstanding[] }
-type BucketKey = "not_due" | "d1_30" | "d31_60" | "d61_90" | "d90_plus";
+export interface Overview {
+  today: string;
+  home_currency: string;
+  status_counts: { overdue: number; not_due: number; on_hold: number; paid: number; draft_void: number };
+  avg_days_late: number | null;
+  overdue_invoices: number;
+  received_from: string;
+  received: Array<{ currency: string; exponent: number; total_minor: string; days: Array<{ date: string; amount_minor: string }> }>;
+}
 
-const BUCKETS: Array<[BucketKey, string]> = [
-  ["not_due", "Not due"], ["d1_30", "1–30 days late"], ["d31_60", "31–60"], ["d61_90", "61–90"], ["d90_plus", "90+"],
+const BUCKETS: Array<[BucketKey, string, string]> = [
+  ["not_due", "Not due", "var(--color-grey)"],
+  ["d1_30", "1–30 days late", "var(--color-c2)"],
+  ["d31_60", "31–60 days late", "var(--color-c3)"],
+  ["d61_90", "61–90 days late", "var(--color-c4)"],
+  ["d90_plus", "90+ days late", "var(--color-c5)"],
 ];
+const DAY = 86_400_000;
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+const short = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+const long = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const sumMinor = (xs: string[]) => xs.reduce((s, x) => s + BigInt(x), 0n);
+/** Rank colour: deeper coral = later. Always shown with the days late as text. */
+const lateColor = (days: number) => (days >= 90 ? "var(--color-c5)" : days >= 60 ? "var(--color-c4)" : days >= 30 ? "var(--color-c3)" : days >= 15 ? "var(--color-c2)" : "var(--color-c1)");
+const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
-/** Bars for one currency's balance by age. Each bar is labelled with its amount, so nothing relies on colour. */
-function AgeBars({ c }: { c: CurrencyOutstanding }) {
-  const max = BUCKETS.reduce((m, [k]) => (BigInt(c.buckets[k].total_minor) > m ? BigInt(c.buckets[k].total_minor) : m), 0n);
-  return (
-    <ul className="mt-5 flex flex-col gap-2" aria-label={`${c.currency} balance by age`}>
-      {BUCKETS.map(([k, label]) => {
-        const b = c.buckets[k];
-        // Bar widths only need rough proportions; amounts are always shown exactly as text.
-        const pct = max > 0n ? Number((BigInt(b.total_minor) * 1000n) / max) / 10 : 0;
-        return (
-          <li key={k} className="grid grid-cols-[92px_1fr_auto] items-center gap-3 text-[12px]">
-            <span className="text-muted">{label}</span>
-            <span className="h-2.5 overflow-hidden rounded-full bg-card2">
-              <span className={k === "not_due" ? "block h-full rounded-full bg-ok" : "block h-full rounded-full bg-accent"} style={{ width: `${pct}%` }} />
-            </span>
-            <span className="tabular-nums">
-              {formatMoney(b.total_minor, c.currency, c.exponent)}
-              <span className="ml-1.5 text-dim">({b.invoices})</span>
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
 /**
- * Dashboard (W3 / approved mockup). "Outstanding by age" uses real data since 2026-11-23 (brought forward from M6).
- * The other cards fill in with their milestones: rules engine (M3), priority list (M4), sending (M5-M6).
+ * Dashboard, design v7 (approved 2026-11-24). Everything a person needs on one page, in plain words:
+ * key figures, what needs them today, where the invoices stand, who to chase first, what is owed by age,
+ * and money coming in. Amounts stay in their own currency: never added across currencies or converted.
  */
 export function Dashboard() {
   const { me } = useAuth();
   const home = me?.business?.home_currency ?? "USD";
+  const [days, setDays] = useState(30);
   const [data, setData] = useState<Outstanding | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [overview, setOverview] = useState<Overview | null>(null);
   const [needs, setNeeds] = useState<NeedsYou | null>(null);
-  const [needsError, setNeedsError] = useState<string | null>(null);
-  const [priority, setPriority] = useState<PriorityTop | null>(null);
-  const [priorityError, setPriorityError] = useState<string | null>(null);
+  const [priority, setPriority] = useState<PriorityClientRow[] | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [ageCur, setAgeCur] = useState<string | null>(null);
+  const [recCur, setRecCur] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
-    api<Outstanding>("/dashboard/outstanding").then(setData).catch((e) => setError(e instanceof Error ? e.message : "Could not load the figures"));
-    api<PriorityTop>("/priority").then(setPriority).catch((e) => setPriorityError(e instanceof Error ? e.message : "Could not load the list"));
+    const fail = (k: string) => (e: unknown) => setErrors((x) => ({ ...x, [k]: err(e, "Could not load this") }));
+    api<Outstanding>("/dashboard/outstanding").then(setData).catch(fail("outstanding"));
+    api<Overview>("/dashboard/overview").then(setOverview).catch(fail("overview"));
     // A failure must never read as "nothing to do" (audit V3-04).
-    api<NeedsYou>("/needs-you-today").then(setNeeds).catch((e) => setNeedsError(e instanceof Error ? e.message : "Could not load the list"));
+    api<NeedsYou>("/needs-you-today").then(setNeeds).catch(fail("needs"));
+    api<{ clients: PriorityClientRow[] }>("/priority").then((r) => setPriority(r.clients)).catch(fail("priority"));
   }, []);
 
   const homeRow = data?.currencies.find((c) => c.currency === home);
-  const others = data?.currencies.filter((c) => c.currency !== home) ?? [];
   const hasInvoices = (data?.invoice_count ?? 0) > 0;
+  const ageRow = data?.currencies.find((c) => c.currency === (ageCur ?? data.currencies[0]?.currency)) ?? null;
+
+  // money received: a full day-by-day series for the chosen window, in one currency
+  const recRow = overview?.received.find((r) => r.currency === (recCur ?? home)) ?? overview?.received[0] ?? null;
+  const recCurrency = recRow?.currency ?? home;
+  const series = useMemo(() => {
+    if (!overview) return [];
+    const map = new Map(recRow?.days.map((d) => [d.date, d.amount_minor]) ?? []);
+    let run = 0n;
+    return Array.from({ length: days }, (_, k) => {
+      const date = addDays(overview.today, k - days + 1);
+      const amt = BigInt(map.get(date) ?? "0");
+      run += amt;
+      return { date, amt, run };
+    });
+  }, [overview, recRow, days]);
+  const exp = recRow?.exponent ?? homeRow?.exponent ?? 2;
+  const fmt = (v: bigint, cur = recCurrency, e = exp) => formatMoney(v.toString(), cur, e);
+  const receivedTotal = series.at(-1)?.run ?? 0n;
+  const points: WavePoint[] = series.map((s) => ({
+    label: short(s.date),
+    value: Number(s.amt > 0n ? s.amt : 0n),
+    tip: (
+      <>
+        <b>{long(s.date)}</b><br />
+        {s.amt > 0n ? `${fmt(s.amt)} received that day` : "Nothing received that day"}<br />
+        <span className="opacity-75">Total so far: {fmt(s.run)}</span>
+      </>
+    ),
+  }));
+  // weekly running totals for the "Received" sparkline
+  const spark = series.filter((_, i) => i % Math.max(1, Math.floor(days / 10)) === 0 || i === series.length - 1).map((s) => Number(s.run));
+
+  const overdueMinor = homeRow ? sumMinor(BUCKETS.filter(([k]) => k !== "not_due").map(([k]) => homeRow.buckets[k].total_minor)) : 0n;
+  const homeTotal = homeRow ? BigInt(homeRow.total_minor) : 0n;
+  const overdueShare = homeTotal > 0n ? Number((overdueMinor * 1000n) / homeTotal) / 1000 : 0;
+  const others = (data?.currencies.length ?? 0) - (homeRow ? 1 : 0);
+  const sc = overview?.status_counts;
 
   return (
-    <div className="grid gap-2.5 lg:grid-cols-[1fr_1fr_2fr]">
-      <Panel className="bg-accent">
-        <PanelTitle aside={<Link to="/invoices" className="text-on-accent" aria-label="See all invoices">›</Link>}><span className="text-on-accent">Needs you today</span></PanelTitle>
-        <p className="text-[34px] font-semibold leading-none tracking-tight text-white">{needs ? needs.count : "–"}</p>
-        {needs && needs.count > 0 ? (
-          <ul className="mt-3 flex flex-col gap-1.5 text-[11.5px] text-on-accent">
-            {needs.items.slice(0, 3).map((i) => (
-              <li key={i.id}><Link to={`/invoices/${i.id}`} className="font-semibold underline">{i.invoice_number}</Link> · {i.next_step}</li>
-            ))}
-            {needs.count > 3 ? <li>and {needs.count - 3} more</li> : null}
-          </ul>
-        ) : needsError ? (
-          <p role="alert" className="mt-2 text-[11px] font-semibold text-on-accent">Couldn't load this list: {needsError}</p>
-        ) : !needs ? (
-          <p role="status" className="mt-2 text-[11px] text-on-accent">Loading…</p>
-        ) : (
-          <p className="mt-2 text-[11px] text-on-accent">{hasInvoices ? "Nothing needs you today." : "Import invoices to get started."}</p>
-        )}
-      </Panel>
-      <Panel>
-        <PanelTitle aside="30 days">Paid after reminder</PanelTitle>
-        <p className="text-[34px] font-semibold leading-none tracking-tight">–</p>
-        <p className="mt-2 text-[11px] text-dim">Shown once reminders have been sent.</p>
-      </Panel>
-      <Panel>
-        <PanelTitle aside="Email">Reminders this week</PanelTitle>
-        <div className="flex gap-2.5">
-          {["Sent", "Blocked by re-check", "Replies"].map((label) => (
-            <div key={label} className="flex-1 rounded-[10px] bg-card px-3 py-2.5">
-              <small className="mb-1 block text-[10px] text-dim">{label}</small>
-              <b className="text-xl font-semibold">0</b>
-            </div>
-          ))}
+    <div className="flex flex-col gap-2.5">
+      {/* greeting + day range */}
+      <Panel className="flex flex-wrap items-center gap-x-6 gap-y-3 py-3">
+        <div className="min-w-[220px] flex-1">
+          <h2 className="text-[16px] font-semibold">{greeting()}</h2>
+          <p className="text-xs text-muted">{data ? `Here is where your invoices stand on ${long(data.today)}.` : "Loading today's figures…"}</p>
         </div>
+        <label className="flex items-center gap-3 rounded-[10px] bg-card px-3 py-2 text-xs text-muted">
+          <span className="whitespace-nowrap">Show the last <b className="inline-block min-w-[52px] text-ink">{days} days</b></span>
+          <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-32 accent-[var(--color-c4)] sm:w-40" aria-label="Number of days to show" />
+        </label>
       </Panel>
-      <Panel className="lg:col-span-2">
-        <PanelTitle aside={`${home} (home currency) · balance after part-payments`}>Outstanding by age</PanelTitle>
-        {error ? <ErrorNote>{error}</ErrorNote> : null}
-        {!data && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
-        {data ? (
-          <>
-            <p className="text-[34px] font-semibold leading-none tracking-tight">
-              {formatMoney(homeRow?.total_minor ?? "0", home, homeRow?.exponent ?? 2)}
-            </p>
-            <p className="mt-1.5 text-[11px] text-dim">
-              {homeRow ? `${homeRow.invoices} open invoice(s) in ${home} · as of ${data.today}` : `No open invoices in ${home} · as of ${data.today}`}
-            </p>
-            {homeRow ? <AgeBars c={homeRow} /> : null}
-            {others.length ? (
-              <div className="mt-5 border-t border-line pt-3">
-                <p className="mb-2 text-[11px] text-dim">Also outstanding in other currencies (each in its own currency, never converted):</p>
-                <ul className="flex flex-wrap gap-2">
-                  {others.map((c) => (
-                    <li key={c.currency} className="rounded-lg bg-card px-2.5 py-1.5 text-[12px] tabular-nums">
-                      {formatMoney(c.total_minor, c.currency, c.exponent)} <span className="text-dim">({c.invoices})</span>
-                    </li>
-                  ))}
-                </ul>
+
+      {/* key figures */}
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <Kpi title={`Outstanding (${home})`} value={data ? fmt(homeTotal, home, homeRow?.exponent ?? 2) : "–"}
+          note={data ? `${homeRow?.invoices ?? 0} invoice${homeRow?.invoices === 1 ? "" : "s"}${others ? ` · ${others} other currenc${others === 1 ? "y" : "ies"}` : ""}` : errors.outstanding ?? "Loading…"} />
+        <Kpi title="Overdue" value={homeTotal > 0n ? `${Math.round(overdueShare * 100)}%` : "–"} valueClass="text-accent2"
+          note={homeRow ? `${fmt(overdueMinor, home, homeRow.exponent)} of ${fmt(homeTotal, home, homeRow.exponent)}` : "Nothing owed"}
+          side={homeTotal > 0n ? <ShareRing share={overdueShare} /> : null} />
+        <Kpi title={`Received (${recCurrency})`} value={overview ? fmt(receivedTotal) : "–"} valueClass="text-ok"
+          note={overview ? `last ${days} days` : errors.overview ?? "Loading…"}
+          side={<Spark values={spark} color="var(--color-teal)" fill="color-mix(in srgb, var(--color-teal) 16%, transparent)" />} />
+        <Kpi title="Average days late" value={overview?.avg_days_late != null ? String(overview.avg_days_late) : "–"}
+          note={overview ? (overview.overdue_invoices ? `across ${overview.overdue_invoices} overdue invoice${overview.overdue_invoices === 1 ? "" : "s"}` : "Nothing is overdue") : errors.overview ?? "Loading…"} />
+      </div>
+
+      <div className="grid gap-2.5 lg:grid-cols-[1fr_1fr_1.15fr]">
+        {/* needs you today */}
+        <section className="rounded-[var(--radius-panel)] bg-need p-4 shadow-[inset_0_0_0_1px_var(--color-need-line)]">
+          <PanelTitle aside={<Link to="/invoices" className="text-accent2 underline">all invoices</Link>}>Needs you today</PanelTitle>
+          <p className="text-[40px] font-bold leading-none tracking-tight text-accent">{needs ? needs.count : "–"}</p>
+          {needs && needs.count > 0 ? (
+            <ul className="mt-3 text-[12px]">
+              {needs.items.slice(0, 4).map((i) => (
+                <li key={i.id} className="flex justify-between gap-3 border-t border-need-line py-2">
+                  <Link to={`/invoices/${i.id}`} className="min-w-0 truncate"><b>{i.invoice_number}</b> {i.customer_name}</Link>
+                  <span className="shrink-0 text-right font-semibold text-accent2">{i.next_step}</span>
+                </li>
+              ))}
+              {needs.count > 4 ? <li className="border-t border-need-line pt-2 text-muted">and {needs.count - 4} more</li> : null}
+            </ul>
+          ) : errors.needs ? (
+            <p role="alert" className="mt-2 text-[12px] font-semibold text-accent2">Couldn't load this list: {errors.needs}</p>
+          ) : !needs ? (
+            <p role="status" className="mt-2 text-[12px] text-muted">Loading…</p>
+          ) : (
+            <p className="mt-2 text-[12px] text-muted">{hasInvoices ? "Nothing needs you today." : <>No invoices yet. <Link to="/import" className="text-accent2 underline">Import a CSV</Link> to get started.</>}</p>
+          )}
+        </section>
+
+        {/* where the invoices stand */}
+        <Panel>
+          <PanelTitle aside="counts of invoices">Where the invoices stand</PanelTitle>
+          {sc ? (
+            <Donut label="Invoices by status" slices={[
+              { key: "overdue", label: "Overdue", value: sc.overdue, color: "var(--color-c3)" },
+              { key: "not_due", label: "Not due yet", value: sc.not_due, color: "var(--color-grey)" },
+              { key: "on_hold", label: "On hold", value: sc.on_hold, color: "var(--color-c5)" },
+              { key: "paid", label: "Paid", value: sc.paid, color: "var(--color-teal)" },
+              { key: "draft_void", label: "Draft / void", value: sc.draft_void, color: "color-mix(in srgb, var(--color-dim) 40%, transparent)" },
+            ]} />
+          ) : errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load this: {errors.overview}</p> : <p role="status" className="text-[12px] text-muted">Loading…</p>}
+          <p className="mt-3 text-[11px] text-dim">Counts of invoices, so currencies never mix.</p>
+        </Panel>
+
+        {/* priority */}
+        <Panel className="lg:row-span-2">
+          <PanelTitle aside={<Link to="/priority" className="text-accent2 underline">see all</Link>}>Priority: who to chase first</PanelTitle>
+          {errors.priority ? <p role="alert" className="text-[12px] text-accent2">Couldn't load the priority list: {errors.priority}</p> : null}
+          {!priority && !errors.priority ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
+          {priority && !priority.length ? <p className="text-[12px] text-muted">Nothing is ready to chase right now.</p> : null}
+          <ol>
+            {priority?.slice(0, 9).map((c) => {
+              const late = Math.max(0, ...c.invoices.map((i) => i.days_late));
+              const totals = [...new Set(c.invoices.map((i) => i.currency))].map((cur) => {
+                const inv = c.invoices.filter((i) => i.currency === cur);
+                return formatMoney(sumMinor(inv.map((i) => i.balance_minor)).toString(), cur, inv[0]!.exponent);
+              });
+              const isOpen = open === c.customer_id;
+              return (
+                <li key={c.customer_id} className="border-t border-line first:border-t-0">
+                  <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : c.customer_id)}
+                    className="grid w-full grid-cols-[24px_1fr_14px] items-center gap-2.5 py-2.5 text-left">
+                    <span className="grid h-[22px] w-[22px] place-items-center rounded-full text-[11px] font-bold text-on-rank" style={{ background: lateColor(late) }}>{c.rank}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-[12.5px] font-semibold">{c.customer_name}</span>
+                      <span className="block truncate text-[11.5px] text-muted">{totals.join(" + ")} · {late} day{late === 1 ? "" : "s"} late</span>
+                    </span>
+                    <ChevronRight size={14} className={cn("text-dim transition-transform", isOpen && "rotate-90")} aria-hidden />
+                  </button>
+                  {isOpen ? (
+                    <div className="pb-3 pl-[34px] text-[12px] text-muted">
+                      <p>{c.reason}</p>
+                      <ul className="mt-1.5">
+                        {c.invoices.map((i) => (
+                          <li key={i.id}><Link to={`/invoices/${i.id}`} className="underline">{i.number}</Link>: {formatMoney(i.balance_minor, i.currency, i.exponent)} · {i.days_late} days late</li>
+                        ))}
+                      </ul>
+                      <Link to={c.draft_id ? `/approvals/${c.draft_id}` : "/priority"} className="mt-2 inline-block rounded-lg bg-ink px-2.5 py-1.5 text-[11.5px] font-semibold text-panel">
+                        {c.draft_id ? "Review the reminder" : "Prepare a reminder"}
+                      </Link>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+          {priority?.length ? <p className="mt-2 text-[11px] text-dim">Number colour = how late (deeper = later). Amounts stay in each client's own currency.</p> : null}
+        </Panel>
+
+        {/* outstanding by age */}
+        <Panel className="lg:col-span-2">
+          <PanelTitle aside="balance after part-payments">Outstanding by age</PanelTitle>
+          {errors.outstanding ? <p role="alert" className="text-[12px] text-accent2">Couldn't load the figures: {errors.outstanding}</p> : null}
+          {!data && !errors.outstanding ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
+          {data && !data.currencies.length ? (
+            <div className="grid h-32 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
+              <p>{hasInvoices ? "Nothing is outstanding." : <>No invoices yet. <Link to="/import" className="text-accent2 underline">Import a CSV</Link> to see what's owed.</>}</p>
+            </div>
+          ) : null}
+          {data && ageRow ? (
+            <>
+              <CurrencyChips list={data.currencies.map((c) => c.currency)} value={ageRow.currency} onChange={setAgeCur} label="Currency for outstanding by age" />
+              <div className="mt-3">
+                <Rings label={`${ageRow.currency} outstanding by age`} center={formatMoney(ageRow.total_minor, ageRow.currency, ageRow.exponent)}
+                  rings={BUCKETS.map(([k, label, color]) => {
+                    const b = ageRow.buckets[k];
+                    const tot = BigInt(ageRow.total_minor);
+                    return {
+                      key: k, color, label: `${label} · ${b.invoices}`,
+                      share: tot > 0n ? Number((BigInt(b.total_minor) * 1000n) / tot) / 1000 : 0,
+                      right: formatMoney(b.total_minor, ageRow.currency, ageRow.exponent),
+                    };
+                  })} />
               </div>
-            ) : null}
-            {!hasInvoices ? (
-              <div className="mt-6 grid h-32 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
-                <div>
-                  <p className="font-medium text-ink">No invoices yet</p>
-                  <p className="mt-1"><Link to="/import" className="text-accent2 underline">Import a CSV</Link> to see what's owed.</p>
+              <p className="mt-3 text-[11px] text-dim">One currency at a time: amounts are never converted or added across currencies.</p>
+            </>
+          ) : null}
+        </Panel>
+
+        {/* money coming in */}
+        <Panel className="lg:col-span-3">
+          <PanelTitle aside={`last ${days} days · move along the chart`}>Money coming in ({recCurrency})</PanelTitle>
+          {errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load payments: {errors.overview}</p> : null}
+          {!overview && !errors.overview ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
+          {overview ? (
+            <>
+              {overview.received.length > 1 ? (
+                <div className="mb-2"><CurrencyChips list={overview.received.map((r) => r.currency)} value={recCurrency} onChange={setRecCur} label="Currency for money coming in" /></div>
+              ) : null}
+              {receivedTotal > 0n ? (
+                <Wave points={points} label={`${recCurrency} received over the last ${days} days: ${fmt(receivedTotal)} in total`} />
+              ) : (
+                <div className="grid h-32 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
+                  <p>No payments recorded in the last {days} days. <Link to="/payments" className="text-accent2 underline">Import payments</Link></p>
                 </div>
-              </div>
-            ) : (
-              <p className="mt-4 text-[12px]"><Link to="/invoices" className="text-accent2 underline">See all invoices</Link></p>
-            )}
-          </>
-        ) : null}
-      </Panel>
-      <Panel className="lg:row-span-2">
-        <PanelTitle aside={<Link to="/priority" className="text-accent2 underline">see all</Link>}>Priority list</PanelTitle>
-        <ol className="flex flex-col gap-2.5 text-[12.5px]">
-          {priority?.clients.slice(0, 5).map((c) => (
-            <li key={c.customer_id} className="rounded-xl bg-card px-3 py-2">
-              <p className="font-semibold"><span className="mr-1.5 text-dim">#{c.rank}</span>{c.customer_name}</p>
-              <p className="text-[11.5px] text-muted">{c.reason}</p>
-            </li>
-          ))}
-          {priority && !priority.clients.length ? <li className="text-muted">Nothing is ready to chase right now.</li> : null}
-          {priorityError ? <li role="alert" className="text-accent2">Couldn't load the priority list: {priorityError}</li> : null}
-          {!priority && !priorityError ? <li role="status" className="text-muted">Loading…</li> : null}
-        </ol>
-        <p className="mt-3 flex gap-1.5 text-[11px] text-dim"><Pill tone="accent">Overdue</Pill><Pill tone="warn">On hold</Pill><Pill tone="ok">Paid</Pill></p>
-      </Panel>
+              )}
+              <p className="mt-2 text-[11px] text-dim">The wave rises around the days money came in (dots on the bottom line). Move your mouse or finger along it to see the date, that day's payments and the total so far. Credit notes are not counted as money received.</p>
+            </>
+          ) : null}
+        </Panel>
+      </div>
+    </div>
+  );
+}
+
+function Kpi({ title, value, note, side, valueClass }: { title: string; value: string; note: string; side?: React.ReactNode; valueClass?: string }) {
+  return (
+    <Panel className="flex items-end justify-between gap-2.5 px-4 py-3.5">
+      <div className="min-w-0">
+        <p className="text-[11px] text-dim">{title}</p>
+        <p className={cn("mt-1 truncate text-[22px] font-semibold tracking-tight", valueClass)}>{value}</p>
+        <p className="mt-0.5 text-[11px] text-muted">{note}</p>
+      </div>
+      {side}
+    </Panel>
+  );
+}
+
+function CurrencyChips({ list, value, onChange, label }: { list: string[]; value: string; onChange: (c: string) => void; label: string }) {
+  if (list.length < 2) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
+      {list.map((c) => (
+        <button key={c} type="button" aria-pressed={c === value} onClick={() => onChange(c)}
+          className={cn("rounded-full px-2.5 py-1 text-xs", c === value ? "bg-ink font-semibold text-panel" : "bg-card text-muted hover:text-ink")}>
+          {c}
+        </button>
+      ))}
     </div>
   );
 }

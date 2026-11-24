@@ -1,8 +1,33 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { CheckSquare, ListOrdered, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Moon, Sun, CheckSquare, ListOrdered, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { cn } from "../lib/cn";
+import { applyTheme, storedTheme, type Theme } from "../lib/theme";
+import { Logo } from "./Logo";
+
+/** Light/dark switch (design v7). Light is the default; the choice is remembered in this browser. */
+export function ThemeSwitch() {
+  const [theme, setTheme] = useState<Theme>(() => storedTheme());
+  useEffect(() => { applyTheme(theme, false); }, [theme]);
+  const pick = (t: Theme) => { setTheme(t); applyTheme(t); };
+  return (
+    <div className="ml-auto flex rounded-[10px] bg-card p-[3px]" role="group" aria-label="Colour theme">
+      {(["light", "dark"] as const).map((t) => (
+        <button
+          key={t}
+          type="button"
+          aria-pressed={theme === t}
+          onClick={() => pick(t)}
+          className={cn("flex items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs text-muted", theme === t && "bg-panel text-ink shadow-sm")}
+        >
+          {t === "light" ? <Sun size={13} /> : <Moon size={13} />} {t === "light" ? "Light" : "Dark"}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number }>; ready: boolean }
 const NAV: NavItem[] = [
@@ -45,10 +70,7 @@ export function AppShell() {
   return (
     <div className="grid min-h-full gap-2.5 p-2.5 md:grid-cols-[230px_1fr]">
       <aside className="hidden flex-col gap-1 rounded-[var(--radius-panel)] bg-panel px-4 py-5 md:flex" aria-label="Main navigation">
-        <div className="mb-6 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-          <span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-[15px] text-white">N</span>
-          NoChase
-        </div>
+        <div className="mb-6 px-1"><Logo /></div>
         <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} />)}</nav>
         <div className="mt-auto flex flex-col gap-0.5">
           <div className="mb-2.5 rounded-xl bg-card p-3 text-[11px] text-muted">
@@ -84,7 +106,8 @@ export function AppShell() {
             <NavLink to="/settings" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
             <button onClick={signOut} className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>
-          <div className="ml-auto hidden h-[34px] w-[34px] place-items-center rounded-full bg-gradient-to-br from-accent2 to-warn font-bold text-[#111] md:grid" aria-hidden>
+          <ThemeSwitch />
+          <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-c1 font-bold text-accent2 md:grid" aria-hidden>
             {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}
           </div>
         </header>

@@ -4,8 +4,8 @@ import { cn } from "../lib/cn";
 
 type Variant = "primary" | "accent" | "ghost";
 const variants: Record<Variant, string> = {
-  primary: "bg-ink text-[#111] hover:bg-white",
-  accent: "bg-accent text-on-accent hover:bg-accent2",
+  primary: "bg-ink text-panel hover:opacity-90",
+  accent: "bg-accent text-on-accent hover:opacity-90",
   ghost: "bg-card2 text-ink hover:bg-line",
 };
 
@@ -28,7 +28,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   <input
     ref={ref}
     className={cn(
-      "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink placeholder:text-dim focus:border-accent2 disabled:opacity-60",
+      "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink placeholder:text-dim focus:border-accent disabled:opacity-60",
       className,
     )}
     {...props}

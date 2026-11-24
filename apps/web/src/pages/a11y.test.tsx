@@ -31,6 +31,12 @@ const outstanding = {
   ],
 };
 
+const overview = {
+  today: "2026-11-23", home_currency: "USD", status_counts: { overdue: 4, not_due: 2, on_hold: 1, paid: 3, draft_void: 1 },
+  avg_days_late: 21, overdue_invoices: 5, received_from: "2026-08-26",
+  received: [{ currency: "USD", exponent: 2, total_minor: "150000", days: [{ date: "2026-11-10", amount_minor: "50000" }, { date: "2026-11-23", amount_minor: "100000" }] }],
+};
+
 const invoiceList = {
   total: 2,
   items: [
@@ -76,7 +82,7 @@ vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
   api: vi.fn(async (path: string) => (path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
-    : path === "/dashboard/outstanding" ? outstanding : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
+    : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path === "/reminders" ? { open: [draft], recent: [] } : path.startsWith("/reminders/") ? draft : me)),
 }));
 
@@ -126,7 +132,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
 
   it("dashboard inside the app shell has no violations (with real figures)", async () => {
     const { container, findByText } = render(inShell(<Dashboard />));
-    await findByText(/Also outstanding in other currencies/);
+    await findByText(/Money coming in/);
+    await findByText("Kite Studio");
     expect(await violations(container)).toEqual([]);
   });
 
