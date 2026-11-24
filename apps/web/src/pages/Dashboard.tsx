@@ -42,6 +42,8 @@ const long = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefi
 const sumMinor = (xs: string[]) => xs.reduce((s, x) => s + BigInt(x), 0n);
 /** Rank colour: deeper coral = later. Always shown with the days late as text. */
 const lateColor = (days: number) => (days >= 90 ? "var(--color-c5)" : days >= 60 ? "var(--color-c4)" : days >= 30 ? "var(--color-c3)" : days >= 15 ? "var(--color-c2)" : "var(--color-c1)");
+/** Number colour on a rank dot: the deeper dots (30+ days) are light in dark mode, so they take dark text. */
+const lateText = (days: number) => (days >= 30 ? "#000000" : "var(--color-on-rank)");
 const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 function greeting() {
@@ -149,7 +151,7 @@ export function Dashboard() {
         {/* needs you today */}
         <section className="rounded-[var(--radius-panel)] bg-need p-4 shadow-[inset_0_0_0_1px_var(--color-need-line)]">
           <PanelTitle aside={<Link to="/invoices" className="text-accent2 underline">all invoices</Link>}>Needs you today</PanelTitle>
-          <p className="text-[40px] font-bold leading-none tracking-tight text-accent">{needs ? needs.count : "–"}</p>
+          <p className="text-[40px] font-bold leading-none tracking-tight text-c5">{needs ? needs.count : "–"}</p>
           {needs && needs.count > 0 ? (
             <ul className="mt-3 text-[12px]">
               {needs.items.slice(0, 4).map((i) => (
@@ -202,7 +204,7 @@ export function Dashboard() {
                 <li key={c.customer_id} className="border-t border-line first:border-t-0">
                   <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : c.customer_id)}
                     className="grid w-full grid-cols-[24px_1fr_14px] items-center gap-2.5 py-2.5 text-left">
-                    <span className="grid h-[22px] w-[22px] place-items-center rounded-full text-[11px] font-bold text-on-rank" style={{ background: lateColor(late) }}>{c.rank}</span>
+                    <span className="grid h-[22px] w-[22px] place-items-center rounded-full text-[11px] font-bold" style={{ background: lateColor(late), color: lateText(late) }}>{c.rank}</span>
                     <span className="min-w-0">
                       <span className="block truncate text-[12.5px] font-semibold">{c.customer_name}</span>
                       <span className="block truncate text-[11.5px] text-muted">{totals.join(" + ")} · {late} day{late === 1 ? "" : "s"} late</span>

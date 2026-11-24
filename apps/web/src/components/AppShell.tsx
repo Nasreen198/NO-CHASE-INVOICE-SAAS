@@ -107,7 +107,7 @@ export function AppShell() {
             <button onClick={signOut} className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>
           <ThemeSwitch />
-          <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-c1 font-bold text-accent2 md:grid" aria-hidden>
+          <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-c1 font-bold text-on-rank md:grid" aria-hidden>
             {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}
           </div>
         </header>

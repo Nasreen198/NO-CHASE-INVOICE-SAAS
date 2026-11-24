@@ -17,8 +17,8 @@
   --color-dim: #6b6b73;
   --color-accent: #e9784a;      /* coral: fills and marks */
   --color-accent2: #b24c22;     /* coral as text and links (5.6:1 on white) */
-  --color-warn: #8a6100;
-  --color-ok: #1f7f73;
+  --color-warn: #765300;
+  --color-ok: #17695f;
   --color-grey: #b9b7b2;
   --color-field: #8a8a92;       /* form field borders: 3:1 (WCAG 1.4.11) */
   --color-on-accent: #1d1d20;   /* text on a coral fill */
@@ -31,7 +31,7 @@
   --color-track: #eeece8;
   --color-need: #fff3ec;
   --color-need-line: #f6d3bf;
-  --color-on-rank: #3a1608;     /* numbers on the coral rank dots */
+  --color-on-rank: #1d1d20;     /* numbers on the light coral rank dots (dark text in light mode) */
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-panel: 14px;
 }

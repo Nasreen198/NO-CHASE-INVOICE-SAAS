@@ -32,7 +32,44 @@ const needs = { today, payments_fresh_on: today, count: 11, items: [
   { id: "x4", invoice_number: "NC-1010", customer_name: "Maple Events", next_step: "Overpaid: review", status: { label: "Paid" } },
   { id: "x5", invoice_number: "NC-1013", customer_name: "Bright Media", next_step: "Ready to chase", status: { label: "Overdue" } },
 ] };
+const settings = { name: "Orbit Digital (demo)", time_zone: "Europe/London", home_currency: "USD", reply_to_email: "accounts@orbit.example.com",
+  grace_days: 3, min_gap_days: 7, claim_check_days: 5, freshness_days: 3, escalation_after: 3, admin_only_approval: false, sending_enabled: false };
+const row = (id: string, n: string, c: string, cur: string, e: number, total: string, paid: string, due: number, life: string, status: object, next: string, late: number) => ({
+  id, invoice_number: n, customer_name: c, contact_email: `ap@${c.split(" ")[0]!.toLowerCase()}.example.com`, currency: cur, currency_exponent: e,
+  total_minor: total, paid_minor: paid, credit_minor: "0", reversed_minor: "0", credit_reversed_minor: "0", balance_minor: String(BigInt(total) - BigInt(paid)),
+  issue_date: back(due + 30), due_date: back(due), po_number: null, lifecycle: life, status, reason: "No reason recorded", next_step: next,
+  review_date: today, needs_you_today: next !== "Nothing to do", chase: { allowed: life === "open", reason: "" }, position: late ? "overdue" : "not_due", days_late: late, active_holds: [] });
+const invoiceList = { total: 6, limit: 100, offset: 0, items: [
+  row("i1", "NC-1006", "Orion Analytics", "EUR", 2, "980000", "0", 102, "open", { code: "overdue", label: "Overdue (102 days)", tone: "accent" }, "Ready to chase", 102),
+  row("i2", "NC-1003", "Harbor Logistics", "GBP", 2, "520000", "100000", 54, "open", { code: "partially_paid_overdue", label: "Partially paid: overdue", tone: "accent" }, "Ready to chase", 54),
+  row("x2", "NC-1012", "Granite Works", "USD", 2, "180000", "0", 20, "open", { code: "on_hold", label: "On hold: cheque bounced", tone: "warn" }, "Cheque bounced", 20),
+  row("i9", "NC-1001", "Acme Studio Ltd", "USD", 2, "65000", "0", 5, "open", { code: "overdue", label: "Overdue (5 days)", tone: "accent" }, "Ready to chase", 5),
+  row("p1", "NC-1019", "Bright Media", "USD", 2, "110000", "0", -10, "open", { code: "sent", label: "Sent: due soon", tone: "neutral" }, "Nothing to do", 0),
+  row("s1", "NC-1016", "Sakura Works", "JPY", 0, "125000", "125000", 14, "settled", { code: "paid", label: "Paid", tone: "ok" }, "Nothing to do", 14),
+] };
+const detail = { ...invoiceList.items[1], customer_id: "c1",
+  holds: [{ id: "h1", type: "claimed_paid", reason: "Client says paid; reference UTR 1", until: back(-3), created_at: back(2) }],
+  dispute: { id: "d1", reason: "rate", note: "12 hours, not 14", created_at: back(1) }, promise: null,
+  contact: { id: "k1", name: "AP team", email: "ap@harbor.example.com", opted_out: false, opted_out_at: null },
+  payments: [{ id: "p1", kind: "payment", amount_minor: "100000", currency: "GBP", paid_on: back(9), reference: "BANK-1", source: "csv" }],
+  timeline: [{ at: `${back(40)}T10:00:00`, text: "Imported", by: null, reason: null }, { at: `${back(9)}T09:00:00`, text: "Payment recorded: £1,000.00", by: null, reason: null }] };
+const draft = { id: "r1", customer_id: "c1", customer_name: "Harbor Logistics", recipient: "ap@harbor.example.com", subject: "Payment reminder: NC-1003 (Orbit Digital)",
+  body: `Hi Harbor Logistics team,
+
+- NC-1003: £4,200.00 due (due date passed)
+
+Kind regards,
+Orbit Digital`, template_name: "first", template_label: "First reminder",
+  status: "blocked", block_reason: "The amount \"£4,300.00\" doesn't match the records",
+  checks: { ok: false, problems: ["The amount \"£4,300.00\" doesn't match the records"], warnings: [] },
+  facts_snapshot: { invoices: [{ id: "i2", number: "NC-1003", currency: "GBP", exponent: 2, total_minor: "520000", received_minor: "100000", credit_minor: "0", balance_minor: "420000", due_date: back(54), days_late: 54 }],
+    totals: [{ currency: "GBP", exponent: 2, balance_minor: "420000" }], recipient: { email: "ap@harbor.example.com", name: null } },
+  created_at: today, updated_at: today, content_hash: "x" };
+const ready = { ...draft, id: "r2", customer_name: "Acme Studio Ltd", status: "ready", block_reason: null, checks: { ok: true, problems: [], warnings: [] }, subject: "Payment reminder: NC-1001 (Orbit Digital)" };
+export const warmUp = async () => true;
 export async function api<T>(path: string): Promise<T> {
-  const r = path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/priority" ? priority : path === "/needs-you-today" ? needs : me;
+  const r = path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/priority" ? priority
+    : path === "/needs-you-today" ? needs : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
+    : path === "/reminders" ? { open: [draft, ready], recent: [] } : path.startsWith("/reminders/") ? draft : me;
   return r as T;
 }
