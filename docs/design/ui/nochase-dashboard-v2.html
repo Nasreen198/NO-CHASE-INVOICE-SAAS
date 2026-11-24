@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoChase Dashboard v2 (proposal)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Proposal 2026-11-24: same approved tokens as nochase-dashboard.html (incl. contrast fix), plus infographics. */
+:root{
+  --bg:#0b0b0c; --panel:#141416; --card:#1b1b1e; --card2:#222226; --line:#2a2a2f;
+  --text:#f3f3f4; --muted:#8b8b93; --dim:#82828b; --on-accent:#111111;
+  --accent:#ff4d1a; --accent2:#ff7a45; --yellow:#f5c518; --grey:#6b6b74; --green:#3ecf8e; --blue:#5b8def;
+  --r:14px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.4 Inter,system-ui,sans-serif;width:1440px}
+.app{display:grid;grid-template-columns:220px 1fr;gap:10px;padding:10px;min-height:1000px}
+.side{background:var(--panel);border-radius:var(--r);padding:22px 14px;display:flex;flex-direction:column;gap:3px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;letter-spacing:-.5px;margin-bottom:24px}
+.logo i{width:28px;height:28px;border-radius:8px;background:var(--accent);display:grid;place-items:center;font-style:normal;font-size:15px;color:#111}
+.nav a{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:9px;color:var(--muted);font-size:13px}
+.nav a.on{background:var(--card2);color:var(--text)}
+.nav .b{margin-left:auto;background:var(--accent);color:var(--on-accent);font-size:10px;font-weight:700;padding:1px 7px;border-radius:20px}
+.dot{width:16px;height:16px;border-radius:4px;border:1.6px solid currentColor;opacity:.8}
+.foot{margin-top:auto;background:var(--card);border-radius:12px;padding:12px;font-size:11px;color:var(--muted)}
+.foot b{display:block;color:var(--text);font-size:12px;margin-bottom:2px}
+main{display:flex;flex-direction:column;gap:10px;min-width:0}
+.top{background:var(--panel);border-radius:var(--r);padding:14px 18px;display:flex;align-items:center;gap:20px}
+.top h1{font-size:17px;font-weight:600}.top p{color:var(--muted);font-size:12px}
+.avatar{margin-left:auto;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,var(--accent2),var(--yellow));display:grid;place-items:center;font-weight:700;color:#111}
+/* KPI strip */
+.kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.kpi{background:var(--panel);border-radius:var(--r);padding:14px 16px}
+.kpi small{color:var(--dim);font-size:11px}
+.kpi b{display:block;font-size:24px;font-weight:600;letter-spacing:-.5px;margin-top:4px}
+.kpi .d{font-size:11px;margin-top:4px;color:var(--muted)}
+.up{color:var(--green)}.down{color:var(--accent2)}
+.spark{margin-top:8px;height:28px;width:100%}
+.grid{display:grid;grid-template-columns:1.05fr 1fr 1.25fr;gap:10px}
+.card{background:var(--panel);border-radius:var(--r);padding:16px}
+.card h3{font-size:12px;font-weight:500;color:var(--muted);margin-bottom:12px;display:flex;justify-content:space-between}
+.card h3 span{color:var(--dim);font-size:11px}
+.hot{background:var(--accent)}.hot h3,.hot h3 span,.hot p{color:var(--on-accent)}
+.big{font-size:40px;font-weight:700;letter-spacing:-1px;line-height:1;color:#fff}
+.needs li{list-style:none;display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid rgba(0,0,0,.18);font-size:12px;color:var(--on-accent)}
+.needs li b{font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}
+.prow{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.prow .n{color:var(--dim);font-weight:600}
+.prow p{font-size:12px;font-weight:600}.prow small{display:block;color:var(--muted);font-size:11px;font-weight:400}
+.bar{height:6px;background:var(--card2);border-radius:4px;margin-top:5px;overflow:hidden}.bar i{display:block;height:100%;border-radius:4px}
+.btn{background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:700;padding:6px 10px;border-radius:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{background:var(--card);border-radius:8px;padding:6px 9px;font-size:12px}.chip small{color:var(--dim)}
+.tag{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:20px}
+.note{font-size:10.5px;color:var(--dim);margin-top:8px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="logo"><i>N</i>NoChase</div>
+    <nav class="nav">
+      <a class="on"><span class="dot"></span>Dashboard</a>
+      <a><span class="dot"></span>Invoices</a>
+      <a><span class="dot"></span>Priority<span class="b">8</span></a>
+      <a><span class="dot"></span>Approvals<span class="b">2</span></a>
+      <a><span class="dot"></span>Payments</a>
+      <a><span class="dot"></span>Clients</a>
+      <a><span class="dot"></span>Replies</a>
+      <a><span class="dot"></span>Import CSV</a>
+      <a><span class="dot"></span>Audit log</a>
+    </nav>
+    <div class="foot"><b>Demo mode</b>Test inboxes only. Synthetic data.</div>
+  </aside>
+
+  <main>
+    <header class="top">
+      <div><h1>Good morning, Nasreen</h1><p>Orbit Digital · admin · Tue 24 Nov 2026</p></div>
+      <div class="avatar">N</div>
+    </header>
+
+    <!-- KPI strip: home currency only, never mixed -->
+    <section class="kpis">
+      <div class="kpi"><small>Outstanding (USD)</small><b>$10,650</b><div class="d">7 open invoices</div>
+        <svg class="spark" viewBox="0 0 120 28"><polyline fill="none" stroke="#ff7a45" stroke-width="2" points="0,20 15,18 30,21 45,14 60,16 75,10 90,12 105,8 120,9"/></svg></div>
+      <div class="kpi"><small>Overdue share</small><b>81%</b><div class="d down">▲ 6 pts vs last week</div>
+        <svg class="spark" viewBox="0 0 120 28"><rect x="0" y="10" width="120" height="8" rx="4" fill="#222226"/><rect x="0" y="10" width="97" height="8" rx="4" fill="#ff4d1a"/></svg></div>
+      <div class="kpi"><small>Collected this month (USD)</small><b>$3,700</b><div class="d up">▲ $1,200 vs last month</div>
+        <svg class="spark" viewBox="0 0 120 28"><g fill="#3ecf8e"><rect x="2" y="18" width="10" height="10" rx="2"/><rect x="18" y="14" width="10" height="14" rx="2"/><rect x="34" y="20" width="10" height="8" rx="2"/><rect x="50" y="10" width="10" height="18" rx="2"/><rect x="66" y="12" width="10" height="16" rx="2"/><rect x="82" y="6" width="10" height="22" rx="2"/><rect x="98" y="3" width="10" height="25" rx="2"/></g></svg></div>
+      <div class="kpi"><small>Average days late</small><b>31</b><div class="d up">▼ 4 days vs last month</div>
+        <svg class="spark" viewBox="0 0 120 28"><polyline fill="none" stroke="#f5c518" stroke-width="2" points="0,6 20,8 40,7 60,12 80,14 100,17 120,19"/></svg></div>
+      <div class="kpi"><small>Paid after reminder (30 days)</small><b>–</b><div class="d">Shown once reminders are sent</div>
+        <svg class="spark" viewBox="0 0 120 28"><line x1="0" y1="20" x2="120" y2="20" stroke="#2a2a2f" stroke-width="2" stroke-dasharray="4 4"/></svg></div>
+    </section>
+
+    <section class="grid">
+      <!-- Needs you today -->
+      <div class="card hot">
+        <h3>Needs you today <span>›</span></h3>
+        <div class="big">11</div>
+        <ul class="needs" style="margin-top:12px">
+          <li><span><b>NC-1006</b> Orion Analytics</span><span>Ready to chase</span></li>
+          <li><span><b>NC-1012</b> Granite Works</span><span>Cheque bounced</span></li>
+          <li><span><b>NC-1020</b> Redwood Labs</span><span>Add an email</span></li>
+          <li><span><b>NC-1010</b> Maple Events</span><span>Overpaid: review</span></li>
+        </ul>
+      </div>
+
+      <!-- Status donut (counts, not money: safe across currencies) -->
+      <div class="card">
+        <h3>Where the invoices stand <span>21 invoices</span></h3>
+        <div style="display:flex;align-items:center;gap:16px">
+          <svg width="150" height="150" viewBox="0 0 42 42" aria-label="Invoices by status">
+            <circle cx="21" cy="21" r="15.9" fill="none" stroke="#222226" stroke-width="6"/>
+            <circle cx="21" cy="21" r="15.9" fill="none" stroke="#ff4d1a" stroke-width="6" stroke-dasharray="38 62" stroke-dashoffset="25"/>
+            <circle cx="21" cy="21" r="15.9" fill="none" stroke="#5b8def" stroke-width="6" stroke-dasharray="19 81" stroke-dashoffset="-13"/>
+            <circle cx="21" cy="21" r="15.9" fill="none" stroke="#f5c518" stroke-width="6" stroke-dasharray="10 90" stroke-dashoffset="-32"/>
+            <circle cx="21" cy="21" r="15.9" fill="none" stroke="#3ecf8e" stroke-width="6" stroke-dasharray="19 81" stroke-dashoffset="-42"/>
+            <circle cx="21" cy="21" r="15.9" fill="none" stroke="#6b6b74" stroke-width="6" stroke-dasharray="14 86" stroke-dashoffset="-61"/>
+            <text x="21" y="21" text-anchor="middle" font-size="7" font-weight="700" fill="#f3f3f4">21</text>
+            <text x="21" y="27" text-anchor="middle" font-size="3" fill="#8b8b93">invoices</text>
+          </svg>
+          <div style="display:flex;flex-direction:column;gap:7px;font-size:12px">
+            <span><i class="tag" style="background:#ff4d1a;color:#111">8</i> Overdue</span>
+            <span><i class="tag" style="background:#5b8def;color:#111">4</i> Not due yet</span>
+            <span><i class="tag" style="background:#f5c518;color:#111">2</i> On hold</span>
+            <span><i class="tag" style="background:#3ecf8e;color:#111">4</i> Paid</span>
+            <span><i class="tag" style="background:#6b6b74;color:#111">3</i> Draft / void / other</span>
+          </div>
+        </div>
+        <p class="note">Counts of invoices, so currencies are never mixed. Each label is written out, not colour alone.</p>
+      </div>
+
+      <!-- Priority with bars -->
+      <div class="card" style="grid-row:span 2">
+        <h3>Priority <span>why each one is first</span></h3>
+        <div class="prow"><span class="n">1</span><div><p>Orion Analytics <small>€9,800.00 · 101 days late · no reminder yet</small></p><div class="bar"><i style="width:100%;background:#ff4d1a"></i></div></div><span class="btn">Prepare</span></div>
+        <div class="prow"><span class="n">2</span><div><p>Harbor Logistics <small>£4,200.00 · 53 days late</small></p><div class="bar"><i style="width:52%;background:#ff4d1a"></i></div></div><span class="btn">Prepare</span></div>
+        <div class="prow"><span class="n">3</span><div><p>Cedar Health <small>A$3,000.00 · 28 days late · credit note</small></p><div class="bar"><i style="width:28%;background:#ff7a45"></i></div></div><span class="btn">Prepare</span></div>
+        <div class="prow"><span class="n">4</span><div><p>Pinecrest Legal <small>$3,000.00 · 23 days late · part-paid</small></p><div class="bar"><i style="width:23%;background:#ff7a45"></i></div></div><span class="btn">Prepare</span></div>
+        <div class="prow"><span class="n">5</span><div><p>Sakura Works <small>¥125,000 · 14 days late</small></p><div class="bar"><i style="width:14%;background:#f5c518"></i></div></div><span class="btn">Prepare</span></div>
+        <div class="prow"><span class="n">6</span><div><p>Gulf Trading <small>KWD 310.500 · 11 days late</small></p><div class="bar"><i style="width:11%;background:#f5c518"></i></div></div><span class="btn">Prepare</span></div>
+        <div class="prow"><span class="n">7</span><div><p>Northwind Consulting <small>$2,500.00 · 10 days late</small></p><div class="bar"><i style="width:10%;background:#f5c518"></i></div></div><span class="btn">Prepare</span></div>
+        <p class="note">Bar length = days late. Amounts stay in each client's own currency.</p>
+      </div>
+
+      <!-- Ageing stacked bars, home currency -->
+      <div class="card span2" style="grid-column:span 2">
+        <h3>Outstanding by age <span>USD (home currency) · balance after part-payments</span></h3>
+        <div style="display:flex;align-items:flex-end;gap:26px;height:170px;padding:0 6px;border-bottom:1px solid var(--line)">
+          <div style="flex:1;text-align:center"><div style="height:63px;background:#5b8def;border-radius:6px 6px 0 0"></div></div>
+          <div style="flex:1;text-align:center"><div style="height:130px;background:#ff7a45;border-radius:6px 6px 0 0"></div></div>
+          <div style="flex:1;text-align:center"><div style="height:32px;background:#ff4d1a;border-radius:6px 6px 0 0"></div></div>
+          <div style="flex:1;text-align:center"><div style="height:8px;background:#ff4d1a;opacity:.6;border-radius:6px 6px 0 0"></div></div>
+          <div style="flex:1;text-align:center"><div style="height:8px;background:#b3260a;border-radius:6px 6px 0 0"></div></div>
+        </div>
+        <div style="display:flex;gap:26px;padding:8px 6px 0;font-size:11px;color:var(--muted);text-align:center">
+          <div style="flex:1"><b style="color:#f3f3f4;font-size:13px">$3,000</b><br>Not due · 3</div>
+          <div style="flex:1"><b style="color:#f3f3f4;font-size:13px">$6,150</b><br>1–30 days · 3</div>
+          <div style="flex:1"><b style="color:#f3f3f4;font-size:13px">$1,500</b><br>31–60 · 1</div>
+          <div style="flex:1"><b style="color:#f3f3f4;font-size:13px">$0</b><br>61–90 · 0</div>
+          <div style="flex:1"><b style="color:#f3f3f4;font-size:13px">$0</b><br>90+ · 0</div>
+        </div>
+        <div class="chips"><span class="chip">€9,800.00 <small>(1)</small></span><span class="chip">£4,200.00 <small>(1)</small></span><span class="chip">₹600,000.00 <small>(2)</small></span><span class="chip">A$3,000.00 <small>(1)</small></span><span class="chip">¥125,000 <small>(1)</small></span><span class="chip">KWD 310.500 <small>(1)</small></span><span class="chip">SGD 5,400.00 <small>(1)</small></span></div>
+        <p class="note">Other currencies are listed beside it, each in its own currency, never converted or added up.</p>
+      </div>
+
+      <!-- Collections trend (home currency) -->
+      <div class="card" style="grid-column:span 3">
+        <h3>Money received, last 8 weeks <span>USD payments recorded · bars = received, line = still owed</span></h3>
+        <svg viewBox="0 0 1100 150" width="100%" height="150" aria-label="Weekly payments received">
+          <g stroke="#2a2a2f"><line x1="40" y1="20" x2="1090" y2="20"/><line x1="40" y1="70" x2="1090" y2="70"/><line x1="40" y1="120" x2="1090" y2="120"/></g>
+          <g fill="#82828b" font-size="11" font-family="Inter"><text x="0" y="24">$4k</text><text x="0" y="74">$2k</text><text x="8" y="124">$0</text></g>
+          <g fill="#3ecf8e">
+            <rect x="80" y="100" width="70" height="20" rx="4"/><rect x="210" y="95" width="70" height="25" rx="4"/><rect x="340" y="108" width="70" height="12" rx="4"/>
+            <rect x="470" y="70" width="70" height="50" rx="4"/><rect x="600" y="82" width="70" height="38" rx="4"/><rect x="730" y="60" width="70" height="60" rx="4"/>
+            <rect x="860" y="45" width="70" height="75" rx="4"/><rect x="990" y="30" width="70" height="90" rx="4"/>
+          </g>
+          <polyline fill="none" stroke="#ff7a45" stroke-width="2.5" points="115,30 245,34 375,33 505,48 635,52 765,62 895,70 1025,78"/>
+          <g fill="#82828b" font-size="11" font-family="Inter" text-anchor="middle"><text x="115" y="140">5 Oct</text><text x="245" y="140">12 Oct</text><text x="375" y="140">19 Oct</text><text x="505" y="140">26 Oct</text><text x="635" y="140">2 Nov</text><text x="765" y="140">9 Nov</text><text x="895" y="140">16 Nov</text><text x="1025" y="140">23 Nov</text></g>
+        </svg>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>
