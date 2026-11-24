@@ -14,9 +14,10 @@ function arc(r0: number, r1: number, a0: number, a1: number) {
 
 export interface Slice { key: string; label: string; value: number; color: string }
 
-/** Donut of counts with a legend; hovering a slice or a legend row highlights both. */
-export function Donut({ slices, label }: { slices: Slice[]; label: string }) {
-  const [hot, setHot] = useState<string | null>(null);
+/** Donut of counts with a legend. Hovering highlights; clicking a slice or a row selects it (to show its details). */
+export function Donut({ slices, label, selected, onSelect }: { slices: Slice[]; label: string; selected?: string | null; onSelect?: (key: string) => void }) {
+  const [hover, setHover] = useState<string | null>(null);
+  const hot = hover ?? selected ?? null;
   const total = slices.reduce((s, x) => s + x.value, 0);
   let a = 0;
   return (
@@ -26,16 +27,20 @@ export function Donut({ slices, label }: { slices: Slice[]; label: string }) {
         {slices.filter((s) => s.value > 0).map((s) => {
           const a0 = a, a1 = a + s.value / total; a = a1;
           const d = a1 - a0 >= 0.9999 ? arc(0.62, 0.98, 0, 0.49999) + arc(0.62, 0.98, 0.5, 0.99999) : arc(0.62, 0.98, a0 + 0.004, a1 - 0.004);
-          return <path key={s.key} d={d} fill={s.color} opacity={hot && hot !== s.key ? 0.4 : 1} onMouseEnter={() => setHot(s.key)} onMouseLeave={() => setHot(null)} />;
+          return <path key={s.key} d={d} fill={s.color} opacity={hot && hot !== s.key ? 0.4 : 1} className={onSelect ? "cursor-pointer" : undefined}
+            onMouseEnter={() => setHover(s.key)} onMouseLeave={() => setHover(null)} onClick={() => onSelect?.(s.key)} />;
         })}
         <text y=".1" textAnchor="middle" fontSize=".34" fontWeight="700" fill="var(--color-ink)">{total}</text>
       </svg>
-      <ul className="flex min-w-[150px] flex-1 flex-col gap-1 text-[12px]">
+      <ul className="flex min-w-[150px] flex-1 flex-col gap-0.5 text-[12px]">
         {slices.map((s) => (
-          <li key={s.key} onMouseEnter={() => setHot(s.key)} onMouseLeave={() => setHot(null)}
-            className={`flex items-center gap-2 rounded-md px-1.5 py-0.5 ${hot === s.key ? "bg-card2" : ""}`}>
-            <i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: s.color }} aria-hidden />
-            <span>{s.label}</span><b className="ml-auto pl-3 tabular-nums">{s.value}</b>
+          <li key={s.key}>
+            <button type="button" aria-pressed={selected === s.key} disabled={!onSelect}
+              onMouseEnter={() => setHover(s.key)} onMouseLeave={() => setHover(null)} onClick={() => onSelect?.(s.key)}
+              className={`flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left ${hot === s.key ? "bg-card2" : ""}`}>
+              <i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: s.color }} aria-hidden />
+              <span>{s.label}</span><b className="ml-auto pl-3 tabular-nums">{s.value}</b>
+            </button>
           </li>
         ))}
       </ul>

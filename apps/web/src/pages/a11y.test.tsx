@@ -34,6 +34,7 @@ const outstanding = {
 const overview = {
   today: "2026-11-23", home_currency: "USD", status_counts: { overdue: 4, not_due: 2, on_hold: 1, paid: 3, draft_void: 1 },
   avg_days_late: 21, overdue_invoices: 5, received_from: "2026-08-26",
+  status_items: { overdue: [{ id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", currency: "USD", exponent: 2, amount_minor: "300000", status: "Partially paid: overdue", days_late: 23 }], not_due: [], on_hold: [], paid: [], draft_void: [] },
   received: [{ currency: "USD", exponent: 2, total_minor: "150000", days: [{ date: "2026-11-10", amount_minor: "50000" }, { date: "2026-11-23", amount_minor: "100000" }] }],
 };
 
@@ -153,7 +154,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
   });
 
   it("import page inside the app shell has no violations", async () => {
-    const { container } = render(inShell(<Import />));
+    const { container } = render(inShell(<Import kind="invoices" />));
     expect(await violations(container)).toEqual([]);
   });
 

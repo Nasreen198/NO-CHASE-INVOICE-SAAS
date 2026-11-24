@@ -72,6 +72,12 @@ describe("GET /dashboard/overview", () => {
     expect(j.status_counts).toEqual({ overdue: 2, not_due: 1, on_hold: 0, paid: 1, draft_void: 1 });
     expect(j.overdue_invoices).toBe(2);
     expect(j.avg_days_late).toBe(25); // (40 + 10) / 2
+    // the donut's details: who is in each group, latest first, what is still owed (A-2 had $25 paid long ago)
+    expect(j.status_items.overdue.map((i: J) => [i.invoice_number, i.customer_name, i.amount_minor, i.days_late])).toEqual([
+      ["A-1", "Alpha", "50000", 40], ["A-2", "Alpha", "17500", 10],
+    ]);
+    expect(j.status_items.paid).toMatchObject([{ invoice_number: "C-1", currency: "INR", amount_minor: "500000" }]);
+    expect(j.status_items.draft_void.map((i: J) => i.invoice_number)).toEqual(["D-1"]);
   });
 
   it("gives money received per day and currency for the last 90 days, never mixing currencies", async () => {

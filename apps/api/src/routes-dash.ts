@@ -25,6 +25,12 @@ export const STATUS_GROUP: Record<string, StatusGroup> = {
   paid: "paid", overpaid: "paid",
   draft: "draft_void", void: "draft_void",
 };
+export interface StatusItem {
+  id: string; invoice_number: string; customer_name: string; currency: string; exponent: number;
+  amount_minor: string; status: string; days_late: number;
+}
+/** Invoices listed per status group on the dashboard (the full list is on the Invoices page). */
+export const STATUS_LIST_MAX = 50;
 /** Days of payment history the chart can show (the slider goes from 7 to 90). */
 export const RECEIVED_DAYS = 90;
 
@@ -38,12 +44,40 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
       const ev = await evaluateInvoices(tx, mm.businessId, null, ctx);
 
       const counts: Record<StatusGroup, number> = { overdue: 0, not_due: 0, on_hold: 0, paid: 0, draft_void: 0 };
+      const groupOf = new Map<string, StatusGroup>();
       let lateSum = 0;
       let lateN = 0;
-      for (const e of ev.values()) {
+      for (const [id, e] of ev) {
         const g = STATUS_GROUP[e.status.code] ?? "not_due";
         counts[g] += 1;
+        groupOf.set(id, g);
         if (e.position === "overdue" && g !== "paid" && g !== "draft_void") { lateSum += e.daysLate; lateN += 1; }
+      }
+
+      // Who is in each group (the donut's details): latest first within a group, at most STATUS_LIST_MAX each.
+      const { rows: inv } = await tx.query<{ id: string; invoice_number: string; customer_name: string; currency: string; exponent: number; balance_minor: string; total_minor: string }>(
+        `select i.id, i.invoice_number, c.name as customer_name, i.currency::text, i.currency_exponent as exponent,
+                b.balance_minor::text, i.total_minor::text
+           from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+           join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
+          where i.business_id = $1`,
+        [mm.businessId],
+      );
+      const status_items = Object.fromEntries((Object.keys(counts) as StatusGroup[]).map((g) => [g, [] as StatusItem[]])) as Record<StatusGroup, StatusItem[]>;
+      for (const r of inv) {
+        const e = ev.get(r.id);
+        const g = groupOf.get(r.id);
+        if (!e || !g) continue;
+        status_items[g].push({
+          id: r.id, invoice_number: r.invoice_number, customer_name: r.customer_name, currency: r.currency, exponent: r.exponent,
+          // paid and draft/void show the invoice total; the others show what is still owed
+          amount_minor: g === "paid" || g === "draft_void" ? r.total_minor : r.balance_minor,
+          status: e.status.label, days_late: e.daysLate,
+        });
+      }
+      for (const g of Object.keys(status_items) as StatusGroup[]) {
+        status_items[g].sort((a, b) => b.days_late - a.days_late || a.customer_name.localeCompare(b.customer_name) || a.invoice_number.localeCompare(b.invoice_number));
+        status_items[g] = status_items[g].slice(0, STATUS_LIST_MAX);
       }
 
       const from = addDays(ctx.today, -(RECEIVED_DAYS - 1));
@@ -71,6 +105,7 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
         today: ctx.today,
         home_currency: home,
         status_counts: counts,
+        status_items,
         avg_days_late: lateN ? Math.round(lateSum / lateN) : null,
         overdue_invoices: lateN,
         received_from: from,

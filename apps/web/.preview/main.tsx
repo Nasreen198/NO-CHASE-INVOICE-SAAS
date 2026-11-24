@@ -24,8 +24,8 @@ createRoot(document.getElementById("root")!).render(
         <Route path="priority" element={<Priority />} />
         <Route path="approvals" element={<Drafts />} />
         <Route path="approvals/:id" element={<DraftReview />} />
-        <Route path="import" element={<Import initial="invoices" />} />
-        <Route path="payments" element={<Import initial="payments" />} />
+        <Route path="import" element={<Import kind="invoices" />} />
+        <Route path="payments" element={<Import kind="payments" />} />
         <Route path="settings" element={<Settings />} />
       </Route>
     </Routes>

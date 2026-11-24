@@ -52,7 +52,7 @@ function Gate() {
 
 /** Viewers can read invoices but not import (FR-01 AC2); they go to the invoice list instead. */
 function ImportFor({ role, kind }: { role: string; kind: "invoices" | "payments" }) {
-  return role === "viewer" ? <Navigate to="/invoices" replace /> : <Import key={kind} initial={kind} />;
+  return role === "viewer" ? <Navigate to="/invoices" replace /> : <Import key={kind} kind={kind} />;
 }
 
 function Loading() {

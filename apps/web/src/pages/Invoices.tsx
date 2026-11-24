@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Download, Upload } from "lucide-react";
+import { Download } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, download, type InvoiceListItem, type InvoiceRow } from "../lib/api";
@@ -137,7 +137,6 @@ export function Invoices() {
             </select>
           </Field>
         </div>
-        {canWrite ? <Link to="/import" className="inline-flex items-center gap-2 rounded-lg bg-accent px-3.5 py-2 text-[13px] font-semibold text-on-accent hover:bg-accent2"><Upload size={15} /> Import CSV</Link> : null}
         <Button variant="ghost" onClick={() => download("/invoices/export.csv", "nochase-invoices.csv").catch((e) => setError(e.message))}><Download size={15} /> Export CSV</Button>
       </div>
       {loading && !items ? <p role="status" className="mb-3 text-[12.5px] text-muted">Loading invoices…</p> : null}

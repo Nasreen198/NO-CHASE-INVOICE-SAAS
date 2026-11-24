@@ -2,7 +2,7 @@
 export * from "../src/lib/api";
 const today = new Date().toISOString().slice(0, 10);
 const back = (n: number) => new Date(Date.parse(today) - n * 86400000).toISOString().slice(0, 10);
-const me = { user: { id: "u1", email: "nasreen@example.com" }, membership: { role: "admin" }, business: { id: "b1", name: "Orbit Digital (demo)", time_zone: "UTC", home_currency: "USD" } };
+const me = { user: { id: "u1", email: "nasreen@example.com", name: "Nasreen Banu" }, membership: { role: "admin" }, business: { id: "b1", name: "Orbit Digital (demo)", time_zone: "UTC", home_currency: "USD" } };
 const b = (a: string, n: number) => ({ total_minor: a, invoices: n });
 const outstanding = { today, home_currency: "USD", invoice_count: 21, currencies: [
   { currency: "USD", exponent: 2, total_minor: "1065000", invoices: 7, buckets: { not_due: b("220000", 2), d1_30: b("845000", 5), d31_60: b("0", 0), d61_90: b("0", 0), d90_plus: b("0", 0) } },
@@ -17,6 +17,17 @@ const overview = { today, home_currency: "USD", status_counts: { overdue: 10, no
     { currency: "USD", exponent: 2, total_minor: "870000", days: pays.sort((a, c) => c[0] - a[0]).map(([n, a]) => ({ date: back(n), amount_minor: a })) },
     { currency: "INR", exponent: 2, total_minor: "15000000", days: [{ date: back(12), amount_minor: "15000000" }] },
   ] };
+
+const si = (id: string, n: string, c: string, cur: string, e: number, amt: string, status: string, late: number) => ({ id, invoice_number: n, customer_name: c, currency: cur, exponent: e, amount_minor: amt, status, days_late: late });
+(overview as Record<string, unknown>).status_items = {
+  overdue: [si("i1", "NC-1006", "Orion Analytics", "EUR", 2, "980000", "Overdue (102 days)", 102), si("i2", "NC-1003", "Harbor Logistics", "GBP", 2, "420000", "Partially paid: overdue", 54),
+    si("i3", "NC-1020", "Redwood Labs", "SGD", 2, "540000", "Overdue (35 days)", 35), si("i4", "NC-1011", "Cedar Health", "AUD", 2, "300000", "Overdue (29 days)", 29),
+    si("i5", "NC-1008", "Pinecrest Legal", "USD", 2, "300000", "Overdue (24 days)", 24), si("i6", "NC-1016", "Sakura Works", "JPY", 0, "125000", "Overdue (15 days)", 15)],
+  not_due: [si("p1", "NC-1019", "Bright Media", "USD", 2, "110000", "Sent: due soon", 0)],
+  on_hold: [si("x2", "NC-1012", "Granite Works", "USD", 2, "180000", "On hold: cheque bounced", 20)],
+  paid: [si("s1", "NC-1016", "Sakura Works", "JPY", 0, "125000", "Paid", 14)],
+  draft_void: [si("d1", "NC-1021", "Maple Events", "USD", 2, "90000", "Draft", 0)],
+};
 const inv = (id: string, number: string, currency: string, exponent: number, balance_minor: string, days_late: number) => ({ id, number, currency, exponent, balance_minor, due_date: back(days_late), days_late });
 const priority = { clients: [
   ["Orion Analytics", inv("i1", "NC-1006", "EUR", 2, "980000", 102)], ["Harbor Logistics", inv("i2", "NC-1003", "GBP", 2, "420000", 54)],

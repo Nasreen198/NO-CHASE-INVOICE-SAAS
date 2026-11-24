@@ -8,6 +8,30 @@ import { cn } from "../lib/cn";
 import { applyTheme, storedTheme, type Theme } from "../lib/theme";
 import { Logo } from "./Logo";
 
+/** How each role is shown in the header. */
+export const ROLE_LABEL: Record<"admin" | "member" | "viewer", string> = { admin: "Admin", member: "Accounts team", viewer: "Viewer (read-only)" };
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+/** First name from the sign-in profile; without one, a name-like email ("nasreen@…", "nasreen.banu@…"), else none. */
+export function firstName(user: { email: string | null; name?: string | null } | undefined): string | null {
+  const full = user?.name?.trim();
+  if (full) return full.split(/\s+/)[0]!;
+  const local = user?.email?.split("@")[0]?.split(/[._+-]/)[0] ?? "";
+  if (!/^[a-z]{2,20}$/i.test(local) || /^(admin|dev|test|info|accounts?|billing|finance|team|hello|contact|user|me|office|support|ap|ar)$/i.test(local)) return null;
+  return local[0]!.toUpperCase() + local.slice(1).toLowerCase();
+}
+/** Today's date in the business's time zone, e.g. "Tue 24 Nov 2026". */
+function today(timeZone: string | undefined) {
+  try {
+    return new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone });
+  } catch {
+    return new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  }
+}
+
 /** Light/dark switch (design v7). Light is the default; the choice is remembered in this browser. */
 export function ThemeSwitch() {
   const [theme, setTheme] = useState<Theme>(() => storedTheme());
@@ -30,7 +54,7 @@ export function ThemeSwitch() {
   );
 }
 
-interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number }>; ready: boolean }
+interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number; className?: string }>; ready: boolean }
 
 /** Sidebar counts from GET /nav-counts (read-only). */
 export interface NavCounts {
@@ -42,7 +66,6 @@ interface Badge { text: string; hot: boolean; words: string }
 function badgeFor(to: string, c: NavCounts | null): Badge | null {
   if (!c) return null;
   switch (to) {
-    case "/": return c.needs_you_today ? { text: String(c.needs_you_today), hot: true, words: `${c.needs_you_today} need you today` } : null;
     case "/invoices": return { text: String(c.open_invoices), hot: false, words: `${c.open_invoices} open` };
     case "/priority": return c.ready_clients ? { text: String(c.ready_clients), hot: true, words: `${c.ready_clients} client${c.ready_clients === 1 ? "" : "s"} ready to chase` } : null;
     case "/approvals": return { text: String(c.drafts_open), hot: c.drafts_open > 0, words: `${c.drafts_open} draft${c.drafts_open === 1 ? "" : "s"} waiting${c.drafts_blocked ? `, ${c.drafts_blocked} need fixing` : ""}` };
@@ -55,10 +78,10 @@ const NAV: NavItem[] = [
   { to: "/invoices", label: "Invoices", icon: FileText, ready: true },
   { to: "/priority", label: "Priority", icon: ListOrdered, ready: true },
   { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: true },
-  { to: "/payments", label: "Payments", icon: CreditCard, ready: true },
+  { to: "/import", label: "Import invoices", icon: Upload, ready: true },
+  { to: "/payments", label: "Import payments", icon: CreditCard, ready: true },
   { to: "/clients", label: "Clients", icon: Users, ready: false },
   { to: "/replies", label: "Replies", icon: MessageSquare, ready: false },
-  { to: "/import", label: "Import CSV", icon: Upload, ready: true },
   { to: "/audit", label: "Audit log", icon: ClipboardList, ready: false },
 ];
 
@@ -77,10 +100,10 @@ function Item({ item, badge }: { item: NavItem; badge: Badge | null }) {
       to={item.to}
       end
       className={({ isActive }) =>
-        cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")
+        cn("flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")
       }
     >
-      <Icon size={16} /> {item.label}
+      <Icon size={16} className="shrink-0" /> {item.label}
       {badge ? (
         <>
           <span aria-hidden className={cn("ml-auto rounded-full px-[7px] text-[11px] tabular-nums", badge.hot ? "bg-c1 font-bold text-on-rank" : "bg-card2 text-muted")}>{badge.text}</span>
@@ -126,9 +149,9 @@ export function AppShell() {
       <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[17px] font-semibold">{me?.business?.name ?? "NoChase"}</h1>
+            <h1 className="truncate text-[17px] font-semibold">{greeting()}{firstName(me?.user) ? `, ${firstName(me?.user)}` : ""}</h1>
             <p className="truncate text-xs text-muted">
-              {me?.membership?.role ? `Signed in as ${me.user.email ?? "user"} · ${me.membership.role}` : ""}
+              {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" · ")}
             </p>
           </div>
           {/* Phones: the menu gets its own full-width row under the title, with 36 px tall buttons. */}
@@ -136,13 +159,14 @@ export function AppShell() {
           <nav className="flex w-full flex-wrap gap-2 md:hidden" aria-label="Mobile navigation">
             <NavLink to="/" end className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Dashboard</NavLink>
             <NavLink to="/invoices" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Invoices</NavLink>
-            {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import</NavLink> : null}
+            {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import invoices</NavLink> : null}
+            {me?.membership?.role !== "viewer" ? <NavLink to="/payments" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import payments</NavLink> : null}
             <NavLink to="/settings" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
             <button onClick={signOut} className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>
           <ThemeSwitch />
-          <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-c1 font-bold text-on-rank md:grid" aria-hidden>
-            {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}
+          <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-c1 font-bold text-on-rank md:grid" aria-hidden title={me?.user.email ?? undefined}>
+            {(firstName(me?.user) ?? me?.user.email ?? "N").slice(0, 1).toUpperCase()}
           </div>
         </header>
         <Outlet />

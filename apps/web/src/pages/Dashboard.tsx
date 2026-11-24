@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight, Upload } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { Panel, PanelTitle } from "../components/ui";
 import { Donut, Rings, ShareRing, Spark, Wave, type WavePoint } from "../components/charts";
 import { useAuth } from "../auth/AuthProvider";
@@ -18,10 +18,14 @@ interface NeedsYou {
   count: number;
   items: Array<{ id: string; invoice_number: string; customer_name: string; next_step: string; status: { label: string } }>;
 }
+type StatusGroup = "overdue" | "not_due" | "on_hold" | "paid" | "draft_void";
+const GROUP_LABEL: Record<StatusGroup, string> = { overdue: "Overdue", not_due: "Not due yet", on_hold: "On hold", paid: "Paid", draft_void: "Draft / void" };
+interface StatusItem { id: string; invoice_number: string; customer_name: string; currency: string; exponent: number; amount_minor: string; status: string; days_late: number }
 export interface Overview {
   today: string;
   home_currency: string;
-  status_counts: { overdue: number; not_due: number; on_hold: number; paid: number; draft_void: number };
+  status_counts: Record<StatusGroup, number>;
+  status_items: Record<StatusGroup, StatusItem[]>;
   avg_days_late: number | null;
   overdue_invoices: number;
   received_from: string;
@@ -46,10 +50,6 @@ const lateColor = (days: number) => (days >= 90 ? "var(--color-c5)" : days >= 60
 const lateText = (days: number) => (days >= 30 ? "#000000" : "var(--color-on-rank)");
 const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
-function greeting() {
-  const h = new Date().getHours();
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-}
 
 /**
  * Dashboard, design v7 (approved 2026-11-24). Everything a person needs on one page, in plain words:
@@ -59,8 +59,6 @@ function greeting() {
 export function Dashboard() {
   const { me } = useAuth();
   const home = me?.business?.home_currency ?? "USD";
-  // Viewers can't import (FR-01 AC2), so they don't get the import buttons.
-  const canImport = me?.membership?.role === "admin" || me?.membership?.role === "member";
   const [days, setDays] = useState(30);
   const [data, setData] = useState<Outstanding | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -70,6 +68,7 @@ export function Dashboard() {
   const [ageCur, setAgeCur] = useState<string | null>(null);
   const [recCur, setRecCur] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [group, setGroup] = useState<StatusGroup | null>(null);
 
   useEffect(() => {
     const fail = (k: string) => (e: unknown) => setErrors((x) => ({ ...x, [k]: err(e, "Could not load this") }));
@@ -123,24 +122,6 @@ export function Dashboard() {
 
   return (
     <div className="flex flex-col gap-2.5">
-      {/* greeting + day range */}
-      <Panel className="flex flex-wrap items-center gap-x-6 gap-y-3 py-3">
-        <div className="min-w-[220px] flex-1">
-          <h2 className="text-[16px] font-semibold">{greeting()}</h2>
-          <p className="text-xs text-muted">{data ? `Here is where your invoices stand on ${long(data.today)}.` : "Loading today's figures…"}</p>
-        </div>
-        {canImport ? (
-          <div className="flex flex-wrap gap-2">
-            <Link to="/import" className="inline-flex items-center gap-1.5 rounded-lg bg-ink px-3 py-2 text-xs font-semibold text-panel hover:opacity-90"><Upload size={14} aria-hidden /> Import invoices</Link>
-            <Link to="/payments" className="inline-flex items-center gap-1.5 rounded-lg bg-card2 px-3 py-2 text-xs font-semibold text-ink hover:bg-line"><Upload size={14} aria-hidden /> Import payments</Link>
-          </div>
-        ) : null}
-        <label className="flex items-center gap-3 rounded-[10px] bg-card px-3 py-2 text-xs text-muted">
-          <span className="whitespace-nowrap">Show the last <b className="inline-block min-w-[52px] text-ink">{days} days</b></span>
-          <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-32 accent-[var(--color-c4)] sm:w-40" aria-label="Number of days to show" />
-        </label>
-      </Panel>
-
       {/* key figures */}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <Kpi title={`Outstanding (${home})`} value={data ? fmt(homeTotal, home, homeRow?.exponent ?? 2) : "–"}
@@ -175,7 +156,7 @@ export function Dashboard() {
           ) : !needs ? (
             <p role="status" className="mt-2 text-[12px] text-muted">Loading…</p>
           ) : (
-            <p className="mt-2 text-[12px] text-muted">{hasInvoices ? "Nothing needs you today." : <>No invoices yet. <Link to="/import" className="text-accent2 underline">Import a CSV</Link> to get started.</>}</p>
+            <p className="mt-2 text-[12px] text-muted">{hasInvoices ? "Nothing needs you today." : "No invoices yet. Use Import invoices in the menu to get started."}</p>
           )}
         </section>
 
@@ -183,7 +164,7 @@ export function Dashboard() {
         <Panel>
           <PanelTitle aside="counts of invoices">Where the invoices stand</PanelTitle>
           {sc ? (
-            <Donut label="Invoices by status" slices={[
+            <Donut label="Invoices by status" selected={group} onSelect={(k) => setGroup(k === group ? null : (k as StatusGroup))} slices={[
               { key: "overdue", label: "Overdue", value: sc.overdue, color: "var(--color-c3)" },
               { key: "not_due", label: "Not due yet", value: sc.not_due, color: "var(--color-grey)" },
               { key: "on_hold", label: "On hold", value: sc.on_hold, color: "var(--color-c5)" },
@@ -191,7 +172,30 @@ export function Dashboard() {
               { key: "draft_void", label: "Draft / void", value: sc.draft_void, color: "color-mix(in srgb, var(--color-dim) 40%, transparent)" },
             ]} />
           ) : errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load this: {errors.overview}</p> : <p role="status" className="text-[12px] text-muted">Loading…</p>}
-          <p className="mt-3 text-[11px] text-dim">Counts of invoices, so currencies never mix.</p>
+          {group && overview ? (
+            <div className="mt-3 rounded-[10px] bg-card px-3 py-1" aria-live="polite">
+              <p className="flex justify-between py-1.5 text-[11px] text-dim">
+                <span>{GROUP_LABEL[group]}: {overview.status_counts[group]} invoice{overview.status_counts[group] === 1 ? "" : "s"}</span>
+                <button type="button" className="underline" onClick={() => setGroup(null)}>Close</button>
+              </p>
+              <ul className="max-h-[220px] overflow-auto text-[12px]">
+                {overview.status_items[group].map((i) => (
+                  <li key={i.id} className="flex justify-between gap-3 border-t border-line py-1.5">
+                    <Link to={`/invoices/${i.id}`} className="min-w-0 truncate"><b>{i.invoice_number}</b> {i.customer_name}</Link>
+                    <span className="shrink-0 text-right tabular-nums">
+                      {formatMoney(i.amount_minor, i.currency, i.exponent)}
+                      <span className="block text-[11px] text-muted">{i.status}</span>
+                    </span>
+                  </li>
+                ))}
+                {!overview.status_items[group].length ? <li className="border-t border-line py-2 text-muted">None.</li> : null}
+              </ul>
+              {overview.status_counts[group] > overview.status_items[group].length ? (
+                <p className="border-t border-line py-1.5 text-[11px] text-muted">Showing {overview.status_items[group].length}. <Link to="/invoices" className="text-accent2 underline">See all invoices</Link></p>
+              ) : null}
+            </div>
+          ) : null}
+          <p className="mt-3 text-[11px] text-dim">{group ? "Amounts are what is still owed (paid, draft and void show the invoice total)." : "Click a slice or a row to see who is in it."} Counts, so currencies never mix.</p>
         </Panel>
 
         {/* priority */}
@@ -246,7 +250,7 @@ export function Dashboard() {
           {!data && !errors.outstanding ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
           {data && !data.currencies.length ? (
             <div className="grid h-32 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
-              <p>{hasInvoices ? "Nothing is outstanding." : <>No invoices yet. <Link to="/import" className="text-accent2 underline">Import a CSV</Link> to see what's owed.</>}</p>
+              <p>{hasInvoices ? "Nothing is outstanding." : "No invoices yet. Use Import invoices in the menu to see what's owed."}</p>
             </div>
           ) : null}
           {data && ageRow ? (
@@ -271,7 +275,13 @@ export function Dashboard() {
 
         {/* money coming in */}
         <Panel className="lg:col-span-3">
-          <PanelTitle aside={`last ${days} days · move along the chart`}>Money coming in ({recCurrency})</PanelTitle>
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-xs font-medium text-muted">Money coming in ({recCurrency})</h2>
+            <label className="flex items-center gap-3 rounded-[10px] bg-card px-3 py-1.5 text-xs text-muted">
+              <span className="whitespace-nowrap">Show the last <b className="inline-block min-w-[52px] text-ink">{days} days</b></span>
+              <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-32 accent-[var(--color-c4)] sm:w-44" aria-label="Number of days to show (also sets the Received figure)" />
+            </label>
+          </div>
           {errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load payments: {errors.overview}</p> : null}
           {!overview && !errors.overview ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
           {overview ? (
@@ -283,7 +293,7 @@ export function Dashboard() {
                 <Wave points={points} label={`${recCurrency} received over the last ${days} days: ${fmt(receivedTotal)} in total`} />
               ) : (
                 <div className="grid h-32 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
-                  <p>No payments recorded in the last {days} days. <Link to="/payments" className="text-accent2 underline">Import payments</Link></p>
+                  <p>No payments recorded in the last {days} days.</p>
                 </div>
               )}
               <p className="mt-2 text-[11px] text-dim">The wave rises around the days money came in (dots on the bottom line). Move your mouse or finger along it to see the date, that day's payments and the total so far. Credit notes are not counted as money received.</p>

@@ -47,7 +47,8 @@ export async function warmUp(timeoutMs = 90_000): Promise<boolean> {
 }
 
 export interface Me {
-  user: { id: string; email: string | null };
+  /** name comes from the sign-in profile (full name), null when not set */
+  user: { id: string; email: string | null; name?: string | null };
   membership: { role: "admin" | "member" | "viewer" } | null;
   business: { id: string; name: string; time_zone: string; home_currency: string } | null;
 }
