@@ -27,12 +27,13 @@ const priority = { clients: [
   ["Acme Studio Ltd", inv("i9", "NC-1001", "USD", 2, "65000", 5)],
 ].map(([name, i], k) => ({ customer_id: `c${k}`, customer_name: name, rank: k + 1, reason: `${(i as { days_late: number }).days_late} days late (oldest) · no reminder sent yet`, draft_id: null, invoices: [i] })) };
 const needs = { today, payments_fresh_on: today, count: 11, items: [
-  { id: "i1", invoice_number: "NC-1006", customer_name: "Orion Analytics", next_step: "Ready to chase", status: { label: "Overdue" } },
-  { id: "x2", invoice_number: "NC-1012", customer_name: "Granite Works", next_step: "Cheque bounced", status: { label: "On hold" } },
-  { id: "i3", invoice_number: "NC-1020", customer_name: "Redwood Labs", next_step: "Add an email", status: { label: "Overdue" } },
-  { id: "x4", invoice_number: "NC-1010", customer_name: "Maple Events", next_step: "Overpaid: review", status: { label: "Paid" } },
-  { id: "x5", invoice_number: "NC-1013", customer_name: "Bright Media", next_step: "Ready to chase", status: { label: "Overdue" } },
-] };
+  ["i1", "NC-1006", "Orion Analytics", "Ready to chase"], ["h1", "NC-1012", "Granite Works", "Cheque bounced"],
+  ["i3", "NC-1020", "Redwood Labs", "Add an email"], ["p4", "NC-1010", "Maple Events", "Overpaid: review"],
+  ["i2", "NC-1003", "Harbor Logistics", "Ready to chase"], ["i4", "NC-1011", "Cedar Health", "Ready to chase"],
+  ["i5", "NC-1008", "Pinecrest Legal", "Ready to chase"], ["i6", "NC-1016", "Sakura Works", "Ready to chase"],
+  ["i7", "NC-1018", "Gulf Trading", "Ready to chase"], ["i8", "NC-1002", "Northwind Consulting", "Ready to chase"],
+  ["i9", "NC-1001", "Acme Studio Ltd", "Ready to chase"],
+].map(([id, invoice_number, customer_name, next_step]) => ({ id, invoice_number, customer_name, next_step, status: { label: "" } })) };
 const settings = { name: "Orbit Digital (demo)", time_zone: "Europe/London", home_currency: "USD", reply_to_email: "accounts@orbit.example.com",
   grace_days: 3, min_gap_days: 7, claim_check_days: 5, freshness_days: 3, escalation_after: 3, admin_only_approval: false, sending_enabled: false };
 const row = (id: string, n: string, c: string, cur: string, e: number, total: string, paid: string, due: number, life: string, status: object, next: string, late: number) => ({

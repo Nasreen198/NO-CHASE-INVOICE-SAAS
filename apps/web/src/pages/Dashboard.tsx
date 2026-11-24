@@ -69,6 +69,7 @@ export function Dashboard() {
   const [recCur, setRecCur] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [group, setGroup] = useState<StatusGroup | null>(null);
+  const [allNeeds, setAllNeeds] = useState(false);
 
   useEffect(() => {
     const fail = (k: string) => (e: unknown) => setErrors((x) => ({ ...x, [k]: err(e, "Could not load this") }));
@@ -139,18 +140,28 @@ export function Dashboard() {
       <div className="grid gap-2.5 lg:grid-cols-[1fr_1fr_1.15fr]">
         {/* needs you today */}
         <section className="rounded-[var(--radius-panel)] bg-need p-4 shadow-[inset_0_0_0_1px_var(--color-need-line)]">
-          <PanelTitle aside={<Link to="/invoices" className="text-accent2 underline">all invoices</Link>}>Needs you today</PanelTitle>
+          <PanelTitle>Needs you today</PanelTitle>
           <p className="text-[40px] font-bold leading-none tracking-tight text-c5">{needs ? needs.count : "–"}</p>
           {needs && needs.count > 0 ? (
-            <ul className="mt-3 text-[12px]">
-              {needs.items.slice(0, 4).map((i) => (
+            <ul id="needs-list" className={cn("mt-3 text-[12px]", allNeeds && "max-h-[320px] overflow-auto")}>
+              {(allNeeds ? needs.items : needs.items.slice(0, 4)).map((i) => (
                 <li key={i.id} className="flex justify-between gap-3 border-t border-need-line py-2">
                   <Link to={`/invoices/${i.id}`} className="min-w-0 truncate"><b>{i.invoice_number}</b> {i.customer_name}</Link>
                   <span className="shrink-0 text-right font-semibold text-accent2">{i.next_step}</span>
                 </li>
               ))}
-              {needs.count > 4 ? <li className="border-t border-need-line pt-2 text-muted">and {needs.count - 4} more</li> : null}
             </ul>
+          ) : null}
+          {needs && needs.count > 0 ? (
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-need-line pt-2 text-[12px]">
+              {/* Only the invoices that need a person today; the full list is on the Invoices page. */}
+              {needs.count > 4 ? (
+                <button type="button" aria-expanded={allNeeds} aria-controls="needs-list" onClick={() => setAllNeeds(!allNeeds)} className="font-semibold text-accent2 underline">
+                  {allNeeds ? "Show fewer" : `and ${needs.count - 4} more`}
+                </button>
+              ) : <span />}
+              <Link to="/invoices" className="text-muted underline hover:text-ink">Show all invoices</Link>
+            </div>
           ) : errors.needs ? (
             <p role="alert" className="mt-2 text-[12px] font-semibold text-accent2">Couldn't load this list: {errors.needs}</p>
           ) : !needs ? (
