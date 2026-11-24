@@ -114,12 +114,11 @@ main{display:flex;flex-direction:column;gap:12px;min-width:0}
 <div class="app">
   <aside class="side">
     <div class="brand" aria-label="NoChase">
-      <!-- Logo proposal: an "N" whose last stroke ends in a tick: invoices settled, no chasing. -->
+      <!-- Approved logo 15B (2026-11-24): orange N + fast-forward arrows in black (off-white in dark mode), soft peach tile. -->
       <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
-        <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f29a6e"/><stop offset="1" stop-color="#e9784a"/></linearGradient></defs>
-        <rect width="32" height="32" rx="9" fill="url(#lg)"/>
-        <path d="M9 23V9l9 11" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-        <path d="M18 20l2.6 3L26 10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x=".75" y=".75" width="30.5" height="30.5" rx="9" fill="var(--needBg)" stroke="var(--c2)" stroke-width="1.5"/>
+        <path d="M8 22V10l7 8V10" fill="none" stroke="var(--c4)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M18 11l5 5-5 5M22 11l5 5-5 5" fill="none" stroke="var(--text)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       <span class="word">No<span>Chase</span></span>
     </div>
