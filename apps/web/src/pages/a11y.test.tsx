@@ -31,6 +31,15 @@ const outstanding = {
   ],
 };
 
+const overview = {
+  today: "2026-11-23", home_currency: "USD", status_counts: { overdue: 4, not_due: 2, on_hold: 1, paid: 3, draft_void: 1 },
+  avg_days_late: 21, overdue_invoices: 5, received_from: "2026-08-26",
+  status_items: { overdue: [{ id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", currency: "USD", exponent: 2, amount_minor: "300000", status: "Partially paid: overdue", days_late: 23 }], not_due: [], on_hold: [], paid: [], draft_void: [] },
+  received: [{ currency: "USD", exponent: 2, total_minor: "150000", days: [{ date: "2026-11-10", amount_minor: "50000" }, { date: "2026-11-23", amount_minor: "100000" }] }],
+};
+
+const navCounts = { total_invoices: 2, open_invoices: 2, ready_clients: 1, drafts_open: 1, drafts_blocked: 1, payments_stale: true, payments_fresh_on: null };
+
 const invoiceList = {
   total: 2,
   items: [
@@ -75,8 +84,8 @@ vi.mock("../auth/AuthProvider", () => ({
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
-    : path === "/dashboard/outstanding" ? outstanding : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
+  api: vi.fn(async (path: string) => (path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
+    : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path === "/reminders" ? { open: [draft], recent: [] } : path.startsWith("/reminders/") ? draft : me)),
 }));
 
@@ -126,7 +135,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
 
   it("dashboard inside the app shell has no violations (with real figures)", async () => {
     const { container, findByText } = render(inShell(<Dashboard />));
-    await findByText(/Also outstanding in other currencies/);
+    await findByText(/Money coming in/);
+    await findByText("Kite Studio");
     expect(await violations(container)).toEqual([]);
   });
 
@@ -144,7 +154,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
   });
 
   it("import page inside the app shell has no violations", async () => {
-    const { container } = render(inShell(<Import />));
+    const { container } = render(inShell(<Import kind="invoices" />));
     expect(await violations(container)).toEqual([]);
   });
 

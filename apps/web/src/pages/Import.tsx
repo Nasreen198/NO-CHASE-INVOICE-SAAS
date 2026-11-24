@@ -83,8 +83,7 @@ function UpToDate() {
 }
 
 /** FR-02/FR-03/FR-04: upload a CSV, review the preview, commit only when there are 0 errors. */
-export function Import({ initial = "invoices" }: { initial?: Kind }) {
-  const [kind, setKind] = useState<Kind>(initial);
+export function Import({ kind }: { kind: Kind }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [tab, setTab] = useState<"new" | "changes" | "errors" | "warnings">("new");
   const [reasons, setReasons] = useState<Record<string, string>>({});
@@ -95,8 +94,8 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  function reset(k: Kind) {
-    setKind(k); setPreview(null); setError(null); setErrorRows([]); setDone(null); setReasons({});
+  function reset() {
+    setPreview(null); setError(null); setErrorRows([]); setDone(null); setReasons({});
     if (fileRef.current) fileRef.current.value = "";
   }
 
@@ -158,14 +157,14 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
   return (
     <div className="flex flex-col gap-2.5">
       <Panel>
-        <PanelTitle>Import CSV</PanelTitle>
-        <Tabs id="kind" label="What to import" value={kind} onChange={reset} disabled={busy} tabs={[["invoices", "Invoices and clients"], ["payments", "Payments"]]} />
-        <div id="kind-panel" role="tabpanel" aria-labelledby={`kind-tab-${kind}`}>
-        {/* Says what each tab is for: a file of many records. One payment is recorded on the Invoices page. */}
+        <PanelTitle>{kind === "invoices" ? "Import invoices" : "Import payments"}</PanelTitle>
+        <div>
+        {/* One kind per page (invoices or payments), so a file can't be imported as the wrong kind by a tab left on the other one. */}
         <p className="mt-3 rounded-lg bg-card px-3 py-2 text-[12.5px] text-ink">
           {kind === "invoices"
             ? <>Upload a file of invoices (for example an export from your accounting tool). New clients are added automatically.</>
             : <>Upload a file of payments, credit notes or bounced payments (for example a bank export). To record <b className="font-semibold">one payment</b>, use <Link to="/invoices" className="text-accent2 underline">Record payment on the Invoices page</Link>.</>}
+          {" "}<span className="text-muted">Wrong file? Nothing is saved until you confirm the preview, and a {kind === "invoices" ? "payments" : "invoices"} file shows up as errors here, so it can't be imported by mistake.</span>
         </p>
         {kind === "payments" ? <UpToDate /> : null}
         <p className="mt-3 text-[12.5px] text-muted">
@@ -257,6 +256,8 @@ export function Import({ initial = "invoices" }: { initial?: Kind }) {
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <Button variant="accent" disabled={!canCommit} onClick={() => void commit()}>Commit import</Button>
+            {/* Wrong file? Drop this preview: nothing has been saved yet. */}
+            <Button variant="ghost" disabled={busy} onClick={reset}>Cancel: nothing is saved</Button>
             <p className="text-[12px] text-dim">
               {preview.errors.length ? "Fix every error in the file and upload it again. Nothing is imported while errors exist."
                 : missingReasons ? `Give a reason for ${missingReasons} change(s).`

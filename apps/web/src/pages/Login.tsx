@@ -3,6 +3,7 @@ import { Button, ErrorNote, Field, Input } from "../components/ui";
 import { warmUp } from "../lib/api";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
+import { Logo } from "../components/Logo";
 
 type ServerState = "waking" | "ready" | "unreachable";
 
@@ -40,10 +41,7 @@ export function Login() {
   return (
     <main className="grid min-h-full place-items-center p-4">
       <div className="w-full max-w-sm">
-        <div className="mb-7 flex items-center gap-2.5 text-xl font-bold tracking-tight">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-[15px] text-white">N</span>
-          NoChase
-        </div>
+        <div className="mb-7"><Logo size={32} /></div>
         <section className="rounded-[var(--radius-panel)] bg-panel p-6">
           <h1 className="text-lg font-semibold">Sign in</h1>
           <p className="mb-5 mt-1 text-[12.5px] text-muted">Zero Chasing. Faster Payments.</p>

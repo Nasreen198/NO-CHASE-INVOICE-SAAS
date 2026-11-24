@@ -11,6 +11,7 @@ import { isMoneyCurrency } from "./currencies.js";
 import { LoggedNotFound, registerM2 } from "./routes-m2.js";
 import { registerM3 } from "./routes-m3.js";
 import { registerM4 } from "./routes-m4.js";
+import { registerDashboard } from "./routes-dash.js";
 import { recheckAllDrafts } from "./reminders.js";
 
 export type Role = "admin" | "member" | "viewer";
@@ -203,9 +204,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---- who am I ----
   app.get("/me", async (req) =>
     asUser(req, async (tx, user, m) => {
-      if (!m) return { user: { id: user.id, email: user.email ?? null }, membership: null, business: null };
+      const me = { id: user.id, email: user.email ?? null };
+      if (!m) return { user: me, membership: null, business: null };
       const { rows } = await tx.query("select id, name, time_zone, home_currency from public.businesses where id = $1", [m.businessId]);
-      return { user: { id: user.id, email: user.email ?? null }, membership: { role: m.role }, business: rows[0] ?? null };
+      return { user: me, membership: { role: m.role }, business: rows[0] ?? null };
     }),
   );
 
@@ -325,6 +327,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM3(app, { asUser, requireRole });
   // ---- Milestone 4: priority list and reminder drafts ----
   registerM4(app, { asUser, requireRole });
+  // ---- Dashboard overview (design v7): read-only counts and money received ----
+  registerDashboard(app, { asUser, requireRole });
 
   // ---- write routes built in later milestones: role guard is in place now ----
   const later: Array<[string, string, string]> = [

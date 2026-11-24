@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoChase Dashboard v5 (alternative patterns proposal)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/*
+ * Proposal v5 (2026-11-24): same balanced palette as v4 (warm ramp for lateness, teal for money in, greys),
+ * different patterns: invoice pipeline (flow), "who owes what" treemap, payments calendar heatmap,
+ * "Needs you today" checklist, plain priority list. Interactive; sample data = fixtures/demo, 24 Nov 2026.
+ */
+:root{
+  --bg:#0b0b0c; --panel:#141416; --card:#1b1b1e; --card2:#222226; --line:#2a2a2f;
+  --text:#f3f3f4; --muted:#8b8b93; --dim:#82828b;
+  --w1:#ffd2b8; --w2:#ffa673; --w3:#ff7a45; --w4:#ff4d1a; --w5:#c2360f;
+  --teal:#4fb8a8; --grey:#5a5a63; --r:14px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.45 Inter,system-ui,sans-serif}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--w3);outline-offset:2px;border-radius:6px}
+.app{display:grid;grid-template-columns:210px 1fr;gap:10px;padding:10px;min-height:100vh}
+.side{background:var(--panel);border-radius:var(--r);padding:22px 14px;display:flex;flex-direction:column;gap:2px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;margin-bottom:22px}
+.logo i{width:26px;height:26px;border-radius:7px;background:var(--w4);display:grid;place-items:center;font-style:normal;color:#111;font-size:14px}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;color:var(--muted)}
+.nav a.on{background:var(--card2);color:var(--text)}
+.nav .n{margin-left:auto;font-size:11px;background:var(--card2);color:var(--text);padding:0 7px;border-radius:20px}
+.nav .n.hot{background:var(--w4);color:#111;font-weight:700}
+.foot{margin-top:auto;font-size:11px;color:var(--dim);padding:10px}
+main{display:flex;flex-direction:column;gap:10px;min-width:0}
+.top{background:var(--panel);border-radius:var(--r);padding:16px 18px;display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.top h1{font-size:17px;font-weight:600}.top p{color:var(--muted);font-size:12px}
+.stats{margin-left:auto;display:flex;gap:22px;flex-wrap:wrap}
+.stat small{display:block;color:var(--dim);font-size:11px}.stat b{font-size:18px;font-weight:600}
+.card{background:var(--panel);border-radius:var(--r);padding:16px;min-width:0}
+.card h3{font-size:12px;font-weight:500;color:var(--muted);margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card h3 span{color:var(--dim);font-size:11px;font-weight:400}
+.row{display:grid;grid-template-columns:1.6fr 1fr;gap:10px}
+.row2{display:grid;grid-template-columns:1.25fr 1fr;gap:10px}
+/* pipeline */
+.pipe{display:flex;align-items:stretch;gap:0}
+.stage{flex:1;position:relative;padding:14px 12px 12px 22px;text-align:left;background:var(--card);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 50%,calc(100% - 14px) 100%,0 100%,14px 50%);margin-right:-6px;transition:filter .15s}
+.stage:first-child{clip-path:polygon(0 0,calc(100% - 14px) 0,100% 50%,calc(100% - 14px) 100%,0 100%);border-radius:10px 0 0 10px;padding-left:14px}
+.stage:last-child{clip-path:polygon(0 0,100% 0,100% 100%,0 100%,14px 50%);border-radius:0 10px 10px 0;margin-right:0}
+.stage b{display:block;font-size:24px;font-weight:700}.stage small{color:var(--muted);font-size:11.5px}
+.stage .sub{display:block;font-size:11px;margin-top:2px}
+.stage:hover{filter:brightness(1.18)}.stage[aria-pressed=true]{outline:2px solid var(--text);outline-offset:-2px}
+.list{margin-top:12px;background:var(--card);border-radius:10px;padding:4px 12px;font-size:12px;display:none}
+.list.on{display:block}
+.list p{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line)}
+.list p:first-child{border-top:0}
+/* checklist */
+.check li{list-style:none;display:grid;grid-template-columns:20px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:12.5px}
+.check li:first-child{border-top:0}
+.box{width:18px;height:18px;border-radius:5px;border:1.5px solid var(--w3);display:grid;place-items:center;color:#111;font-size:12px;font-weight:700}
+.check li.done .box{background:var(--teal);border-color:var(--teal)}
+.check li.done span{color:var(--dim);text-decoration:line-through}
+.tag{font-size:10.5px;padding:2px 8px;border-radius:20px;background:rgba(255,122,69,.14);color:var(--w2);white-space:nowrap}
+.prog{height:6px;background:var(--card2);border-radius:4px;overflow:hidden;margin:2px 0 10px}.prog i{display:block;height:100%;background:var(--teal);transition:width .3s}
+/* treemap */
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chip{padding:5px 10px;border-radius:20px;background:var(--card);color:var(--muted);font-size:12px}
+.chip[aria-pressed=true]{background:var(--w1);color:#1a0700;font-weight:600}
+.tree{position:relative;height:230px;border-radius:10px;overflow:hidden;background:var(--card)}
+.tile{position:absolute;padding:8px 10px;border:2px solid var(--panel);border-radius:8px;color:#1a0700;overflow:hidden;cursor:pointer;transition:filter .15s}
+.tile:hover{filter:brightness(1.12)}
+.tile b{display:block;font-size:12.5px}.tile small{font-size:11px;opacity:.85}
+.tile.dark{color:#f3f3f4}
+.scale{display:flex;gap:10px;align-items:center;font-size:11px;color:var(--dim);margin-top:8px;flex-wrap:wrap}
+.scale i{display:inline-block;width:22px;height:8px;border-radius:2px;margin-right:4px;vertical-align:middle}
+/* heatmap */
+.heat{display:grid;grid-template-columns:28px repeat(5,1fr);gap:5px;font-size:10.5px;color:var(--dim)}
+.cell{height:30px;border-radius:5px;background:var(--card);cursor:pointer;position:relative}
+.cell:hover{outline:1.5px solid var(--text)}
+.heat .wk{text-align:center}
+.tip{position:fixed;pointer-events:none;background:#000;border:1px solid var(--line);color:var(--text);font-size:12px;padding:7px 10px;border-radius:8px;opacity:0;transition:opacity .1s;z-index:9;max-width:240px}
+.prow{display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.prow:first-child{border-top:0}
+.rk{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;color:#111}
+.prow p{font-weight:600;font-size:12.5px}.prow small{display:block;color:var(--muted);font-weight:400;font-size:11.5px}
+.btn{background:var(--w4);color:#111;font-weight:700;font-size:11.5px;padding:6px 10px;border-radius:8px}
+.note{font-size:10.5px;color:var(--dim);margin-top:10px}
+@media (max-width:1100px){.row,.row2{grid-template-columns:1fr}}
+@media (max-width:820px){.app{grid-template-columns:1fr}.side{display:none}.stats{margin-left:0}.pipe{flex-direction:column;gap:6px}.stage,.stage:first-child,.stage:last-child{clip-path:none;border-radius:10px;margin:0}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="logo"><i>N</i>NoChase</div>
+    <nav class="nav">
+      <a class="on">Dashboard</a><a>Invoices <span class="n">21</span></a><a>Priority <span class="n hot">9</span></a><a>Approvals <span class="n">0</span></a>
+      <a>Payments</a><a>Clients</a><a>Replies</a><a>Import CSV</a><a>Audit log</a>
+    </nav>
+    <div class="foot">Demo mode · test inboxes only · synthetic data</div>
+  </aside>
+
+  <main>
+    <header class="top">
+      <div><h1>Good morning, Nasreen</h1><p>Orbit Digital · Admin · Tue 24 Nov 2026</p></div>
+      <div class="stats">
+        <div class="stat"><small>Outstanding (USD)</small><b>$10,650.00</b></div>
+        <div class="stat"><small>Overdue</small><b style="color:var(--w3)">79%</b></div>
+        <div class="stat"><small>Received, 30 days</small><b style="color:var(--teal)">$4,700.00</b></div>
+        <div class="stat"><small>Average days late</small><b>32</b></div>
+      </div>
+    </header>
+
+    <section class="card">
+      <h3>Invoice pipeline <span>click a stage to see its invoices</span></h3>
+      <div class="pipe" id="pipe"></div>
+      <div class="list" id="pipeList"></div>
+    </section>
+
+    <section class="row">
+      <div class="card">
+        <h3>Who owes what <span>size = amount · colour = how late · click a tile</span></h3>
+        <div class="chips" id="cur" role="group" aria-label="Currency"></div>
+        <div class="tree" id="tree"></div>
+        <div class="scale"><span><i style="background:#5a5a63"></i>Not due</span><span><i style="background:#ffd2b8"></i>1–30</span><span><i style="background:#ffa673"></i>31–60</span><span><i style="background:#ff7a45"></i>61–90</span><span><i style="background:#c2360f"></i>90+ days</span></div>
+        <p class="note">One currency at a time: amounts are never converted or added across currencies.</p>
+      </div>
+      <div class="card">
+        <h3>Needs you today <span id="needCount">0 of 6 done</span></h3>
+        <div class="prog"><i id="needProg" style="width:0%"></i></div>
+        <ul class="check" id="check"></ul>
+        <p class="note">Tick items as you handle them (mockup: ticks reset on reload).</p>
+      </div>
+    </section>
+
+    <section class="row2">
+      <div class="card">
+        <h3>Priority <span>most urgent first</span></h3>
+        <div id="prio"></div>
+      </div>
+      <div class="card">
+        <h3>Payments received (USD) <span>last 5 weeks · hover a day</span></h3>
+        <div class="heat" id="heat"></div>
+        <div class="scale"><span>Less</span><i style="background:#1b1b1e"></i><i style="background:rgba(79,184,168,.3)"></i><i style="background:rgba(79,184,168,.6)"></i><i style="background:#4fb8a8"></i><span>More</span></div>
+        <p class="note">Each square is a weekday. Darker teal = more money received that day.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const tip = document.getElementById("tip");
+const showTip = (e, html) => { tip.innerHTML = html; tip.style.left = (e.clientX + 14) + "px"; tip.style.top = (e.clientY + 14) + "px"; tip.style.opacity = 1; };
+const hideTip = () => { tip.style.opacity = 0; };
+const BCOL = ["#5a5a63", "#ffd2b8", "#ffa673", "#ff7a45", "#c2360f"];
+
+// ---- pipeline ----
+const STAGES = [
+  ["Not due yet", 4, "#2a2a2f", "", ["NC-1001 Acme Studio Ltd","INV-1001 Example Client Ltd","NC-1008 Sunrise Retail","NC-1002 Brightline Media"]],
+  ["Overdue", 10, "#3a2219", "ready to chase: 8", ["NC-1006 Orion Analytics","NC-1005 Harbor Logistics","NC-1020 Redwood Labs","NC-1011 Cedar Health","NC-1007 Pinecrest Legal","NC-1013 Sakura Works","NC-1014 Gulf Trading","NC-1004 Northwind Consulting","NC-1018 Acme Studio Ltd","NC-1003 Kite Design"]],
+  ["Promised", 0, "#33281c", "", []],
+  ["On hold", 1, "#3a1c12", "bounced cheque", ["NC-1012 Granite Works"]],
+  ["Paid", 4, "#16302b", "1 overpaid", ["NC-1009 Bluewave Tech","NC-1010 Maple Events (overpaid)","NC-1015 Willow Studio","NC-1019 Quill Publishing"]],
+];
+const pipe = document.getElementById("pipe"); let stageSel = null;
+STAGES.forEach((s, i) => {
+  const b = document.createElement("button"); b.className = "stage"; b.style.background = s[2]; b.setAttribute("aria-pressed", "false");
+  b.innerHTML = `<small>${s[0]}</small><b>${s[1]}</b><span class="sub" style="color:${i === 4 ? "var(--teal)" : i === 1 || i === 3 ? "var(--w2)" : "var(--dim)"}">${s[3] || "&nbsp;"}</span>`;
+  b.onclick = () => {
+    stageSel = stageSel === i ? null : i;
+    [...pipe.children].forEach((x, j) => x.setAttribute("aria-pressed", j === stageSel));
+    const l = document.getElementById("pipeList");
+    if (stageSel === null) { l.className = "list"; return; }
+    l.className = "list on"; l.innerHTML = s[4].length ? s[4].map((n) => `<p><span>${n}</span><span>${s[0]}</span></p>`).join("") : `<p><span>No invoices are ${s[0].toLowerCase()} right now.</span></p>`;
+  };
+  pipe.appendChild(b);
+});
+
+// ---- treemap (squarified-ish: slice and dice by area) ----
+const AGE = {
+  USD: { fmt: "$", inv: [["Pinecrest Legal","NC-1007",3000,1],["Northwind Consulting","NC-1004",2500,1],["Granite Works","NC-1012",1500,1],["Acme Studio Ltd","NC-1001 + NC-1018",1850,1],["Example Client Ltd","INV-1001",1000,0],["Kite Design","NC-1003",800,1]] },
+  INR: { fmt: "₹", inv: [["Brightline Media","NC-1002",350000,0],["Sunrise Retail","NC-1008",250000,0]] },
+  EUR: { fmt: "€", inv: [["Orion Analytics","NC-1006",9800,4]] },
+  GBP: { fmt: "£", inv: [["Harbor Logistics","NC-1005",4200,2]] },
+  SGD: { fmt: "SGD ", inv: [["Redwood Labs","NC-1020",5400,2]] },
+  AUD: { fmt: "A$", inv: [["Cedar Health","NC-1011",3000,1]] },
+  JPY: { fmt: "¥", dec: 0, inv: [["Sakura Works","NC-1013",125000,1]] },
+  KWD: { fmt: "KWD ", dec: 3, inv: [["Gulf Trading","NC-1014",310.5,1]] },
+};
+const money = (c, v) => AGE[c].fmt + v.toLocaleString("en-US", { minimumFractionDigits: AGE[c].dec ?? 2, maximumFractionDigits: AGE[c].dec ?? 2 });
+let cur = "USD";
+const curBox = document.getElementById("cur");
+for (const c of Object.keys(AGE)) {
+  const b = document.createElement("button"); b.className = "chip"; b.textContent = c; b.setAttribute("aria-pressed", c === cur);
+  b.onclick = () => { cur = c; curBox.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.textContent === c)); drawTree(); };
+  curBox.appendChild(b);
+}
+function layout(items, x, y, w, h, out) {
+  if (!items.length) return;
+  if (items.length === 1) { out.push({ ...items[0], x, y, w, h }); return; }
+  const total = items.reduce((s, i) => s + i.v, 0);
+  let acc = 0, k = 0;
+  while (k < items.length - 1 && (acc + items[k].v) / total < 0.5) acc += items[k++].v;
+  if (k === 0) acc = items[k++].v;
+  const f = acc / total;
+  if (w >= h) { layout(items.slice(0, k), x, y, w * f, h, out); layout(items.slice(k), x + w * f, y, w * (1 - f), h, out); }
+  else { layout(items.slice(0, k), x, y, w, h * f, out); layout(items.slice(k), x, y + h * f, w, h * (1 - f), out); }
+}
+function drawTree() {
+  const tree = document.getElementById("tree"); tree.innerHTML = "";
+  const items = AGE[cur].inv.map((v) => ({ name: v[0], ref: v[1], v: v[2], b: v[3] })).sort((a, b) => b.v - a.v);
+  const out = []; layout(items, 0, 0, 100, 100, out);
+  for (const t of out) {
+    const d = document.createElement("div"); d.className = "tile" + (t.b === 0 || t.b === 4 ? " dark" : "");
+    Object.assign(d.style, { left: t.x + "%", top: t.y + "%", width: t.w + "%", height: t.h + "%", background: BCOL[t.b] });
+    d.innerHTML = t.w > 14 && t.h > 22 ? `<b>${t.name}</b><small>${money(cur, t.v)}</small>` : "";
+    d.onmousemove = (e) => showTip(e, `<b>${t.name}</b><br>${t.ref}<br>${money(cur, t.v)} · ${["not due", "1–30 days late", "31–60 days late", "61–90 days late", "90+ days late"][t.b]}`);
+    d.onmouseleave = hideTip;
+    tree.appendChild(d);
+  }
+}
+drawTree();
+
+// ---- needs-you-today checklist ----
+const NEEDS = [
+  ["NC-1006 Orion Analytics", "Ready to chase"], ["NC-1005 Harbor Logistics", "Ready to chase"], ["NC-1012 Granite Works", "Cheque bounced"],
+  ["NC-1020 Redwood Labs", "Add an email"], ["NC-1010 Maple Events", "Overpaid: review"], ["NC-1011 Cedar Health", "Ready to chase"],
+];
+const check = document.getElementById("check");
+NEEDS.forEach((n) => {
+  const li = document.createElement("li");
+  li.innerHTML = `<button class="box" aria-label="Mark ${n[0]} done"></button><span>${n[0]}</span><span class="tag">${n[1]}</span>`;
+  li.querySelector("button").onclick = () => {
+    li.classList.toggle("done"); li.querySelector(".box").textContent = li.classList.contains("done") ? "✓" : "";
+    const done = check.querySelectorAll(".done").length;
+    document.getElementById("needCount").textContent = `${done} of ${NEEDS.length} done`;
+    document.getElementById("needProg").style.width = `${(done / NEEDS.length) * 100}%`;
+  };
+  check.appendChild(li);
+});
+
+// ---- priority: plain list ----
+const lateColor = (d) => (d > 90 ? "#c2360f" : d > 60 ? "#ff4d1a" : d > 30 ? "#ff7a45" : d > 10 ? "#ffa673" : "#ffd2b8");
+const PRIO = [["Orion Analytics","€9,800.00",102],["Harbor Logistics","£4,200.00",54],["Redwood Labs","SGD 5,400.00",35],["Cedar Health","A$3,000.00",29],["Pinecrest Legal","$3,000.00",24],["Sakura Works","¥125,000",15]];
+document.getElementById("prio").innerHTML = PRIO.map((p, i) => `<div class="prow"><span class="rk" style="background:${lateColor(p[2])}">${i + 1}</span><p>${p[0]}<small>${p[1]} · ${p[2]} days late</small></p><span class="btn">Prepare</span></div>`).join("");
+
+// ---- payments calendar heatmap (weekdays × 5 weeks) ----
+const heat = document.getElementById("heat");
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+const WEEKS = ["20 Oct", "27 Oct", "3 Nov", "10 Nov", "17 Nov"];
+const PAY = { "3-0": 1800, "3-3": 950, "4-0": 550, "4-2": 1000, "1-2": 300, "2-1": 450, "4-4": 400, "0-3": 200 };
+heat.insertAdjacentHTML("beforeend", `<span></span>` + WEEKS.map((w) => `<span class="wk">${w}</span>`).join(""));
+DAYS.forEach((d, di) => {
+  heat.insertAdjacentHTML("beforeend", `<span style="align-self:center">${d}</span>`);
+  WEEKS.forEach((w, wi) => {
+    const v = PAY[`${wi}-${di}`] || 0;
+    const c = document.createElement("span"); c.className = "cell";
+    c.style.background = v ? `rgba(79,184,168,${0.25 + 0.75 * (v / 1800)})` : "";
+    c.onmousemove = (e) => showTip(e, `<b>${d}, week of ${w}</b><br>${v ? "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2 }) + " received" : "Nothing received"}`);
+    c.onmouseleave = hideTip;
+    heat.appendChild(c);
+  });
+});
+</script>
+</body>
+</html>

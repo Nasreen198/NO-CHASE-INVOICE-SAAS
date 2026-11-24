@@ -4,8 +4,8 @@ import { cn } from "../lib/cn";
 
 type Variant = "primary" | "accent" | "ghost";
 const variants: Record<Variant, string> = {
-  primary: "bg-ink text-[#111] hover:bg-white",
-  accent: "bg-accent text-on-accent hover:bg-accent2",
+  primary: "bg-ink text-panel hover:opacity-90",
+  accent: "bg-accent text-on-accent hover:opacity-90",
   ghost: "bg-card2 text-ink hover:bg-line",
 };
 
