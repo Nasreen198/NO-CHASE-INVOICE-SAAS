@@ -204,7 +204,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---- who am I ----
   app.get("/me", async (req) =>
     asUser(req, async (tx, user, m) => {
-      const me = { id: user.id, email: user.email ?? null, name: displayName(user) };
+      const me = { id: user.id, email: user.email ?? null };
       if (!m) return { user: me, membership: null, business: null };
       const { rows } = await tx.query("select id, name, time_zone, home_currency from public.businesses where id = $1", [m.businessId]);
       return { user: me, membership: { role: m.role }, business: rows[0] ?? null };
@@ -357,13 +357,4 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   );
 
   return app;
-}
-
-/** The person's name from their sign-in profile (Supabase user_metadata: full_name or name), for the greeting. Null when not set. */
-export function displayName(user: AuthUser): string | null {
-  const meta = user.claims.user_metadata as Record<string, unknown> | undefined;
-  const raw = meta?.full_name ?? meta?.name;
-  if (typeof raw !== "string") return null;
-  const name = raw.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80);
-  return name || null;
 }

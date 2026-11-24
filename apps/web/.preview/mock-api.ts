@@ -18,16 +18,6 @@ const overview = { today, home_currency: "USD", status_counts: { overdue: 10, no
     { currency: "INR", exponent: 2, total_minor: "15000000", days: [{ date: back(12), amount_minor: "15000000" }] },
   ] };
 
-const si = (id: string, n: string, c: string, cur: string, e: number, amt: string, status: string, late: number) => ({ id, invoice_number: n, customer_name: c, currency: cur, exponent: e, amount_minor: amt, status, days_late: late });
-(overview as Record<string, unknown>).status_items = {
-  overdue: [si("i1", "NC-1006", "Orion Analytics", "EUR", 2, "980000", "Overdue (102 days)", 102), si("i2", "NC-1003", "Harbor Logistics", "GBP", 2, "420000", "Partially paid: overdue", 54),
-    si("i3", "NC-1020", "Redwood Labs", "SGD", 2, "540000", "Overdue (35 days)", 35), si("i4", "NC-1011", "Cedar Health", "AUD", 2, "300000", "Overdue (29 days)", 29),
-    si("i5", "NC-1008", "Pinecrest Legal", "USD", 2, "300000", "Overdue (24 days)", 24), si("i6", "NC-1016", "Sakura Works", "JPY", 0, "125000", "Overdue (15 days)", 15)],
-  not_due: [si("p1", "NC-1019", "Bright Media", "USD", 2, "110000", "Sent: due soon", 0)],
-  on_hold: [si("x2", "NC-1012", "Granite Works", "USD", 2, "180000", "On hold: cheque bounced", 20)],
-  paid: [si("s1", "NC-1016", "Sakura Works", "JPY", 0, "125000", "Paid", 14)],
-  draft_void: [si("d1", "NC-1021", "Maple Events", "USD", 2, "90000", "Draft", 0)],
-};
 const inv = (id: string, number: string, currency: string, exponent: number, balance_minor: string, days_late: number) => ({ id, number, currency, exponent, balance_minor, due_date: back(days_late), days_late });
 const priority = { clients: [
   ["Orion Analytics", inv("i1", "NC-1006", "EUR", 2, "980000", 102)], ["Harbor Logistics", inv("i2", "NC-1003", "GBP", 2, "420000", 54)],
@@ -50,14 +40,56 @@ const row = (id: string, n: string, c: string, cur: string, e: number, total: st
   total_minor: total, paid_minor: paid, credit_minor: "0", reversed_minor: "0", credit_reversed_minor: "0", balance_minor: String(BigInt(total) - BigInt(paid)),
   issue_date: back(due + 30), due_date: back(due), po_number: null, lifecycle: life, status, reason: "No reason recorded", next_step: next,
   review_date: today, needs_you_today: next !== "Nothing to do", chase: { allowed: life === "open", reason: "" }, position: late ? "overdue" : "not_due", days_late: late, active_holds: [] });
-const invoiceList = { total: 6, limit: 100, offset: 0, items: [
+const invoiceList = { total: 21, limit: 100, offset: 0, items: [
   row("i1", "NC-1006", "Orion Analytics", "EUR", 2, "980000", "0", 102, "open", { code: "overdue", label: "Overdue (102 days)", tone: "accent" }, "Ready to chase", 102),
   row("i2", "NC-1003", "Harbor Logistics", "GBP", 2, "520000", "100000", 54, "open", { code: "partially_paid_overdue", label: "Partially paid: overdue", tone: "accent" }, "Ready to chase", 54),
-  row("x2", "NC-1012", "Granite Works", "USD", 2, "180000", "0", 20, "open", { code: "on_hold", label: "On hold: cheque bounced", tone: "warn" }, "Cheque bounced", 20),
+  row("i3", "NC-1020", "Redwood Labs", "SGD", 2, "540000", "0", 35, "open", { code: "overdue", label: "Overdue (35 days)", tone: "accent" }, "Add an email", 35),
+  row("i4", "NC-1011", "Cedar Health", "AUD", 2, "300000", "0", 29, "open", { code: "overdue", label: "Overdue (29 days)", tone: "accent" }, "Ready to chase", 29),
+  row("i5", "NC-1008", "Pinecrest Legal", "USD", 2, "300000", "0", 24, "open", { code: "overdue", label: "Overdue (24 days)", tone: "accent" }, "Ready to chase", 24),
+  row("i6", "NC-1016", "Sakura Works", "JPY", 0, "125000", "0", 15, "open", { code: "overdue", label: "Overdue (15 days)", tone: "accent" }, "Ready to chase", 15),
+  row("i7", "NC-1018", "Gulf Trading", "KWD", 3, "310500", "0", 12, "open", { code: "overdue", label: "Overdue (12 days)", tone: "accent" }, "Ready to chase", 12),
+  row("i8", "NC-1002", "Northwind Consulting", "USD", 2, "250000", "0", 11, "open", { code: "overdue", label: "Overdue (11 days)", tone: "accent" }, "Ready to chase", 11),
   row("i9", "NC-1001", "Acme Studio Ltd", "USD", 2, "65000", "0", 5, "open", { code: "overdue", label: "Overdue (5 days)", tone: "accent" }, "Ready to chase", 5),
-  row("p1", "NC-1019", "Bright Media", "USD", 2, "110000", "0", -10, "open", { code: "sent", label: "Sent: due soon", tone: "neutral" }, "Nothing to do", 0),
-  row("s1", "NC-1016", "Sakura Works", "JPY", 0, "125000", "125000", 14, "settled", { code: "paid", label: "Paid", tone: "ok" }, "Nothing to do", 14),
+  row("i10", "NC-1013", "Bright Media", "USD", 2, "230000", "0", 4, "open", { code: "overdue", label: "Overdue (4 days)", tone: "accent" }, "Ready to chase", 4),
+  row("n1", "NC-1019", "Bright Media", "USD", 2, "110000", "0", -10, "open", { code: "sent", label: "Sent: due soon", tone: "neutral" }, "Nothing to do", 0),
+  row("n2", "NC-1022", "Lumen Retail", "USD", 2, "60000", "0", -14, "open", { code: "sent", label: "Sent: due soon", tone: "neutral" }, "Nothing to do", 0),
+  row("n3", "NC-1023", "Kite Studio", "INR", 2, "15000000", "0", -20, "open", { code: "sent", label: "Sent: due soon", tone: "neutral" }, "Nothing to do", 0),
+  row("n4", "NC-1024", "Harbor Logistics", "EUR", 2, "75000", "0", -25, "open", { code: "sent", label: "Sent: due soon", tone: "neutral" }, "Nothing to do", 0),
+  row("h1", "NC-1012", "Granite Works", "USD", 2, "180000", "0", 20, "open", { code: "on_hold", label: "On hold: cheque bounced", tone: "warn" }, "Cheque bounced", 20),
+  row("p1", "NC-1004", "Sakura Works", "JPY", 0, "98000", "98000", 40, "settled", { code: "paid", label: "Paid", tone: "ok" }, "Nothing to do", 0),
+  row("p2", "NC-1005", "Acme Studio Ltd", "USD", 2, "120000", "120000", 33, "settled", { code: "paid", label: "Paid", tone: "ok" }, "Nothing to do", 0),
+  row("p3", "NC-1007", "Kite Studio", "INR", 2, "15000000", "15000000", 30, "settled", { code: "paid", label: "Paid", tone: "ok" }, "Nothing to do", 0),
+  row("p4", "NC-1010", "Maple Events", "USD", 2, "90000", "95000", 18, "settled", { code: "overpaid", label: "Paid: overpaid, needs review", tone: "warn" }, "Overpaid: review", 0),
+  row("d1", "NC-1021", "Maple Events", "USD", 2, "45000", "0", -30, "draft", { code: "draft", label: "Draft", tone: "neutral" }, "Nothing to do", 0),
+  row("v1", "NC-1009", "Lumen Retail", "USD", 2, "30000", "0", 60, "void", { code: "void", label: "Void", tone: "neutral" }, "Nothing to do", 0),
 ] };
+// the donut's details come from the same 21 invoices
+const GROUP: Record<string, string> = Object.fromEntries([
+  ["i1", "overdue"],
+  ["i2", "overdue"],
+  ["i3", "overdue"],
+  ["i4", "overdue"],
+  ["i5", "overdue"],
+  ["i6", "overdue"],
+  ["i7", "overdue"],
+  ["i8", "overdue"],
+  ["i9", "overdue"],
+  ["i10", "overdue"],
+  ["n1", "not_due"],
+  ["n2", "not_due"],
+  ["n3", "not_due"],
+  ["n4", "not_due"],
+  ["h1", "on_hold"],
+  ["p1", "paid"],
+  ["p2", "paid"],
+  ["p3", "paid"],
+  ["p4", "paid"],
+  ["d1", "draft_void"],
+  ["v1", "draft_void"],
+]);
+(overview as Record<string, unknown>).status_items = Object.fromEntries(["overdue", "not_due", "on_hold", "paid", "draft_void"].map((g) => [g,
+  invoiceList.items.filter((i) => GROUP[i.id] === g).map((i) => ({ id: i.id, invoice_number: i.invoice_number, customer_name: i.customer_name, currency: i.currency,
+    exponent: i.currency_exponent, amount_minor: g === "paid" || g === "draft_void" ? i.total_minor : i.balance_minor, status: (i.status as { label: string }).label, days_late: i.days_late }))]));
 const detail = { ...invoiceList.items[1], customer_id: "c1",
   holds: [{ id: "h1", type: "claimed_paid", reason: "Client says paid; reference UTR 1", until: back(-3), created_at: back(2) }],
   dispute: { id: "d1", reason: "rate", note: "12 hours, not 14", created_at: back(1) }, promise: null,
@@ -78,7 +110,7 @@ Orbit Digital`, template_name: "first", template_label: "First reminder",
   created_at: today, updated_at: today, content_hash: "x" };
 const ready = { ...draft, id: "r2", customer_name: "Acme Studio Ltd", status: "ready", block_reason: null, checks: { ok: true, problems: [], warnings: [] }, subject: "Payment reminder: NC-1001 (Orbit Digital)" };
 export const warmUp = async () => true;
-const navCounts = { needs_you_today: 11, open_invoices: 21, ready_clients: 9, drafts_open: 2, drafts_blocked: 1, payments_stale: true, payments_fresh_on: back(5) };
+const navCounts = { needs_you_today: 11, total_invoices: 21, open_invoices: 15, ready_clients: 9, drafts_open: 2, drafts_blocked: 1, payments_stale: true, payments_fresh_on: back(5) };
 export async function api<T>(path: string): Promise<T> {
   const r = path === "/nav-counts" ? navCounts : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/priority" ? priority
     : path === "/needs-you-today" ? needs : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList

@@ -101,6 +101,7 @@ describe("GET /nav-counts", () => {
     const r = await call(viewer, "GET", "/nav-counts");
     expect(r.statusCode).toBe(200);
     const j: J = r.json();
+    expect(j.total_invoices).toBe(5); // the same number the Invoices page lists under "All"
     expect(j.open_invoices).toBe(3); // A-1, A-2, B-1 (C-1 paid, D-1 draft)
     expect(j.ready_clients).toBe(1); // Alpha: both overdue invoices, one client
     expect(j).toMatchObject({ drafts_open: 0, drafts_blocked: 0, payments_stale: false, payments_fresh_on: today });
