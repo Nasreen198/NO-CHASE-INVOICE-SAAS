@@ -127,7 +127,7 @@ export function DraftReview() {
 
       <Panel>
         <PanelTitle aside="from your records, at the time of the draft">Invoices in this reminder</PanelTitle>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[520px] text-left text-[12.5px] tabular-nums">
             <caption className="sr-only">Invoices and amounts in this reminder</caption>
             <thead className="text-[11px] text-dim"><tr>{["Invoice", "Invoiced", "Received", "Balance", "Due", "Late"].map((h) => <th key={h} scope="col" className="py-1.5 pr-3 font-medium">{h}</th>)}</tr></thead>

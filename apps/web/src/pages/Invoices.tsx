@@ -148,7 +148,7 @@ export function Invoices() {
         </div>
       ) : null}
       {items && items.length > 0 ? (
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[900px] border-collapse text-left text-[12.5px]">
             <caption className="sr-only">Invoices with their balance in each invoice's own currency</caption>
             <thead className="text-[11px] text-dim">

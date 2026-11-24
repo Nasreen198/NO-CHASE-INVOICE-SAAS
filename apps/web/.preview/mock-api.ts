@@ -2,7 +2,7 @@
 export * from "../src/lib/api";
 const today = new Date().toISOString().slice(0, 10);
 const back = (n: number) => new Date(Date.parse(today) - n * 86400000).toISOString().slice(0, 10);
-const me = { user: { id: "u1", email: "nasreen@example.com", name: "Nasreen Banu" }, membership: { role: "admin" }, business: { id: "b1", name: "Orbit Digital (demo)", time_zone: "UTC", home_currency: "USD" } };
+const me = { user: { id: "u1", email: "sam.rivera@example.com", name: "Sam Rivera" }, membership: { role: "admin" }, business: { id: "b1", name: "Orbit Digital (demo)", time_zone: "UTC", home_currency: "USD" } };
 const b = (a: string, n: number) => ({ total_minor: a, invoices: n });
 const outstanding = { today, home_currency: "USD", invoice_count: 21, currencies: [
   { currency: "USD", exponent: 2, total_minor: "1065000", invoices: 7, buckets: { not_due: b("220000", 2), d1_30: b("845000", 5), d31_60: b("0", 0), d61_90: b("0", 0), d90_plus: b("0", 0) } },
@@ -111,7 +111,7 @@ Orbit Digital`, template_name: "first", template_label: "First reminder",
   created_at: today, updated_at: today, content_hash: "x" };
 const ready = { ...draft, id: "r2", customer_name: "Acme Studio Ltd", status: "ready", block_reason: null, checks: { ok: true, problems: [], warnings: [] }, subject: "Payment reminder: NC-1001 (Orbit Digital)" };
 export const warmUp = async () => true;
-const navCounts = { needs_you_today: 11, total_invoices: 21, open_invoices: 15, ready_clients: 9, drafts_open: 2, drafts_blocked: 1, payments_stale: true, payments_fresh_on: back(5) };
+const navCounts = { total_invoices: 21, open_invoices: 15, ready_clients: 9, drafts_open: 2, drafts_blocked: 1, payments_stale: true, payments_fresh_on: back(5) };
 export async function api<T>(path: string): Promise<T> {
   const r = path === "/nav-counts" ? navCounts : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/priority" ? priority
     : path === "/needs-you-today" ? needs : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList

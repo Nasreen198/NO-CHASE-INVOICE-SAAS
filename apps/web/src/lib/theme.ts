@@ -12,6 +12,7 @@ export function storedTheme(): Theme {
 
 export function applyTheme(t: Theme, remember = true) {
   document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "dark" ? "#0b0b0c" : "#f5f4f1");
   if (remember) {
     try { localStorage.setItem(KEY, t); } catch { /* private window: still works for this visit */ }
   }

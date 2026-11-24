@@ -14,6 +14,7 @@ let owner: ReturnType<typeof ownerPool>;
 type U = Awaited<ReturnType<typeof createUser>>;
 let admin: U, viewer: U, other: U, outsider: U;
 let today = "";
+let biz = "";
 const HEAD = "invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type J = any;
@@ -32,9 +33,9 @@ beforeAll(async () => {
   app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000 });
   await app.ready();
   [admin, viewer, other, outsider] = (await Promise.all(["dash-admin", "dash-viewer", "dash-other", "dash-outsider"].map((l) => createUser(l)))) as [U, U, U, U];
-  const biz = (await call(admin, "POST", "/businesses", { name: "Orbit Digital", time_zone: "UTC", home_currency: "USD" })).json().business.id;
+  biz = (await call(admin, "POST", "/businesses", { name: "Orbit Digital", time_zone: "UTC", home_currency: "USD" })).json().business.id;
   await owner.query("insert into memberships (user_id, business_id, role) values ($1,$2,'viewer')", [viewer.id, biz]);
-  await call(other, "POST", "/businesses", { name: "Other Co", time_zone: "UTC", home_currency: "USD" });
+  const otherBiz = (await call(other, "POST", "/businesses", { name: "Other Co", time_zone: "UTC", home_currency: "USD" })).json().business.id;
   today = (await owner.query("select (now() at time zone 'UTC')::date::text d")).rows[0].d;
   const d = (n: number) => owner.query(`select (now()::date - ${n})::text d`).then((x) => x.rows[0].d as string);
   const [d40, d10, f10, d200] = await Promise.all([d(40), d(10), d(-10), d(200)]);
@@ -44,16 +45,25 @@ beforeAll(async () => {
     `B-1,Beta,AP,ap@beta.example.com,USD,300.00,,${f10},,,`,      // not due yet
     `C-1,Gamma,AP,ap@gamma.example.com,INR,5000.00,,${d10},,,`,  // paid in full
     `D-1,Delta,,,USD,50.00,,,,,draft`,
+    `E-1,Epsilon,AP,ap@epsilon.example.com,USD,80.00,,${d40},,,`, // 40 days past due but on hold (missing PO)
   ].join("\n"));
-  await commit(admin, "/imports/payments", ["invoice_number,amount,currency,paid_on,reference",
-    `A-1,400.00,USD,${d10},BANK-1`,
-    `A-1,100.00,USD,${today},BANK-2`,
-    `C-1,5000.00,INR,${today},BANK-3`,
-    `A-2,25.00,USD,${d200},OLD-1`,                                 // older than 90 days: not in the chart
+  await commit(admin, "/imports/payments", ["invoice_number,amount,currency,paid_on,reference,kind",
+    `A-1,400.00,USD,${d10},BANK-1,payment`,
+    `A-1,100.00,USD,${today},BANK-2,payment`,
+    `C-1,5000.00,INR,${today},BANK-3,payment`,
+    `A-2,25.00,USD,${d200},OLD-1,payment`,                         // older than 90 days: not in the chart
+    `B-1,30.00,USD,${d10},BANK-4,payment`,                         // paid, then bounced today (reversal)
   ].join("\n"));
+  await commit(admin, "/imports/payments", `invoice_number,amount,currency,paid_on,reference,kind\nB-1,30.00,USD,${today},BOUNCE-4,reversal`);
+  const e1 = (await owner.query("select id from invoices where business_id = $1 and invoice_number = 'E-1'", [biz])).rows[0].id;
+  expect((await call(admin, "POST", `/invoices/${e1}/holds`, { type: "missing_po" })).statusCode).toBe(201);
   // other business's money must never show up
   await commit(other, "/imports/invoices", [HEAD, `X-1,Xeno,AP,ap@xeno.example.com,USD,999.00,,${d10},,,`].join("\n"));
   await commit(other, "/imports/payments", `invoice_number,amount,currency,paid_on,reference\nX-1,999.00,USD,${today},X`);
+  // the other business has an open reminder draft: it must not count in ours
+  await commit(other, "/imports/invoices", [HEAD, `X-2,Xeno,AP,ap@xeno.example.com,USD,500.00,,${d40},,,`].join("\n"));
+  const xeno = (await owner.query("select id from customers where name = 'Xeno' and business_id = $1", [otherBiz])).rows[0].id;
+  expect((await call(other, "POST", "/reminders/generate", { customer_id: xeno })).statusCode).toBeLessThan(300);
 });
 
 afterAll(async () => {
@@ -69,9 +79,11 @@ describe("GET /dashboard/overview", () => {
     const j: J = r.json();
     expect(j.today).toBe(today);
     expect(j.home_currency).toBe("USD");
-    expect(j.status_counts).toEqual({ overdue: 2, not_due: 1, on_hold: 0, paid: 1, draft_void: 1 });
+    expect(j.status_counts).toEqual({ overdue: 2, not_due: 0, on_hold: 2, paid: 1, draft_void: 1 }); // B-1: the bounced payment puts it on hold (M3 rule)
+    // the same invoices as the donut's Overdue: E-1 is 40 days past due but on hold, so it is not counted (audit V8-04)
     expect(j.overdue_invoices).toBe(2);
     expect(j.avg_days_late).toBe(25); // (40 + 10) / 2
+    expect(j.status_items.on_hold.map((i: J) => i.invoice_number)).toEqual(["E-1", "B-1"]); // most days late first
     // the donut's details: who is in each group, latest first, what is still owed (A-2 had $25 paid long ago)
     expect(j.status_items.overdue.map((i: J) => [i.invoice_number, i.customer_name, i.amount_minor, i.days_late])).toEqual([
       ["A-1", "Alpha", "50000", 40], ["A-2", "Alpha", "17500", 10],
@@ -84,9 +96,9 @@ describe("GET /dashboard/overview", () => {
     const j: J = (await call(admin, "GET", "/dashboard/overview")).json();
     expect(j.received.map((c: J) => c.currency)).toEqual(["USD", "INR"]); // home currency first
     const usd = j.received[0];
-    expect(usd.total_minor).toBe("50000"); // 400 + 100; the 200-day-old payment and the other business are left out
-    expect(usd.days).toHaveLength(2);
-    expect(usd.days.at(-1)).toEqual({ date: today, amount_minor: "10000" });
+    // 400 + 30 ten days ago; today 100 - 30 (bounced); the 200-day-old payment and the other business are left out
+    expect(usd.total_minor).toBe("50000");
+    expect(usd.days).toEqual([{ date: (await owner.query("select (now()::date - 10)::text d")).rows[0].d, amount_minor: "43000" }, { date: today, amount_minor: "7000" }]);
     expect(j.received[1]).toMatchObject({ currency: "INR", exponent: 2, total_minor: "500000" });
   });
 
@@ -101,10 +113,10 @@ describe("GET /nav-counts", () => {
     const r = await call(viewer, "GET", "/nav-counts");
     expect(r.statusCode).toBe(200);
     const j: J = r.json();
-    expect(j.total_invoices).toBe(5); // the same number the Invoices page lists under "All"
-    expect(j.open_invoices).toBe(3); // A-1, A-2, B-1 (C-1 paid, D-1 draft)
+    expect(j.total_invoices).toBe(6); // the same number the Invoices page lists under "All"
+    expect(j.open_invoices).toBe(4); // A-1, A-2, B-1, E-1 (C-1 paid, D-1 draft)
     expect(j.ready_clients).toBe(1); // Alpha: both overdue invoices, one client
     expect(j).toMatchObject({ drafts_open: 0, drafts_blocked: 0, payments_stale: false, payments_fresh_on: today });
-    expect(j.needs_you_today).toBeGreaterThanOrEqual(1);
+    expect(j).not.toHaveProperty("needs_you_today"); // not shown in the sidebar, so not computed (audit V8-12)
   });
 });

@@ -38,7 +38,7 @@ const overview = {
   received: [{ currency: "USD", exponent: 2, total_minor: "150000", days: [{ date: "2026-11-10", amount_minor: "50000" }, { date: "2026-11-23", amount_minor: "100000" }] }],
 };
 
-const navCounts = { needs_you_today: 1, total_invoices: 2, open_invoices: 2, ready_clients: 1, drafts_open: 1, drafts_blocked: 1, payments_stale: true, payments_fresh_on: null };
+const navCounts = { total_invoices: 2, open_invoices: 2, ready_clients: 1, drafts_open: 1, drafts_blocked: 1, payments_stale: true, payments_fresh_on: null };
 
 const invoiceList = {
   total: 2,

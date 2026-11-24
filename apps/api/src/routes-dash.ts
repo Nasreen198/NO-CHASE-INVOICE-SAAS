@@ -51,10 +51,11 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
         const g = STATUS_GROUP[e.status.code] ?? "not_due";
         counts[g] += 1;
         groupOf.set(id, g);
-        if (e.position === "overdue" && g !== "paid" && g !== "draft_void") { lateSum += e.daysLate; lateN += 1; }
+        // the same invoices as the donut's "Overdue" (on-hold, disputed and promised invoices are counted there instead)
+        if (g === "overdue") { lateSum += e.daysLate; lateN += 1; }
       }
 
-      // Who is in each group (the donut's details): latest first within a group, at most STATUS_LIST_MAX each.
+      // Who is in each group (the donut's details): most days late first, then client and invoice number; at most STATUS_LIST_MAX each.
       const { rows: inv } = await tx.query<{ id: string; invoice_number: string; customer_name: string; currency: string; exponent: number; balance_minor: string; total_minor: string }>(
         `select i.id, i.invoice_number, c.name as customer_name, i.currency::text, i.currency_exponent as exponent,
                 b.balance_minor::text, i.total_minor::text
@@ -120,12 +121,7 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
       const ctx = await businessContext(tx, mm.businessId);
       const ev = await evaluateInvoices(tx, mm.businessId, null, ctx);
-      let needsYou = 0;
-      const readyIds: string[] = [];
-      for (const [id, e] of ev) {
-        if (e.needsYouToday) needsYou += 1;
-        if (e.chase.allowed) readyIds.push(id);
-      }
+      const readyIds = [...ev.entries()].filter(([, e]) => e.chase.allowed).map(([id]) => id);
       const { rows } = await tx.query<{ total_invoices: number; open_invoices: number; ready_clients: number; drafts_open: number; drafts_blocked: number }>(
         `select (select count(*)::int from public.invoices where business_id = $1) as total_invoices,
                 (select count(*)::int from public.invoices where business_id = $1 and lifecycle = 'open') as open_invoices,
@@ -136,7 +132,6 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
       );
       const fresh = ctx.paymentsFreshOn;
       return {
-        needs_you_today: needsYou,
         ...rows[0]!,
         payments_stale: !fresh || daysBetween(fresh, ctx.today) > ctx.settings.freshnessDays,
         payments_fresh_on: fresh,

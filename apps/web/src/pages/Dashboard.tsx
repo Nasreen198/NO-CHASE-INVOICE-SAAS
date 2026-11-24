@@ -50,7 +50,6 @@ const lateColor = (days: number) => (days >= 90 ? "var(--color-c5)" : days >= 60
 const lateText = (days: number) => (days >= 30 ? "#000000" : "var(--color-on-rank)");
 const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
-
 /**
  * Dashboard, design v7 (approved 2026-11-24). Everything a person needs on one page, in plain words:
  * key figures, what needs them today, where the invoices stand, who to chase first, what is owed by age,
@@ -93,21 +92,23 @@ export function Dashboard() {
     let run = 0n;
     return Array.from({ length: days }, (_, k) => {
       const date = addDays(overview.today, k - days + 1);
-      const amt = BigInt(map.get(date) ?? "0");
+      const raw = map.get(date);
+      const amt = BigInt(raw ?? "0");
       run += amt;
-      return { date, amt, run };
+      return { date, amt, run, had: raw !== undefined };
     });
   }, [overview, recRow, days]);
   const exp = recRow?.exponent ?? homeRow?.exponent ?? 2;
   const fmt = (v: bigint, cur = recCurrency, e = exp) => formatMoney(v.toString(), cur, e);
   const receivedTotal = series.at(-1)?.run ?? 0n;
+  const hasReversal = series.some((s) => s.amt < 0n);
   const points: WavePoint[] = series.map((s) => ({
     label: short(s.date),
     value: Number(s.amt > 0n ? s.amt : 0n),
     tip: (
       <>
         <b>{long(s.date)}</b><br />
-        {s.amt > 0n ? `${fmt(s.amt)} received that day` : "Nothing received that day"}<br />
+        {s.amt > 0n ? `${fmt(s.amt)} received that day` : s.amt < 0n ? `${fmt(s.amt)} that day (a bounced payment taken back)` : s.had ? "Payments and reversals cancelled out that day" : "Nothing received that day"}<br />
         <span className="opacity-75">Total so far: {fmt(s.run)}</span>
       </>
     ),
@@ -128,10 +129,10 @@ export function Dashboard() {
         <Kpi title={`Outstanding (${home})`} value={data ? fmt(homeTotal, home, homeRow?.exponent ?? 2) : "–"}
           note={data ? `${homeRow?.invoices ?? 0} invoice${homeRow?.invoices === 1 ? "" : "s"}${others ? ` · ${others} other currenc${others === 1 ? "y" : "ies"}` : ""}` : errors.outstanding ?? "Loading…"} />
         <Kpi title="Overdue" value={homeTotal > 0n ? `${Math.round(overdueShare * 100)}%` : "–"} valueClass="text-accent2"
-          note={homeRow ? `${fmt(overdueMinor, home, homeRow.exponent)} of ${fmt(homeTotal, home, homeRow.exponent)}` : "Nothing owed"}
+          note={!data ? errors.outstanding ?? "Loading…" : homeRow ? `${fmt(overdueMinor, home, homeRow.exponent)} of ${fmt(homeTotal, home, homeRow.exponent)}` : `Nothing owed in ${home}`}
           side={homeTotal > 0n ? <ShareRing share={overdueShare} /> : null} />
         <Kpi title={`Received (${recCurrency})`} value={overview ? fmt(receivedTotal) : "–"} valueClass="text-ok"
-          note={overview ? `last ${days} days` : errors.overview ?? "Loading…"}
+          note={overview ? `last ${days} days${hasReversal ? " · after bounced payments" : ""}` : errors.overview ?? "Loading…"}
           side={<Spark values={spark} color="var(--color-teal)" fill="color-mix(in srgb, var(--color-teal) 16%, transparent)" />} />
         <Kpi title="Average days late" value={overview?.avg_days_late != null ? String(overview.avg_days_late) : "–"}
           note={overview ? (overview.overdue_invoices ? `across ${overview.overdue_invoices} overdue invoice${overview.overdue_invoices === 1 ? "" : "s"}` : "Nothing is overdue") : errors.overview ?? "Loading…"} />
@@ -184,9 +185,9 @@ export function Dashboard() {
             ]} />
           ) : errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load this: {errors.overview}</p> : <p role="status" className="text-[12px] text-muted">Loading…</p>}
           {group && overview ? (
-            <div className="mt-3 rounded-[10px] bg-card px-3 py-1" aria-live="polite">
+            <div className="mt-3 rounded-[10px] bg-card px-3 py-1">
               <p className="flex justify-between py-1.5 text-[11px] text-dim">
-                <span>{GROUP_LABEL[group]}: {overview.status_counts[group]} invoice{overview.status_counts[group] === 1 ? "" : "s"}</span>
+                <span aria-live="polite">{GROUP_LABEL[group]}: {overview.status_counts[group]} invoice{overview.status_counts[group] === 1 ? "" : "s"}</span>
                 <button type="button" className="underline" onClick={() => setGroup(null)}>Close</button>
               </p>
               <ul className="max-h-[220px] overflow-auto text-[12px]">
@@ -300,8 +301,22 @@ export function Dashboard() {
               {overview.received.length > 1 ? (
                 <div className="mb-2"><CurrencyChips list={overview.received.map((r) => r.currency)} value={recCurrency} onChange={setRecCur} label="Currency for money coming in" /></div>
               ) : null}
-              {receivedTotal > 0n ? (
+              {series.some((s) => s.had) ? (
+                <>
                 <Wave points={points} label={`${recCurrency} received over the last ${days} days: ${fmt(receivedTotal)} in total`} />
+                <details className="mt-2 text-[12px] text-muted">
+                  <summary className="cursor-pointer select-none text-[11px] underline">Show the payment days as a list</summary>
+                  <table className="mt-1 w-full max-w-md text-left tabular-nums">
+                    <caption className="sr-only">{recCurrency} payments by day, last {days} days</caption>
+                    <thead><tr className="text-[11px] text-dim"><th scope="col" className="py-1 font-medium">Date</th><th scope="col" className="py-1 text-right font-medium">That day</th><th scope="col" className="py-1 text-right font-medium">Total so far</th></tr></thead>
+                    <tbody>
+                      {series.filter((s) => s.had).map((s) => (
+                        <tr key={s.date} className="border-t border-line text-ink"><td className="py-1">{long(s.date)}</td><td className="py-1 text-right">{fmt(s.amt)}</td><td className="py-1 text-right">{fmt(s.run)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
+                </>
               ) : (
                 <div className="grid h-32 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
                   <p>No payments recorded in the last {days} days.</p>
@@ -335,7 +350,7 @@ function CurrencyChips({ list, value, onChange, label }: { list: string[]; value
     <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
       {list.map((c) => (
         <button key={c} type="button" aria-pressed={c === value} onClick={() => onChange(c)}
-          className={cn("rounded-full px-2.5 py-1 text-xs", c === value ? "bg-ink font-semibold text-panel" : "bg-card text-muted hover:text-ink")}>
+          className={cn("min-h-7 rounded-full px-2.5 py-1 text-xs", c === value ? "bg-ink font-semibold text-panel" : "bg-card text-muted hover:text-ink")}>
           {c}
         </button>
       ))}
