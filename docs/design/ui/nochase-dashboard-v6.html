@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoChase Dashboard v6 (all-in-one, plain language)</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/*
+ * Proposal v6 (2026-11-24): the dashboard as the one place to work, understandable by anyone.
+ * Every card is a plain question; a summary sentence on top; actions right where the information is
+ * (no need to open Invoices / Priority / Approvals). Palette as v4/v5: warm ramp = late/attention, teal = money in.
+ * Mockup only: buttons show what would happen. Sample data = fixtures/demo, 24 Nov 2026.
+ */
+:root{
+  --bg:#0b0b0c; --panel:#141416; --card:#1b1b1e; --card2:#222226; --line:#2a2a2f;
+  --text:#f3f3f4; --muted:#8b8b93; --dim:#82828b;
+  --w1:#ffd2b8; --w2:#ffa673; --w3:#ff7a45; --w4:#ff4d1a; --w5:#c2360f; --teal:#4fb8a8; --grey:#5a5a63; --r:14px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:13px/1.5 Inter,system-ui,sans-serif}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--w3);outline-offset:2px;border-radius:6px}
+.app{display:grid;grid-template-columns:200px 1fr;gap:10px;padding:10px;min-height:100vh}
+.side{background:var(--panel);border-radius:var(--r);padding:22px 14px;display:flex;flex-direction:column;gap:2px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:19px;margin-bottom:22px}
+.logo i{width:26px;height:26px;border-radius:7px;background:var(--w4);display:grid;place-items:center;font-style:normal;color:#111;font-size:14px}
+.nav a{display:flex;padding:8px 10px;border-radius:9px;color:var(--muted)}.nav a.on{background:var(--card2);color:var(--text)}
+.side small{margin-top:auto;color:var(--dim);font-size:11px;padding:10px}
+main{display:flex;flex-direction:column;gap:10px;min-width:0}
+/* hero */
+.hero{background:var(--panel);border-radius:var(--r);padding:18px 20px;display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center}
+.hero h1{font-size:20px;font-weight:700;letter-spacing:-.3px}
+.hero p{color:var(--muted);font-size:14px;margin-top:4px;max-width:760px}
+.hero p b{color:var(--text)}.hero p .o{color:var(--w2)}.hero p .t{color:var(--teal)}
+.search{position:relative;width:300px}
+.search input{width:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px 10px 34px;color:var(--text)}
+.search input::placeholder{color:var(--dim)}
+.search svg{position:absolute;left:11px;top:11px}
+.results{position:absolute;top:44px;left:0;right:0;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:4px;display:none;z-index:5}
+.results.on{display:block}
+.results button{display:flex;justify-content:space-between;width:100%;padding:8px 10px;border-radius:7px;text-align:left;font-size:12.5px}
+.results button:hover{background:var(--card)}
+.results span{color:var(--muted)}
+/* quick actions */
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.qa{background:var(--panel);border-radius:var(--r);padding:14px 16px;text-align:left;display:flex;gap:12px;align-items:center;transition:background .15s}
+.qa:hover{background:var(--card2)}
+.qa .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;font-size:16px;font-weight:700}
+.qa b{display:block;font-size:13px}.qa small{color:var(--muted);font-size:11.5px}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:10px}
+.card{background:var(--panel);border-radius:var(--r);padding:16px 18px;min-width:0}
+.q{font-size:15px;font-weight:600;letter-spacing:-.2px}
+.hint{color:var(--dim);font-size:11.5px;margin:2px 0 12px}
+.card.attn{box-shadow:inset 0 0 0 1px rgba(255,77,26,.55)}
+/* to-do rows with actions */
+.item{border-top:1px solid var(--line)}
+.item>button{width:100%;display:grid;grid-template-columns:auto 1fr auto 14px;gap:12px;align-items:center;padding:10px 0;text-align:left}
+.dotc{width:10px;height:10px;border-radius:50%}
+.item p{font-size:13px;font-weight:600}.item p small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.pill{font-size:11px;padding:3px 9px;border-radius:20px;white-space:nowrap;font-weight:600}
+.chev{color:var(--dim);transition:transform .2s}.item.open .chev{transform:rotate(90deg)}
+.acts{display:none;gap:8px;flex-wrap:wrap;padding:0 0 12px 22px}
+.item.open .acts{display:flex}
+.act{font-size:12px;font-weight:600;padding:7px 11px;border-radius:9px;background:var(--card2)}
+.act.main{background:var(--w4);color:#111}
+.act.good{background:var(--teal);color:#06231f}
+.more{margin-top:8px;font-size:12px;color:var(--w2)}
+/* owed */
+.owed{display:grid;grid-template-columns:170px 1fr;gap:18px;align-items:center}
+.big{font-size:30px;font-weight:700;letter-spacing:-.6px}
+.split{display:flex;height:12px;border-radius:7px;overflow:hidden;background:var(--card2);margin:8px 0}
+.split i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.chip{padding:5px 10px;border-radius:20px;background:var(--card);color:var(--muted);font-size:12px}
+.chip[aria-pressed=true]{background:var(--w1);color:#1a0700;font-weight:600}
+/* pipeline */
+.pipe{display:flex;gap:0}
+.stage{flex:1;padding:12px 10px 10px 20px;text-align:left;background:var(--card);clip-path:polygon(0 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,0 100%,12px 50%);margin-right:-5px}
+.stage:first-child{clip-path:polygon(0 0,calc(100% - 12px) 0,100% 50%,calc(100% - 12px) 100%,0 100%);border-radius:10px 0 0 10px;padding-left:12px}
+.stage:last-child{clip-path:polygon(0 0,100% 0,100% 100%,0 100%,12px 50%);border-radius:0 10px 10px 0;margin-right:0}
+.stage b{display:block;font-size:22px}.stage small{font-size:11.5px;color:var(--muted)}
+.stage[aria-pressed=true]{outline:2px solid var(--text);outline-offset:-2px}
+.list{margin-top:10px;background:var(--card);border-radius:10px;padding:4px 12px;font-size:12px;display:none}
+.list.on{display:block}
+.list p{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line)}.list p:first-child{border-top:0}
+/* money in */
+.heat{display:grid;grid-template-columns:28px repeat(5,1fr);gap:5px;font-size:10.5px;color:var(--dim)}
+.cell{height:26px;border-radius:5px;background:var(--card)}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--text);color:#111;padding:10px 16px;border-radius:10px;font-weight:600;font-size:12.5px;opacity:0;transition:opacity .2s;max-width:90vw;text-align:center}
+.tip{position:fixed;pointer-events:none;background:#000;border:1px solid var(--line);color:var(--text);font-size:12px;padding:7px 10px;border-radius:8px;opacity:0;z-index:9}
+@media (max-width:1100px){.grid{grid-template-columns:1fr}.quick{grid-template-columns:1fr 1fr}.hero{grid-template-columns:1fr}.search{width:100%}}
+@media (max-width:820px){.app{grid-template-columns:1fr}.side{display:none}.owed{grid-template-columns:1fr}.pipe{flex-direction:column;gap:6px}.stage,.stage:first-child,.stage:last-child{clip-path:none;border-radius:10px;margin:0}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="logo"><i>N</i>NoChase</div>
+    <nav class="nav"><a class="on">Home</a><a>Invoices</a><a>Clients</a><a>Import</a><a>Settings</a></nav>
+    <small>Everything you need daily is on Home. The other pages are for the full lists.</small>
+  </aside>
+
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Good morning, Nasreen</h1>
+        <p>You're owed <b>$10,650.00</b> (plus 6 other currencies). <b class="o">8 clients are ready for a reminder</b>, 1 cheque bounced and 1 client needs an email address. <span class="t">$4,700.00 came in</span> in the last 30 days.</p>
+      </div>
+      <div class="search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#82828b" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" placeholder="Find an invoice or client…" aria-label="Find an invoice or client">
+        <div class="results" id="results"></div>
+      </div>
+    </section>
+
+    <section class="quick" aria-label="Quick actions">
+      <button class="qa" data-msg="Opens the import: upload your invoices CSV (template provided)."><span class="ic" style="background:var(--card2)">⇪</span><span><b>Import invoices</b><small>From your accounting tool or a spreadsheet</small></span></button>
+      <button class="qa" data-msg="Opens 'Record a payment': pick the invoice, amount and date."><span class="ic" style="background:rgba(79,184,168,.18);color:var(--teal)">+</span><span><b>Record a payment</b><small>Money came in? Add it here</small></span></button>
+      <button class="qa" data-msg="Prepares one checked reminder per ready client (8 drafts). Nothing is sent without your approval."><span class="ic" style="background:rgba(255,77,26,.18);color:var(--w3)">✉</span><span><b>Prepare reminders</b><small>8 clients are ready</small></span></button>
+      <button class="qa" data-msg="Marks your payment records as up to date, so reminders can go out."><span class="ic" style="background:var(--card2)">✓</span><span><b>Payments are up to date</b><small>Last updated today</small></span></button>
+    </section>
+
+    <section class="grid">
+      <div class="card attn">
+        <div class="q">What needs me today?</div>
+        <div class="hint">Things only a person can decide. Tap one to act on it right here.</div>
+        <div id="todo"></div>
+        <div class="more">+ 5 more ready to chase · see "Who should I chase first?"</div>
+      </div>
+
+      <div class="card">
+        <div class="q">Who should I chase first?</div>
+        <div class="hint">Ranked by how late, then how much. The number colour gets deeper the later it is.</div>
+        <div id="chase"></div>
+      </div>
+
+      <div class="card">
+        <div class="q">How much am I owed?</div>
+        <div class="hint">Money still unpaid, one currency at a time (we never convert or add up different currencies).</div>
+        <div class="owed">
+          <div><div class="big" id="owedBig">$10,650.00</div><div style="color:var(--muted);font-size:12px" id="owedSub">7 invoices · 79% is late</div></div>
+          <div>
+            <div class="split" id="split"></div>
+            <div class="legend"><span><i style="background:#5a5a63"></i>Not due yet</span><span><i style="background:#ffd2b8"></i>1–30 days late</span><span><i style="background:#ffa673"></i>31–60</span><span><i style="background:#ff7a45"></i>61–90</span><span><i style="background:#c2360f"></i>90+ days late</span></div>
+          </div>
+        </div>
+        <div class="chips" id="cur" role="group" aria-label="Currency"></div>
+      </div>
+
+      <div class="card">
+        <div class="q">Where do my invoices stand?</div>
+        <div class="hint">Every invoice is in one of these steps. Tap a step to see which ones.</div>
+        <div class="pipe" id="pipe"></div>
+        <div class="list" id="pipeList"></div>
+      </div>
+
+      <div class="card" style="grid-column:1/-1">
+        <div class="q">Did money come in?</div>
+        <div class="hint">Payments you recorded in the last 5 weeks (USD). Darker = more money that day. Hover a square.</div>
+        <div class="heat" id="heat"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<div class="tip" id="tip"></div>
+
+<script>
+const toast = (m) => { const t = document.getElementById("toast"); t.textContent = m + " (Mockup)"; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => (t.style.opacity = 0), 2400); };
+document.querySelectorAll("[data-msg]").forEach((b) => (b.onclick = () => toast(b.dataset.msg)));
+const tip = document.getElementById("tip");
+const showTip = (e, h) => { tip.innerHTML = h; tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY + 14 + "px"; tip.style.opacity = 1; };
+const hideTip = () => (tip.style.opacity = 0);
+const lateColor = (d) => (d > 90 ? "#c2360f" : d > 60 ? "#ff4d1a" : d > 30 ? "#ff7a45" : d > 10 ? "#ffa673" : "#ffd2b8");
+
+// ---- what needs me today: each with its own buttons ----
+const TODO = [
+  ["#ff4d1a", "Orion Analytics · NC-1006", "€9,800.00, 102 days late. No reminder sent yet.", "Ready to chase", ["Prepare reminder", "Client says paid", "Record a promise"]],
+  ["#c2360f", "Granite Works · NC-1012", "Their $1,500.00 cheque bounced. Check before chasing.", "Cheque bounced", ["Checked, release the hold", "Record a payment"]],
+  ["#ffa673", "Redwood Labs · NC-1020", "SGD 5,400.00 late, but there's no email to send to.", "Add an email", ["Add a billing email"]],
+  ["#4fb8a8", "Maple Events · NC-1010", "They paid $50.00 too much.", "Overpaid", ["Mark as reviewed"]],
+];
+const todo = document.getElementById("todo");
+TODO.forEach((t, i) => {
+  const d = document.createElement("div"); d.className = "item";
+  d.innerHTML = `<button aria-expanded="false"><span class="dotc" style="background:${t[0]}"></span><p>${t[1]}<small>${t[2]}</small></p><span class="pill" style="background:${t[0]}22;color:${t[0] === "#4fb8a8" ? "#4fb8a8" : "#ffa673"}">${t[3]}</span><span class="chev">›</span></button>
+    <div class="acts">${t[4].map((a, j) => `<span class="act ${j === 0 ? (t[0] === "#4fb8a8" ? "good" : "main") : ""}" role="button" tabindex="0">${a}</span>`).join("")}</div>`;
+  d.querySelector("button").onclick = () => { const o = d.classList.toggle("open"); d.querySelector("button").setAttribute("aria-expanded", o); };
+  d.querySelectorAll(".act").forEach((a) => (a.onclick = () => toast(`${a.textContent} for ${t[1].split(" · ")[0]}`)));
+  todo.appendChild(d);
+  if (i === 0) d.classList.add("open");
+});
+
+// ---- who to chase first ----
+const CHASE = [["Orion Analytics","€9,800.00",102],["Harbor Logistics","£4,200.00",54],["Cedar Health","A$3,000.00",29],["Pinecrest Legal","$3,000.00 · part-paid",24],["Sakura Works","¥125,000",15],["Gulf Trading","KWD 310.500",12]];
+document.getElementById("chase").innerHTML = CHASE.map((c, i) => `<div class="item"><button><span class="pill" style="background:${lateColor(c[2])};color:#111;width:24px;text-align:center;padding:3px 0">${i + 1}</span><p>${c[0]}<small>${c[1]} · ${c[2]} days late</small></p><span class="act main" role="button" tabindex="0" data-c="${c[0]}">Prepare</span><span></span></button></div>`).join("");
+document.querySelectorAll("#chase .act").forEach((a) => (a.onclick = (e) => { e.stopPropagation(); toast(`Prepares a checked reminder for ${a.dataset.c}. You approve it before anything is sent.`); }));
+
+// ---- how much am I owed (one currency at a time) ----
+const OWED = {
+  USD: ["$", [2200, 8450, 0, 0, 0], 7], INR: ["₹", [600000, 0, 0, 0, 0], 2], EUR: ["€", [0, 0, 0, 0, 9800], 1], GBP: ["£", [0, 0, 4200, 0, 0], 1],
+  SGD: ["SGD ", [0, 0, 5400, 0, 0], 1], AUD: ["A$", [0, 3000, 0, 0, 0], 1], JPY: ["¥", [0, 125000, 0, 0, 0], 1, 0], KWD: ["KWD ", [0, 310.5, 0, 0, 0], 1, 3],
+};
+const COL = ["#5a5a63", "#ffd2b8", "#ffa673", "#ff7a45", "#c2360f"], NAMES = ["Not due yet", "1–30 days late", "31–60 days late", "61–90 days late", "90+ days late"];
+let cur = "USD";
+const fm = (c, v) => OWED[c][0] + v.toLocaleString("en-US", { minimumFractionDigits: OWED[c][3] ?? 2, maximumFractionDigits: OWED[c][3] ?? 2 });
+function drawOwed() {
+  const [, b, n] = OWED[cur]; const tot = b.reduce((s, v) => s + v, 0);
+  document.getElementById("owedBig").textContent = fm(cur, tot);
+  document.getElementById("owedSub").textContent = `${n} invoice${n === 1 ? "" : "s"} · ${Math.round(((tot - b[0]) / tot) * 100)}% is late`;
+  const s = document.getElementById("split"); s.innerHTML = "";
+  b.forEach((v, i) => { if (!v) return; const x = document.createElement("i"); x.style.width = (v / tot) * 100 + "%"; x.style.background = COL[i];
+    x.onmousemove = (e) => showTip(e, `<b>${NAMES[i]}</b><br>${fm(cur, v)}`); x.onmouseleave = hideTip; s.appendChild(x); });
+}
+const curBox = document.getElementById("cur");
+Object.keys(OWED).forEach((c) => { const b = document.createElement("button"); b.className = "chip"; b.textContent = c; b.setAttribute("aria-pressed", c === cur);
+  b.onclick = () => { cur = c; curBox.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x.textContent === c)); drawOwed(); }; curBox.appendChild(b); });
+drawOwed();
+
+// ---- pipeline ----
+const STAGES = [["Not due yet", 4, "#2a2a2f", ["NC-1001 Acme Studio Ltd","INV-1001 Example Client Ltd","NC-1008 Sunrise Retail","NC-1002 Brightline Media"]],
+  ["Late", 10, "#3a2219", ["NC-1006 Orion Analytics","NC-1005 Harbor Logistics","NC-1020 Redwood Labs","NC-1011 Cedar Health","NC-1007 Pinecrest Legal","NC-1013 Sakura Works","NC-1014 Gulf Trading","NC-1004 Northwind Consulting","NC-1018 Acme Studio Ltd","NC-1003 Kite Design"]],
+  ["Promised", 0, "#33281c", []], ["Paused", 1, "#3a1c12", ["NC-1012 Granite Works (cheque bounced)"]],
+  ["Paid", 4, "#16302b", ["NC-1009 Bluewave Tech","NC-1010 Maple Events (overpaid)","NC-1015 Willow Studio","NC-1019 Quill Publishing"]]];
+const pipe = document.getElementById("pipe"); let sel = null;
+STAGES.forEach((s, i) => { const b = document.createElement("button"); b.className = "stage"; b.style.background = s[2]; b.setAttribute("aria-pressed", "false");
+  b.innerHTML = `<small>${s[0]}</small><b>${s[1]}</b>`;
+  b.onclick = () => { sel = sel === i ? null : i; [...pipe.children].forEach((x, j) => x.setAttribute("aria-pressed", j === sel));
+    const l = document.getElementById("pipeList"); if (sel === null) { l.className = "list"; return; }
+    l.className = "list on"; l.innerHTML = s[3].length ? s[3].map((n) => `<p><span>${n}</span><span>${s[0]}</span></p>`).join("") : `<p><span>Nothing here right now.</span></p>`; };
+  pipe.appendChild(b); });
+
+// ---- did money come in ----
+const heat = document.getElementById("heat"), DAYS = ["Mon","Tue","Wed","Thu","Fri"], WEEKS = ["20 Oct","27 Oct","3 Nov","10 Nov","17 Nov"];
+const PAY = { "3-0": 1800, "3-3": 950, "4-0": 550, "4-2": 1000, "1-2": 300, "2-1": 450, "4-4": 400, "0-3": 200 };
+heat.insertAdjacentHTML("beforeend", `<span></span>` + WEEKS.map((w) => `<span style="text-align:center">${w}</span>`).join(""));
+DAYS.forEach((d, di) => { heat.insertAdjacentHTML("beforeend", `<span style="align-self:center">${d}</span>`);
+  WEEKS.forEach((w, wi) => { const v = PAY[`${wi}-${di}`] || 0; const c = document.createElement("span"); c.className = "cell";
+    if (v) c.style.background = `rgba(79,184,168,${0.25 + 0.75 * (v / 1800)})`;
+    c.onmousemove = (e) => showTip(e, `<b>${d}, week of ${w}</b><br>${v ? "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2 }) + " received" : "Nothing received"}`); c.onmouseleave = hideTip; heat.appendChild(c); }); });
+
+// ---- search, right on the dashboard ----
+const ALL = [["NC-1006","Orion Analytics","€9,800.00 · 102 days late"],["NC-1005","Harbor Logistics","£4,200.00 · 54 days late"],["NC-1012","Granite Works","$1,500.00 · cheque bounced"],
+  ["NC-1007","Pinecrest Legal","$3,000.00 · part-paid"],["NC-1001","Acme Studio Ltd","$1,200.00 · due 1 Dec"],["NC-1018","Acme Studio Ltd","$650.00 · 5 days late"],["NC-1009","Bluewave Tech","Paid"],["NC-1020","Redwood Labs","SGD 5,400.00 · no email"]];
+const q = document.getElementById("q"), res = document.getElementById("results");
+q.oninput = () => { const s = q.value.trim().toLowerCase(); if (!s) { res.className = "results"; return; }
+  const m = ALL.filter((a) => (a[0] + " " + a[1]).toLowerCase().includes(s)).slice(0, 6);
+  res.className = "results on"; res.innerHTML = m.length ? m.map((a) => `<button data-i="${a[0]}"><b>${a[0]} · ${a[1]}</b><span>${a[2]}</span></button>`).join("") : `<button disabled><span>No invoice or client matches "${q.value}"</span></button>`;
+  res.querySelectorAll("button[data-i]").forEach((b) => (b.onclick = () => { res.className = "results"; toast(`Opens ${b.dataset.i} with its money, history and actions.`); })); };
+document.addEventListener("click", (e) => { if (!e.target.closest(".search")) res.className = "results"; });
+</script>
+</body>
+</html>
