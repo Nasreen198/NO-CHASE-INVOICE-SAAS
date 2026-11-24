@@ -153,10 +153,9 @@ main{display:flex;flex-direction:column;gap:10px;min-width:0}
       </div>
 
       <div class="card tall" style="grid-row:span 2">
-        <h3>Priority <span>hover a dot · click a row</span></h3>
-        <div class="strip" id="strip"><div class="axis"></div></div>
+        <h3>Priority <span>click a row for details</span></h3>
         <div id="prio"></div>
-        <p class="note">Dot position = days late (0 → 120). Deeper orange = later. Amounts stay in each client's own currency.</p>
+        <p class="note">Number colour = how late (deeper orange = later). Amounts stay in each client's own currency.</p>
       </div>
 
       <div class="card span2">
@@ -287,16 +286,7 @@ function pickStatus(i) {
   l.className = "list on"; l.innerHTML = STATUS[i][3].map((n) => `<p><span>${n}</span><span>${STATUS[i][0]}</span></p>`).join("");
 }
 
-// ---- priority: dot strip on a days-late axis + expandable list ----
-const strip = document.getElementById("strip");
-[0, 30, 60, 90, 120].forEach((d) => strip.insertAdjacentHTML("beforeend", `<span class="tick" style="left:${(d / 120) * 100}%">${d}d</span>`));
-PRIO.forEach((p, i) => {
-  const d = document.createElement("span"); d.className = "dot" + (i % 2 ? " up" : ""); d.textContent = i + 1;
-  d.style.left = `${Math.min(100, (p[2] / 120) * 100)}%`; d.style.background = lateColor(p[2]);
-  d.onmousemove = (e) => showTip(e, `<b>#${i + 1} ${p[0]}</b><br>${p[1]} · ${p[2]} days late`); d.onmouseleave = hideTip;
-  d.onclick = () => document.querySelectorAll("#prio .prow button")[i].click();
-  strip.appendChild(d);
-});
+// ---- priority: plain ranked list, expandable (no hover chart) ----
 const prio = document.getElementById("prio");
 PRIO.forEach((p, i) => {
   const row = document.createElement("div"); row.className = "prow";
