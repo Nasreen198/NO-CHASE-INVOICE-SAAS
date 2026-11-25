@@ -6,7 +6,10 @@ process.loadEnvFile(new URL("../.env.test", import.meta.url));
 if (process.env.TEST_DATA_ALLOWED !== "yes") throw new Error("test project only");
 const strip = (u) => u.replace(/([?&])sslmode=[^&]*&?/, "$1").replace(/[?&]$/, "");
 const p = new pg.Pool({ connectionString: strip(process.env.TEST_DATABASE_URL), ssl: { rejectUnauthorized: false }, max: 1 });
-const id = (await p.query(`select private.job_enqueue('noop', '{"by":"cron-check"}')::text id`)).rows[0].id;
+const c = await p.connect(); // no signed-in user here: an empty claims context (the API always has one)
+await c.query("select set_config('request.jwt.claims', '{}', false)");
+const id = (await c.query(`select private.job_enqueue('noop', '{"by":"cron-check"}')::text id`)).rows[0].id;
+c.release();
 console.log("queued job", id, "at", new Date().toISOString());
 const t0 = Date.now(); let done = false;
 while (!done && Date.now() - t0 < 150_000) {
