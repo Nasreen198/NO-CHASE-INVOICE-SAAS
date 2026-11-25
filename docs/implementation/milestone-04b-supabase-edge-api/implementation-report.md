@@ -29,8 +29,26 @@
 - **Also passing:** web 12/12, Python checks 272/272, Node type-checks and builds.
 - **Full API suite:** 344/344 (14 files) on the test project.
 
-## Not done yet (needs Nasreen's login)
-- Deploying to the test project and repeating the checks there: M4b-T05 CPU, T06 with the real client-IP header, T07 by pg_cron, T09, T10, T12.
+## Deployed to the TEST project (2026-11-25, by Nasreen with `deploy-guide.md`)
+| Check | Result |
+|---|---|
+| T02–T04 smoke through the deployed function | **12/12 PASS**: health, forged token 401, sign-in, tenant 404 plus security event, CORS, `/jobs/run` secret, queued job runs |
+| T07 pg_cron by itself | **PASS**: a job queued in the database was run by pg_cron → pg_net → `/jobs/run` in 23 s (Mumbai) and 57 s (Ireland); cron runs "succeeded", pg_net 200 |
+| T09 D17 guard | Runs at start-up (the restricted login is in use; the function serves) |
+| Client-IP header | Supabase sets `cf-connecting-ip` (Cloudflare; callers can't forge it). Set as `CLIENT_IP_HEADER` |
+| T05 CPU at 5,000 invoices | Every request completed (Supabase stops any request over 2 s CPU). Exact CPU can't be read inside the Edge Runtime (`process.cpuUsage` returns 0); measured under Deno locally at ≤ ~0.3 s |
+| Region | By default Supabase ran the function in **Mumbai**, far from the EU database (up to 10 s per page). Pinned to **eu-west-1**: the web app sends `x-region` (`VITE_API_REGION`) and the job URL uses `?forceFunctionRegion=eu-west-1`. About 4–5× faster |
+| T12 latency, 5,000 invoices, Ireland | Warm: 0.3–1 s per page (one 1.9 s). Cold worker: 5–7 s for the first request. Render free: up to ~60 s after sleeping |
+| Cold-start database connection | Two intermittent 503s when a cold worker's first pooler connection took more than 10 s. The function now allows 25 s to connect |
+
+**Found on deploy and fixed:**
+- **Imports:** Supabase's bundler needs real `.ts` import names, so `prepare-edge.mjs` rewrites them.
+- **Response bodies:** `app.inject` loses response bodies on the Edge Runtime's Deno (2.1), so the app now listens as a normal server with a URL prefix strip.
+- **Region:** the region pin above.
+- **Cold starts:** the connect timeout above.
+
+## Not done yet
+- T10: the web app against the deployed function (needs Nasreen to sign in to the local web app with a test login).
 - Then the demo project, switching the web app, and retiring the Render API: only after the gate and Nasreen's go.
 
 ## Decisions made while building (to confirm)

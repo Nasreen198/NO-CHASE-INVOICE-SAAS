@@ -36,7 +36,8 @@ try {
     if (rows[0]) await pool.query("select vault.update_secret($1, $2)", [rows[0].id, value]);
     else await pool.query("select vault.create_secret($1, $2)", [value, name]);
   };
-  await put("nochase_jobs_url", `https://${ref}.supabase.co/functions/v1/api/jobs/run`);
+  // forceFunctionRegion: run the job call next to the database (eu-west-1), like the web app does (x-region).
+  await put("nochase_jobs_url", `https://${ref}.supabase.co/functions/v1/api/jobs/run?forceFunctionRegion=eu-west-1`);
   await put("nochase_jobs_secret", secret);
   console.log("2/2 stored the job address and secret in the test project's Vault");
 } finally {

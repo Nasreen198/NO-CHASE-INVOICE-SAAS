@@ -17,7 +17,9 @@ import { createPool } from "./_app/db.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const port = Number(env("PORT") || 8000);
-const db = createPool(env("DATABASE_URL"), 2); // small pool per worker; the pooler does the real pooling
+// Small pool per worker (the pooler does the real pooling); 25 s to connect, because a cold worker's first
+// pooler connection can be slow (M4b test: intermittent 503s at the old 10 s limit).
+const db = createPool(env("DATABASE_URL"), 2, 25_000);
 
 // D17 guard, as in server.ts: refuse to serve if the database login could bypass row-level security.
 const { rows } = await db.query<{ bypass: boolean; superuser: boolean }>(

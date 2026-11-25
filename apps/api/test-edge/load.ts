@@ -9,7 +9,7 @@ const base = (Deno.args[0] ?? "").replace(/\/$/, "");
 if (!base.includes(".supabase.co/functions/v1/api")) throw new Error("Give the deployed test function URL");
 const N = Number(Deno.args[1] ?? 5000);
 const u = await createUser("edge-load");
-const H = { authorization: `Bearer ${u.token}`, "content-type": "application/json" };
+const H = { authorization: `Bearer ${u.token}`, "content-type": "application/json", ...(Deno.env.get("API_REGION") ? { "x-region": Deno.env.get("API_REGION")! } : {}) };
 let worst = 0;
 async function timed(label: string, path: string, method = "GET", body?: unknown) {
   const t0 = performance.now();
@@ -17,6 +17,7 @@ async function timed(label: string, path: string, method = "GET", body?: unknown
   const text = await r.text();
   const cpu = Number(/cpu;dur=([\d.]+)/.exec(r.headers.get("server-timing") ?? "")?.[1] ?? NaN);
   worst = Math.max(worst, cpu || 0);
+  if (r.status >= 300) console.log(`  ${label}: ${text.slice(0, 200)}`);
   console.log(`${label.padEnd(36)} ${r.status}  cpu ${Number.isNaN(cpu) ? "?" : Math.round(cpu)} ms  wall ${Math.round(performance.now() - t0)} ms`);
   return text ? JSON.parse(text) : {};
 }
