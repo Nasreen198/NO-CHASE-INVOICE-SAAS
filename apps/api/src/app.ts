@@ -140,8 +140,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }),
   });
 
+  // CPU time spent on each request, as a standard Server-Timing header (M4b-T05: Supabase Edge allows 2 s CPU
+  // per request). An upper bound when one worker serves requests in parallel. No data, only a number.
+  const cpuAt = new WeakMap<object, NodeJS.CpuUsage>();
+  if (typeof process.cpuUsage === "function") {
+    app.addHook("onRequest", async (req) => { cpuAt.set(req, process.cpuUsage()); });
+  }
+
   // Basic security headers on every API response.
-  app.addHook("onSend", async (_req, reply, payload) => {
+  app.addHook("onSend", async (req, reply, payload) => {
+    const start = cpuAt.get(req);
+    if (start) {
+      const used = process.cpuUsage(start);
+      reply.header("Server-Timing", `cpu;dur=${((used.user + used.system) / 1000).toFixed(1)}`);
+    }
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "no-referrer");
     reply.header("Cache-Control", "no-store");
