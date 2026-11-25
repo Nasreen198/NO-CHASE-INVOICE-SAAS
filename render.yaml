@@ -1,37 +1,11 @@
 # Render Blueprint for the NoChase demo (free plans only, $0/month).
-# Creates two services from this repository. Secret values (sync: false) are typed into
+# Creates the web app's static site from this repository (the API moved to Supabase Edge Functions, D42). Secret values (sync: false) are typed into
 # Render's dashboard by you when the Blueprint is created; they are never stored in git.
-# Both services deploy from the `main` branch.
+# It deploys from the `main` branch.
 
 services:
-  # ---- API: Fastify (free web service; sleeps after 15 min idle). Being replaced by the Supabase Edge Function (D42, M4b). ----
-  - type: web
-    name: nochase-api
-    runtime: node
-    plan: free
-    region: frankfurt            # closest Render region to the database (Supabase West EU, Ireland)
-    branch: main
-    # --include=dev: NODE_ENV=production (below) also applies at build time and would skip TypeScript (audit V1-03).
-    buildCommand: npm ci --include=dev && npm run build -w @nochase/api
-    startCommand: npm run start -w @nochase/api
-    healthCheckPath: /health
-    autoDeploy: true
-    envVars:
-      - key: NODE_VERSION
-        value: "24"
-      - key: NODE_ENV
-        value: production
-      - key: SUPABASE_URL          # demo project URL, e.g. https://<demo-ref>.supabase.co
-        sync: false
-      # Decision D17: the API's RESTRICTED login (user nochase_api.<demo-ref>), session pooler, port 5432
-      - key: DATABASE_URL
-        sync: false
-      - key: DATABASE_CA_CERT      # optional: Supabase CA certificate (PEM text) to verify the database server
-        sync: false
-      # The web app's PUBLIC address. (Render's `fromService ... host` gives the internal
-      # service name, not the public URL, so it can't be used here.)
-      - key: CORS_ORIGINS
-        value: https://nochase-web.onrender.com
+  # ---- API: retired 2026-11-25. Since Milestone 4b (D42) the API is a Supabase Edge Function
+  #      (supabase/functions/api, deploy guide in docs/implementation/milestone-04b-supabase-edge-api/). ----
 
   # ---- Web app: React + Vite static site (free; never sleeps) ----
   - type: web
