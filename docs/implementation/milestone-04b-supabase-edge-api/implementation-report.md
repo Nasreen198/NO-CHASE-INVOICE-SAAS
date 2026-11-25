@@ -47,8 +47,11 @@
 - **Region:** the region pin above.
 - **Cold starts:** the connect timeout above.
 
+| T10 web app against the deployed function | **PASS** (Nasreen signed in with her own test login, 2026-11-25). The local web app (`web-edge-test` launch config) with `VITE_API_URL` = the test function and `VITE_API_REGION` = eu-west-1 made **101 API calls, all 200/201**, with **0 calls to Render**. Covered: create business, import invoices and payments (`fixtures/demo/01–02`), dashboard, invoices, priority, approvals, sidebar counts. Median 1.05 s; slowest 13.7 s (a cold start). No console errors |
+
 ## Not done yet
-- T10: the web app against the deployed function (needs Nasreen to sign in to the local web app with a test login).
+- The Prompt 2 audit and gate.
+- Then, with Nasreen's go: the demo project (migration 1300, function, secrets, Vault), switching the web app to the function, a read-only live check, and retiring the Render API.
 - Then the demo project, switching the web app, and retiring the Render API: only after the gate and Nasreen's go.
 
 ## Decisions made while building (to confirm)
