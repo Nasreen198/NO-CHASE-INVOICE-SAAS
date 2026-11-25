@@ -250,6 +250,17 @@ describe("V1R-05 / V1R-06 / V1-06: jobs-off status, canonical and valid time zon
       await a6.close();
     }
   });
+  it("V4b-09: the Edge prefix is stripped only as a whole path segment, keeping a leading slash", async () => {
+    const a7 = await buildApp({ db, verify: createVerifier(localStack().apiUrl), corsOrigins: [], stripPrefix: /^\/(functions\/v1\/)?api(?=\/|\?|$)/ });
+    try {
+      expect((await a7.inject({ method: "GET", url: "/functions/v1/api/health" })).statusCode).toBe(200);
+      expect((await a7.inject({ method: "GET", url: "/api/health?x=1" })).statusCode).toBe(200);
+      expect((await a7.inject({ method: "GET", url: "/apifoo/health" })).statusCode).toBe(404);
+      expect((await a7.inject({ method: "GET", url: "/api?x=1" })).statusCode).toBe(404); // "/?x=1": no route, but a valid path
+    } finally {
+      await a7.close();
+    }
+  });
   it("a time zone like 'utc' is stored in its canonical form", async () => {
     const r = await app.inject({ method: "PATCH", url: "/settings", headers: auth(x), payload: { time_zone: "utc" } });
     expect(r.statusCode).toBe(200);

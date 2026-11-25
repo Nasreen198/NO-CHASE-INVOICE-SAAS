@@ -4,7 +4,7 @@
 # Both services deploy from the `main` branch.
 
 services:
-  # ---- API: Fastify + pg-boss (free web service; sleeps after 15 min idle) ----
+  # ---- API: Fastify (free web service; sleeps after 15 min idle). Being replaced by the Supabase Edge Function (D42, M4b). ----
   - type: web
     name: nochase-api
     runtime: node
@@ -25,9 +25,6 @@ services:
         sync: false
       # Decision D17: the API's RESTRICTED login (user nochase_api.<demo-ref>), session pooler, port 5432
       - key: DATABASE_URL
-        sync: false
-      # Owner login (user postgres.<demo-ref>), used ONLY by pg-boss background jobs
-      - key: JOBS_DATABASE_URL
         sync: false
       - key: DATABASE_CA_CERT      # optional: Supabase CA certificate (PEM text) to verify the database server
         sync: false

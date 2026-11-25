@@ -21,20 +21,32 @@ const port = Number(env("PORT") || 8000);
 // pooler connection can be slow (M4b test: intermittent 503s at the old 10 s limit).
 const db = createPool(env("DATABASE_URL"), 2, 25_000);
 
-// D17 guard, as in server.ts: refuse to serve if the database login could bypass row-level security.
-const { rows } = await db.query<{ bypass: boolean; superuser: boolean }>(
-  "select r.rolbypassrls as bypass, r.rolsuper as superuser from pg_roles r where r.rolname = current_user");
-if (rows[0]?.bypass || rows[0]?.superuser) {
-  console.error("DATABASE_URL can bypass row-level security: use the restricted nochase_api login (D17). Refusing requests.");
-  Deno.serve({ port }, () => Response.json({ code: "misconfigured", message: "Service misconfigured.", details: null }, { status: 503 }));
-} else {
-  const app = await buildApp({
-    db,
-    verify: createVerifier(env("SUPABASE_URL").replace(/\/$/, "")),
-    corsOrigins: env("CORS_ORIGINS").split(",").map((s) => s.trim()).filter(Boolean),
-    clientIpHeader: env("CLIENT_IP_HEADER").toLowerCase() || undefined,
-    jobsSecret: env("JOBS_SECRET") || undefined,
-    stripPrefix: /^\/(functions\/v1\/)?api(?=\/|\?|$)/,
-  });
-  await app.listen({ port, host: "0.0.0.0" });
-}
+// Rate limits need the caller's real IP. Supabase's edge sets cf-connecting-ip (Cloudflare; callers can't forge it).
+// Without a header every caller would share one bucket (audit V4b-04b), so this is the default.
+const clientIpHeader = (env("CLIENT_IP_HEADER") || "cf-connecting-ip").toLowerCase();
+
+const app = await buildApp({
+  db,
+  verify: createVerifier(env("SUPABASE_URL").replace(/\/$/, "")),
+  corsOrigins: env("CORS_ORIGINS").split(",").map((s) => s.trim()).filter(Boolean),
+  clientIpHeader,
+  jobsSecret: env("JOBS_SECRET") || undefined,
+  stripPrefix: /^\/(functions\/v1\/)?api(?=\/|\?|$)/,
+});
+
+// D17 guard, as in server.ts: never serve if the database login could bypass row-level security. Checked on the
+// first request (and re-tried until it succeeds), so a slow cold-start connection can't crash the worker (V4b-10).
+let guard: Promise<boolean> | undefined;
+const loginIsSafe = () => (guard ??= db.query<{ bypass: boolean; superuser: boolean }>(
+  "select r.rolbypassrls as bypass, r.rolsuper as superuser from pg_roles r where r.rolname = current_user",
+).then(({ rows }) => {
+  const ok = !(rows[0]?.bypass || rows[0]?.superuser);
+  if (!ok) console.error("DATABASE_URL can bypass row-level security: use the restricted nochase_api login (D17). Refusing requests.");
+  return ok;
+}, (err) => { guard = undefined; throw err; }));
+app.addHook("onRequest", async (_req, reply) => {
+  let ok: boolean;
+  try { ok = await loginIsSafe(); } catch { return reply.status(503).send({ code: "unavailable", message: "Starting up. Try again shortly.", details: null }); }
+  if (!ok) return reply.status(503).send({ code: "misconfigured", message: "Service misconfigured.", details: null });
+});
+await app.listen({ port, host: "0.0.0.0" });

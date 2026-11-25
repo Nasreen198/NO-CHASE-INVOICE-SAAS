@@ -9,7 +9,7 @@ rmSync(dest, { recursive: true, force: true });
 cpSync(resolve(root, "apps/api/src"), dest, { recursive: true, filter: (p) => !p.endsWith(".test.ts") });
 // Node-style relative imports ("./db.js") point at .ts files: Supabase's bundler needs the real file name.
 const RELATIVE_JS = /((?:from\s+|import\(\s*)["']\.{1,2}\/[^"']+)\.js(["'])/g;
-for (const f of readdirSync(dest).filter((n) => n.endsWith(".ts"))) {
+for (const f of readdirSync(dest, { recursive: true }).map(String).filter((n) => n.endsWith(".ts"))) {
   const file = resolve(dest, f);
   writeFileSync(file, readFileSync(file, "utf8").replace(RELATIVE_JS, "$1.ts$2"));
 }

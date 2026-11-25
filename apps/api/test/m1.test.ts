@@ -277,6 +277,38 @@ describe("M1-T11 / M4b-T07: pgmq jobs run once, retry, then fail safely (D42)", 
     expect(f.rows).toEqual([{ name: "no_such_job", attempts: 3, error: 'No handler for job type "no_such_job"' }]);
   });
 
+  it("V4b-08: these job tests really run as the restricted nochase_api login (not the owner)", () => {
+    expect(localStack().apiLoginConfigured).toBe(true);
+  });
+
+  it("V4b-08: the restricted login can only claim/finish jobs, not read the queue, failures, enqueue or tick", async () => {
+    const err = (sql: string) => db.query(sql).then(() => "allowed", (e: Error) => e.message);
+    expect(await err("select * from pgmq.q_nochase_jobs")).toMatch(/permission denied/);
+    expect(await err("select * from private.job_failures")).toMatch(/permission denied/);
+    expect(await err("select private.jobs_tick()")).toMatch(/permission denied/);
+    expect(await err("select private.job_enqueue('noop')")).toMatch(/permission denied/);
+    expect(await err("select private.jobs_cleanup()")).toMatch(/permission denied/);
+  });
+
+  it("V4b-02: a job whose worker died (never finished) is retired after 3 attempts, not retried forever", async () => {
+    const { rows } = await owner.query("select pgmq.send('nochase_jobs', '{\"name\":\"noop\",\"payload\":{}}'::jsonb)::text as id");
+    const id = rows[0].id as string;
+    // as if three workers claimed it and died before job_done/job_failed
+    await owner.query("update pgmq.q_nochase_jobs set read_ct = 3, vt = now() - interval '1 second' where msg_id = $1::bigint", [id]);
+    await runJobs(db, { max: 1 });
+    const f = await owner.query("select attempts, error from private.job_failures where msg_id = $1::bigint", [id]);
+    expect(f.rows[0]).toMatchObject({ attempts: 3, error: expect.stringMatching(/repeated attempts/) });
+    expect(await archived(id)).toBe(1);
+  });
+
+  it("V4b-06: every job carries the business of the user who queued it (a payload can't choose another)", async () => {
+    const id = (await jobsApp.inject({ method: "POST", url: "/jobs/noop", headers: auth(adminA) })).json().jobId as string;
+    const m = await owner.query(
+      `select message from pgmq.q_nochase_jobs where msg_id = $1::bigint union all select message from pgmq.a_nochase_jobs where msg_id = $1::bigint`, [id]);
+    expect(m.rows[0].message.payload.business_id).toBe(bizA);
+    expect(m.rows[0].message.business_id).toBe(bizA);
+  });
+
   it("M4b-T08: app roles can't touch the queue tables or the failures list", async () => {
     const tryAs = (sql: string) => withUser(db, { sub: adminA.id, role: "authenticated" }, (tx) => tx.query(sql)).then(() => "allowed", (e: Error) => e.message);
     expect(await tryAs("select * from pgmq.q_nochase_jobs")).toMatch(/permission denied/);

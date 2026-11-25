@@ -119,7 +119,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     logger: process.env.NODE_ENV === "test" ? false : { level: process.env.LOG_LEVEL ?? "info" },
     trustProxy: false,
     bodyLimit: 64 * 1024,
-    ...(deps.stripPrefix ? { rewriteUrl: (req: { url?: string }) => (req.url ?? "/").replace(deps.stripPrefix!, "") || "/" } : {}),
+    ...(deps.stripPrefix ? { rewriteUrl: (req: { url?: string }) => { const u = (req.url ?? "/").replace(deps.stripPrefix!, ""); return u.startsWith("/") ? u : `/${u}`; } } : {}),
     // Strict types: "5" is not an integer, 1 is not a boolean. Unknown fields are rejected by each schema.
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, allErrors: false } },
   });

@@ -8,6 +8,7 @@ const config = loadConfig();
 const db = createPool(config.databaseUrl);
 let stopping = false;
 let poller: ReturnType<typeof setInterval> | undefined;
+let running: Promise<unknown> | undefined;
 
 const app = await buildApp({
   db,
@@ -43,9 +44,9 @@ if (config.startJobs) {
   poller = setInterval(() => {
     if (busy || stopping) return;
     busy = true;
-    runJobs(db, { log: (m) => app.log.info(m) })
+    running = runJobs(db, { log: (m) => app.log.info(m) })
       .catch((err) => app.log.error({ err }, "job run failed"))
-      .finally(() => { busy = false; });
+      .finally(() => { busy = false; running = undefined; });
   }, 30_000);
 }
 
@@ -56,6 +57,7 @@ const shutdown = async (signal: string) => {
   const force = setTimeout(() => process.exit(1), 15_000);
   force.unref();
   if (poller) clearInterval(poller);
+  await running; // let an in-flight job finish before the pool closes (audit V4b-07)
   for (const step of [() => app.close(), () => db.end()]) {
     try {
       await step();

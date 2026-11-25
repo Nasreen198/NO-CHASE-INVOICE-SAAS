@@ -1,15 +1,20 @@
-import type { Db, Tx } from "./db.js";
+import type { Db } from "./db.js";
+import type { Tx } from "./db.js";
 
 /**
  * Background jobs on Supabase's pgmq queue (decision D42, replaces pg-boss / D5).
- * - Queue: `private.job_enqueue(name, payload)`, inside the user's request (role api_user). Only listed job names.
- * - Run: `runJobs` claims due jobs through `private.job_claim`, runs each handler, then `job_done` or `job_failed`.
- *   A failed job becomes visible again after its visibility timeout (a retry); after 3 attempts it is archived and
- *   recorded in `private.job_failures`. Nothing is lost.
+ * - Queue: `private.job_enqueue(name, payload)` inside the user's request (role api_user). Only listed job names;
+ *   the database stamps the user's business_id on every job (audit V4b-06).
+ * - Run: `runJobs` claims ONE due job at a time (`private.job_claim`), runs its handler, then `job_done`/`job_failed`.
+ *   A failed job becomes visible again after its visibility timeout (a retry); after 3 attempts it is recorded in
+ *   `private.job_failures`. A job whose worker died is retired the same way on the next claim (V4b-02).
+ * - DELIVERY IS AT-LEAST-ONCE (V4b-01): a job can run again if the worker stops after the handler but before
+ *   `job_done`. Every handler must be idempotent; sending (M5) must check its own unique "sent" record first.
  * - Who runs it: pg_cron calls POST /jobs/run every minute (Supabase); in local development `server.ts` polls.
- * The worker uses the API's own restricted login (nochase_api), which may only call those three functions.
+ * The worker uses the API's own restricted login (nochase_api), which may only call those job functions.
  */
-export type JobHandler = (payload: Record<string, unknown>, ctx: { msgId: string; attempt: number }) => Promise<void>;
+export interface JobContext { msgId: string; attempt: number; businessId: string | null }
+export type JobHandler = (payload: Record<string, unknown>, ctx: JobContext) => Promise<void>;
 
 export const HANDLERS: Record<string, JobHandler> = {
   // Proves the queue end to end (M1-T11). Real jobs arrive in M5 (sending) and M6 (daily run).
@@ -21,27 +26,50 @@ export async function enqueueJob(tx: Tx, name: string, payload: Record<string, u
   return rows[0]!.id;
 }
 
+/** One statement in its own short transaction with a time limit (the worker runs outside withUser; V4b-07). */
+async function q<T extends Record<string, unknown>>(db: Db, sql: string, params: unknown[]): Promise<T[]> {
+  const c = await db.connect();
+  try {
+    await c.query("begin");
+    await c.query("select set_config('statement_timeout', '15s', true)");
+    const { rows } = await c.query<T>(sql, params);
+    await c.query("commit");
+    return rows;
+  } catch (err) {
+    await c.query("rollback").catch(() => undefined);
+    throw err;
+  } finally {
+    c.release();
+  }
+}
+
 export interface RunResult { claimed: number; done: number; retry: number; failed: number }
 
 export async function runJobs(db: Db, opts: { max?: number; visibilitySeconds?: number; handlers?: Record<string, JobHandler>; log?: (m: string) => void } = {}): Promise<RunResult> {
   const handlers = opts.handlers ?? HANDLERS;
   const log = opts.log ?? (() => undefined);
-  const { rows } = await db.query<{ msg_id: string; read_ct: number; name: string; payload: Record<string, unknown> }>(
-    "select msg_id::text, read_ct, name, payload from private.job_claim($1, $2)", [opts.max ?? 10, opts.visibilitySeconds ?? 60]);
-  const out: RunResult = { claimed: rows.length, done: 0, retry: 0, failed: 0 };
-  for (const job of rows) {
+  const max = Math.max(1, Math.min(opts.max ?? 10, 50));
+  const out: RunResult = { claimed: 0, done: 0, retry: 0, failed: 0 };
+  for (let i = 0; i < max; i++) {
+    // One job per claim, so each job's visibility timeout covers only its own run (V4b-01).
+    const [job] = await q<{ msg_id: string; read_ct: number; name: string; payload: Record<string, unknown> }>(db,
+      "select msg_id::text, read_ct, name, payload from private.job_claim(1, $1)", [opts.visibilitySeconds ?? 120]);
+    if (!job) break;
+    out.claimed += 1;
+    const businessId = typeof job.payload.business_id === "string" ? job.payload.business_id : null;
     try {
       const h = handlers[job.name];
       if (!h) throw new Error(`No handler for job type "${job.name}"`);
-      await h(job.payload, { msgId: job.msg_id, attempt: job.read_ct });
-      await db.query("select private.job_done($1::bigint)", [job.msg_id]);
+      await h(job.payload, { msgId: job.msg_id, attempt: job.read_ct, businessId });
+      await q(db, "select private.job_done($1::bigint)", [job.msg_id]);
       out.done += 1;
       log(`job ${job.name} ${job.msg_id} done`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const { rows: r } = await db.query<{ state: string }>("select private.job_failed($1::bigint, $2) as state", [job.msg_id, msg]);
-      if (r[0]?.state === "failed") out.failed += 1; else out.retry += 1;
-      log(`job ${job.name} ${job.msg_id} attempt ${job.read_ct} failed (${r[0]?.state}): ${msg}`);
+      // Only the error's first line is kept: handlers must not put customer data in error messages (V4b-05).
+      const msg = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.slice(0, 300);
+      const [r] = await q<{ state: string }>(db, "select private.job_failed($1::bigint, $2) as state", [job.msg_id, msg]);
+      if (r?.state === "failed") out.failed += 1; else out.retry += 1;
+      log(`job ${job.name} ${job.msg_id} attempt ${job.read_ct} failed (${r?.state}): ${msg}`);
     }
   }
   return out;

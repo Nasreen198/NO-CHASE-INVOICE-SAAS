@@ -419,5 +419,3 @@ enabled = true
 [functions.api]
 verify_jwt = false
 
-[functions.headers-probe]
-verify_jwt = false
