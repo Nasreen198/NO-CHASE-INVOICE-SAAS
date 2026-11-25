@@ -23,7 +23,7 @@ function cleanUrl(url: string): string {
   return url.replace(/([?&])sslmode=[^&]*&?/, "$1").replace(/[?&]$/, "");
 }
 
-export function createPool(databaseUrl: string, max = 5): Db {
+export function createPool(databaseUrl: string, max = 5, connectTimeoutMs = 10_000): Db {
   const pool = new pg.Pool({
     connectionString: cleanUrl(databaseUrl),
     max,
@@ -32,7 +32,8 @@ export function createPool(databaseUrl: string, max = 5): Db {
     // Close idle connections before the cloud pooler drops them.
     idleTimeoutMillis: 30_000,
     // Never wait forever for a free connection (finding V1-02): fail the request instead.
-    connectionTimeoutMillis: 10_000,
+    // Edge Functions pass more: a cold worker opens its first pooler connection, which took >10 s in the M4b test.
+    connectionTimeoutMillis: connectTimeoutMs,
   });
   // An idle connection can be reset by the server or pooler (ECONNRESET). Without this handler,
   // node-postgres re-emits the error and Node exits the whole process. The pool replaces the connection.

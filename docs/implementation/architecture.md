@@ -7,8 +7,8 @@
 | Component | Technology | Responsibility | Never does |
 |---|---|---|---|
 | Web app | React + Vite + TS, Tailwind + shadcn/ui, Render static site | Screens; reads lists and details directly from Supabase; calls the API for every action | Decide status, balance or sending |
-| API + jobs | Node.js + Fastify + pg-boss, Render free web service | Import, payments, rules, drafts, approval, final re-check, sending, replies, daily job, audit | Send without approval and re-check |
-| Database | Supabase Postgres (session pooler for the API) | Data, RLS, `security_invoker` views for computed fields, pg-boss tables | Expose views without RLS |
+| API + jobs | Node.js/Deno + Fastify as a **Supabase Edge Function** (D42, Milestone 4b; Render until the switch); jobs on **pgmq + pg_cron** | Import, payments, rules, drafts, approval, final re-check, sending, replies, daily job, audit | Send without approval and re-check |
+| Database | Supabase Postgres (session pooler for the API) | Data, RLS, `security_invoker` views for computed fields, pgmq queue `nochase_jobs`, `private.job_failures` | Expose views without RLS |
 | Auth | Supabase Auth (password login; users created in the dashboard for the demo) | Identity, JWT (asymmetric keys) | Send invite emails to non-team addresses (built-in SMTP) |
 | AI | OpenRouter free model | Reply category suggestion, wording suggestion (P1) | Receive real client text; decide anything |
 | Email | Resend | Send approved emails to the account's own inbox and simulation addresses | Receive replies in the MVP |
@@ -20,7 +20,7 @@ flowchart LR
     U[Browser] --> FE[React SPA<br/>Render static]
     FE -- login --> AUTH[Supabase Auth]
     FE -- reads: security_invoker views + RLS --> DB[(Supabase Postgres)]
-    FE -- actions + JWT --> BE[Fastify + pg-boss<br/>Render free]
+    FE -- actions + JWT --> BE[Fastify in a Supabase Edge Function<br/>jobs: pgmq + pg_cron]
     BE -- session pooler 5432 --> DB
     BE -- redacted, capped --> OR[OpenRouter free]
     BE -- account inbox only --> RS[Resend]
@@ -30,8 +30,8 @@ flowchart LR
 
 ## Rules the build must follow (from the audit)
 1. **Views:** every view is created `with (security_invoker = true)`; browser-callable functions are `security invoker`; RLS tests run through every table **and view** (CHG-05).
-2. **Connections:** the API and pg-boss use the Supabase **session pooler** (port 5432). The transaction pooler (6543) is not used, because it drops advisory locks, LISTEN/NOTIFY and prepared statements. Whether Render could use the IPv6-only direct connection is **unverified** and not needed.
-3. **Service role:** only inside pg-boss jobs, always with an explicit `business_id` filter, and never shipped to the browser.
+2. **Connections:** the Edge Function uses the Supabase **transaction pooler** (port 6543) with a pool of 2 per worker (D42). This is safe because `withUser` sets only transaction-local settings and `pg` sends unnamed statements; the pg-boss needs (advisory locks, LISTEN/NOTIFY) are gone. The Node server (local development, and Render until the switch) may keep using the session pooler (5432).
+3. **Service role:** not used by the API. Jobs run through the restricted `nochase_api` login and three SECURITY DEFINER functions (`private.job_claim/job_done/job_failed`); job handlers that touch business data must filter by an explicit `business_id`. Never shipped to the browser.
 4. **Sending allowlist:** the backend refuses every recipient that isn't the Resend account email, a Resend simulation address or a joined sandbox phone, even if the kill switch is on.
 5. **Idempotency:** `draft_id:content_hash` on every provider call; pg-boss job keys `business-id:date`.
 6. **AI:** redaction first; per-business cap (D15); templates and manual forms work with AI off.

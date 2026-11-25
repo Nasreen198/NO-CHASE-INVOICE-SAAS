@@ -38,3 +38,6 @@ supabase/signing_keys.json
 
 # local debug scripts
 .scratch/
+
+# Edge Function copy of apps/api/src (scripts/prepare-edge.mjs)
+supabase/functions/api/_app/

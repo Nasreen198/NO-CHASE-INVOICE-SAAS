@@ -1,4 +1,4 @@
-import { env } from "./env";
+import { apiHeaders, env } from "./env";
 import { supabase } from "./supabase";
 
 export class ApiError extends Error {
@@ -16,6 +16,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     res = await fetch(`${env.apiUrl}${path}`, {
       method: init.method ?? "GET",
       headers: {
+        ...apiHeaders(),
         ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
@@ -37,7 +38,7 @@ export async function warmUp(timeoutMs = 90_000): Promise<boolean> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${env.apiUrl}/health`, { signal: ctrl.signal });
+    const res = await fetch(`${env.apiUrl}/health`, { signal: ctrl.signal, headers: apiHeaders() });
     return res.ok;
   } catch {
     return false;
@@ -70,7 +71,7 @@ export interface Settings {
 export async function download(path: string, fileName: string): Promise<void> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
-  const res = await fetch(`${env.apiUrl}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const res = await fetch(`${env.apiUrl}${path}`, { headers: { ...apiHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
   if (!res.ok) throw new ApiError(res.status, "error", `Download failed (${res.status})`);
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

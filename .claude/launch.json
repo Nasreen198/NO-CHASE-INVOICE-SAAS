@@ -28,6 +28,22 @@
         "apps/web/.preview/vite.config.ts"
       ],
       "port": 5180
+    },
+    {
+      "name": "web-edge-test",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "node_modules/vite/bin/vite.js",
+        "apps/web",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "port": 5173,
+      "env": {
+        "VITE_API_URL": "https://mpdnixnagdmbesrpcbcn.supabase.co/functions/v1/api",
+        "VITE_API_REGION": "eu-west-1"
+      }
     }
   ]
 }

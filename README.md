@@ -36,7 +36,7 @@ python scripts/check_cr09.py
 
 ## Confirmed tech stack (demo phase, free tiers)
 
-React + Vite + TypeScript, Tailwind + shadcn/ui, Render (static site + free web service), Node.js + Fastify, pg-boss, Supabase Postgres + Auth with row-level security, OpenRouter free models, Resend (email), Twilio (WhatsApp sandbox).
+React + Vite + TypeScript, Tailwind + shadcn/ui, Render static site (web app), Node.js/Deno + Fastify running as a Supabase Edge Function (API; Milestone 4b, D42), pgmq + pg_cron (jobs), Supabase Postgres + Auth with row-level security, OpenRouter free models, Resend (email), Twilio (WhatsApp sandbox).
 
 ## Running the app locally
 
@@ -53,3 +53,11 @@ Tests: `npm run test -w @nochase/api` (against the test project; refuses to run 
 CI (`.github/workflows/ci.yml`) reproduces Render's install and build on every push and runs the tests that need no database secrets.
 
 Docker is optional: without `apps/api/.env.test`, the API tests fall back to a local Supabase started with `npx supabase start`.
+
+## API as a Supabase Edge Function (Milestone 4b)
+```powershell
+node scripts/prepare-edge.mjs
+deno run -A --unstable-sloppy-imports apps/api/test-edge/smoke.ts
+```
+The smoke run starts the function locally against the **test** project (`apps/api/.env.test`). Deploy steps: `docs/implementation/milestone-04b-supabase-edge-api/deploy-guide.md`.
+

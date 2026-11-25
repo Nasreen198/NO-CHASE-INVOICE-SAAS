@@ -8,7 +8,7 @@
  */
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import pg from "pg";
 import { createPool } from "../src/db.js";
@@ -29,7 +29,13 @@ let cached: LocalStack | undefined;
 function fromEnvFile(): LocalStack | undefined {
   const file = resolve(import.meta.dirname, "../.env.test");
   if (!existsSync(file)) return undefined;
-  process.loadEnvFile(file);
+  // process.loadEnvFile is missing on older Deno (e.g. 2.1, the Edge Runtime's version): read the file by hand there.
+  if (typeof process.loadEnvFile === "function") process.loadEnvFile(file);
+  else for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2]!.replace(/^(["'])(.*)\1$/, "$2");
+  }
+
   const e = process.env;
   const ref = e.TEST_PROJECT_REF ?? "";
   const apiUrl = (e.TEST_SUPABASE_URL ?? "").replace(/\/$/, "");

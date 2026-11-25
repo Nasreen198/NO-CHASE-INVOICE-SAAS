@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
@@ -13,6 +13,7 @@ import { registerM3 } from "./routes-m3.js";
 import { registerM4 } from "./routes-m4.js";
 import { registerDashboard } from "./routes-dash.js";
 import { recheckAllDrafts } from "./reminders.js";
+import { enqueueJob, runJobs } from "./jobs.js";
 
 export type Role = "admin" | "member" | "viewer";
 
@@ -34,8 +35,13 @@ export interface AppDeps {
   clientIpHeader?: string;
   /** Per-IP request budget per minute across the API (abuse protection). */
   rateLimitPerMinute?: number;
-  /** Queue a no-op job (pg-boss); undefined while jobs are not running. */
-  enqueueNoop?: () => Promise<string | null>;
+  /**
+   * Shared secret for POST /jobs/run (pg_cron sends it from Supabase Vault). Without it, /jobs/run answers 503.
+   * Decision D42: jobs run on pgmq + pg_cron instead of pg-boss.
+   */
+  jobsSecret?: string;
+  /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
+  stripPrefix?: RegExp;
 }
 
 // Money currencies come from the official ISO 4217 list (audit V1-06); the database enforces the same list.
@@ -113,6 +119,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     logger: process.env.NODE_ENV === "test" ? false : { level: process.env.LOG_LEVEL ?? "info" },
     trustProxy: false,
     bodyLimit: 64 * 1024,
+    ...(deps.stripPrefix ? { rewriteUrl: (req: { url?: string }) => { const u = (req.url ?? "/").replace(deps.stripPrefix!, ""); return u.startsWith("/") ? u : `/${u}`; } } : {}),
     // Strict types: "5" is not an integer, 1 is not a boolean. Unknown fields are rejected by each schema.
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, allErrors: false } },
   });
@@ -133,8 +140,20 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }),
   });
 
+  // CPU time spent on each request, as a standard Server-Timing header (M4b-T05: Supabase Edge allows 2 s CPU
+  // per request). An upper bound when one worker serves requests in parallel. No data, only a number.
+  const cpuAt = new WeakMap<object, NodeJS.CpuUsage>();
+  if (typeof process.cpuUsage === "function") {
+    app.addHook("onRequest", async (req) => { cpuAt.set(req, process.cpuUsage()); });
+  }
+
   // Basic security headers on every API response.
-  app.addHook("onSend", async (_req, reply, payload) => {
+  app.addHook("onSend", async (req, reply, payload) => {
+    const start = cpuAt.get(req);
+    if (start) {
+      const used = process.cpuUsage(start);
+      reply.header("Server-Timing", `cpu;dur=${((used.user + used.system) / 1000).toFixed(1)}`);
+    }
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "no-referrer");
     reply.header("Cache-Control", "no-store");
@@ -347,14 +366,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   }
 
-  // ---- background jobs: proves pg-boss works end to end (M1-T11) ----
+  // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>
-    asUser(req, async (_tx, _user, m) => {
+    asUser(req, async (tx, _user, m) => {
       requireRole(m, ["admin"]);
-      if (!deps.enqueueNoop) throw new ApiError(503, "jobs_off", "Background jobs are not running.");
-      return { jobId: await deps.enqueueNoop() };
+      return { jobId: await enqueueJob(tx, "noop") };
     }),
   );
+
+  // ---- run due jobs: called every minute by pg_cron (Supabase) with the shared secret; never by browsers ----
+  const secretHash = deps.jobsSecret ? createHash("sha256").update(deps.jobsSecret).digest() : null;
+  app.post("/jobs/run", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => {
+    if (!secretHash) throw new ApiError(503, "jobs_off", "Background jobs are not configured.");
+    const given = req.headers["x-nochase-job-secret"];
+    const ok = typeof given === "string" && timingSafeEqual(createHash("sha256").update(given).digest(), secretHash);
+    if (!ok) throw new ApiError(401, "unauthorized", "Not allowed.");
+    return runJobs(deps.db, { log: (msg) => req.log.info(msg) });
+  });
 
   return app;
 }

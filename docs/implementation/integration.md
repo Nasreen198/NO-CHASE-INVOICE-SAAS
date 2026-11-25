@@ -18,6 +18,15 @@
 | Lock-in | Low: standard Postgres; Auth is the main dependency |
 | Cost if upgraded | Pro plan (backups, no pausing): founder approval |
 
+## Supabase Edge Functions (API, decision D42, Milestone 4b)
+| Item | Detail |
+|---|---|
+| Purpose | Runs the NoChase API (`supabase/functions/api`, the Fastify app from `apps/api/src` copied by `scripts/prepare-edge.mjs`) |
+| Auth / env | Function secrets `DATABASE_URL` (restricted `nochase_api`, transaction pooler 6543), `CORS_ORIGINS`, `JOBS_SECRET`, `CLIENT_IP_HEADER`; `SUPABASE_URL` provided. `verify_jwt = false`: the app verifies tokens itself |
+| Limits (Supabase docs, 2026-11-25) | 2 s CPU per request, 150 s wall clock (free), 256 MB memory, 5 MB server-side bundle; 500,000 invocations/month free. Measured CPU ≤ ~0.3 s at 5,000 invoices |
+| Jobs | pgmq queue `nochase_jobs`; pg_cron `nochase-jobs-tick` every minute → `private.jobs_tick()` → pg_net POST `/jobs/run` with the Vault secrets `nochase_jobs_url` / `nochase_jobs_secret` |
+| Deploy | `docs/implementation/milestone-04b-supabase-edge-api/deploy-guide.md` (test project first) |
+
 ## Render
 | Item | Detail |
 |---|---|

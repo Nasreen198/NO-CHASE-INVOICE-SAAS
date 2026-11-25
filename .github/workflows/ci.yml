@@ -53,6 +53,19 @@ jobs:
           VITE_SUPABASE_ANON_KEY: sb_publishable_placeholder
           VITE_API_URL: https://nochase-api.onrender.com
 
+      # Milestone 4b (D42): the API also runs as a Supabase Edge Function under Deno.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Edge Function type-check and bundle (no node_modules, as Supabase bundles it)
+        run: |
+          node scripts/prepare-edge.mjs
+          cd supabase/functions/api
+          deno check --config deno.json --node-modules-dir=none index.ts
+          deno bundle --config deno.json --node-modules-dir=none -o /tmp/api-bundle.js index.ts
+          size=$(stat -c %s /tmp/api-bundle.js); echo "bundle bytes: $size"; test "$size" -lt 5000000
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"

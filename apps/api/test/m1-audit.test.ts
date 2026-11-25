@@ -240,15 +240,25 @@ describe("V1R-04: new functions are not executable by browser roles by default",
 });
 
 describe("V1R-05 / V1R-06 / V1-06: jobs-off status, canonical and valid time zones", () => {
-  it("/jobs/noop answers 503 (not 500) while jobs are starting", async () => {
-    const { ApiError } = await import("../src/errors.js");
-    const a6 = await buildApp({ db, verify: createVerifier(localStack().apiUrl), corsOrigins: [],
-      enqueueNoop: async () => { throw new ApiError(503, "jobs_off", "starting"); } });
+  it("/jobs/run answers 503 (not 500) when jobs aren't configured (D42; was: jobs starting)", async () => {
+    const a6 = await buildApp({ db, verify: createVerifier(localStack().apiUrl), corsOrigins: [] });
     try {
-      const r = await a6.inject({ method: "POST", url: "/jobs/noop", headers: auth(x) });
+      const r = await a6.inject({ method: "POST", url: "/jobs/run", headers: { "x-nochase-job-secret": "anything" } });
       expect(r.statusCode).toBe(503);
+      expect(r.json().code).toBe("jobs_off");
     } finally {
       await a6.close();
+    }
+  });
+  it("V4b-09: the Edge prefix is stripped only as a whole path segment, keeping a leading slash", async () => {
+    const a7 = await buildApp({ db, verify: createVerifier(localStack().apiUrl), corsOrigins: [], stripPrefix: /^\/(functions\/v1\/)?api(?=\/|\?|$)/ });
+    try {
+      expect((await a7.inject({ method: "GET", url: "/functions/v1/api/health" })).statusCode).toBe(200);
+      expect((await a7.inject({ method: "GET", url: "/api/health?x=1" })).statusCode).toBe(200);
+      expect((await a7.inject({ method: "GET", url: "/apifoo/health" })).statusCode).toBe(404);
+      expect((await a7.inject({ method: "GET", url: "/api?x=1" })).statusCode).toBe(404); // "/?x=1": no route, but a valid path
+    } finally {
+      await a7.close();
     }
   });
   it("a time zone like 'utc' is stored in its canonical form", async () => {
