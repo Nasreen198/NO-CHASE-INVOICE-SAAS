@@ -30,7 +30,7 @@
 ## Render
 | Item | Detail |
 |---|---|
-| Purpose | Static site (frontend) and free web service (API + pg-boss) |
+| Purpose | Static site (web app) only. The API service was **retired on 2026-11-25** (suspended by Nasreen) after the switch to Supabase Edge Functions (D42) |
 | Auth / env | Render account; secrets as environment variables |
 | Limits | Free web service sleeps after 15 min without requests, about 1 min to wake; 750 instance-hours/month |
 | Failure behaviour | Cold start → login warm-up `GET /health`, loading placeholders; a sleeping service delays pg-boss schedules → "Run daily job now" |

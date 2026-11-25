@@ -198,3 +198,14 @@ None of these blocks Milestone 5. **Milestone 5 must make sending idempotent** (
 4. Point the web app at the function: Render env `VITE_API_URL` and `VITE_API_REGION=eu-west-1`, plus the CSP `connect-src`.
 5. Check the live site, read-only.
 6. Retire the Render API service.
+
+## Rollout (2026-11-25, with Nasreen's go)
+| Step | Result |
+|---|---|
+| 1. Migrations 1300–1500 on demo | Applied; test = demo |
+| 2. Function + secrets + Vault on demo | Deployed by Nasreen. Checked read-only: health 200, forged token 401, live origin allowed, foreign origin refused, `/jobs/run` 401 without the secret, 200 with it (eu-west-1, 0 jobs) |
+| 3. Merge to main | `9ae3ee7` |
+| 4. Web app switched | Live bundle calls `ikaavqmrfbjlokujauag.supabase.co/functions/v1/api` with region eu-west-1; the CSP no longer allows the Render API |
+| 5. Live check (Nasreen's session, read-only) | 18 calls, all 200, median 370 ms, 0 calls to Render, no console errors |
+| 6. Render API retired | Suspended by Nasreen; removed from `render.yaml`; pg-boss schema dropped (migration 1600, test, then demo with Nasreen's explicit OK); test = demo (16 migrations) |
+
