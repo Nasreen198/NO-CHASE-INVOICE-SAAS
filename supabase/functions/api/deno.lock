@@ -3,6 +3,7 @@
   "specifiers": {
     "npm:@fastify/cors@^11.4.3": "11.4.3",
     "npm:@fastify/rate-limit@^11.3.0": "11.3.0",
+    "npm:@types/pg@8": "8.23.1",
     "npm:fastify@^5.12.8": "5.12.8",
     "npm:jose@^6.2.18": "6.2.18",
     "npm:pg@^8.23.1": "8.23.1"
@@ -65,6 +66,20 @@
     },
     "@pinojs/redact@0.4.0": {
       "integrity": "sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg=="
+    },
+    "@types/node@26.6.7": {
+      "integrity": "sha512-tovuRfrUILu6v46bMG+BgXxMvsqPBx2WO2as8Rpln+JTff1dbexMtAM4KFTejmL0axsnSWViCW7MecUQpLuBRA==",
+      "dependencies": [
+        "undici-types"
+      ]
+    },
+    "@types/pg@8.23.1": {
+      "integrity": "sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==",
+      "dependencies": [
+        "@types/node",
+        "pg-protocol",
+        "pg-types"
+      ]
     },
     "abstract-logging@2.0.1": {
       "integrity": "sha512-2BjRTZxTPvheOvGbBslFSYOUkr+SjPtOnrLP33f+VIWLzezQpZcqVg7ja3L4dBXmzzgwT+a029jRx5PCi3JuiA=="
@@ -346,6 +361,9 @@
     "toad-cache@3.7.4": {
       "integrity": "sha512-m1TdR/rvT7kgGJZhspNtXdsdYk0fddFpJJFlG5s+UkPFo6lkLoZ3YLOaovPYjq1R75NP5JfeTlSHaOsE09peCg=="
     },
+    "undici-types@8.9.0": {
+      "integrity": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="
+    },
     "xtend@4.0.2": {
       "integrity": "sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ=="
     }
@@ -354,9 +372,9 @@
     "dependencies": [
       "npm:@fastify/cors@^11.4.3",
       "npm:@fastify/rate-limit@^11.3.0",
+      "npm:@types/pg@8",
       "npm:fastify@^5.12.8",
       "npm:jose@^6.2.18",
-      "npm:pg-boss@^12.39.0",
       "npm:pg@^8.23.1"
     ]
   }

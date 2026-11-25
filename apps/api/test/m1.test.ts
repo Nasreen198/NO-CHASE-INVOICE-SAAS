@@ -8,7 +8,8 @@ import { SignJWT, generateKeyPair } from "jose";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
-import { startJobs } from "../src/jobs.js";
+import { runJobs } from "../src/jobs.js";
+import { withUser } from "../src/db.js";
 import { asBrowser, createUser, localStack, ownerPool, seedEverything, SCOPED_TABLES, VIEWS } from "./local.js";
 
 let app: FastifyInstance;
@@ -231,24 +232,60 @@ describe("M1-T10: health endpoint for the warm-up call", () => {
   });
 });
 
-describe("M1-T11: pg-boss runs a job once", () => {
-  it("a queued no-op job completes exactly once (on whichever worker picks it up)", async () => {
-    const jobs = await startJobs(localStack().dbUrl, () => undefined);
-    try {
-      const id = await jobs.enqueueNoop();
-      expect(id).toBeTruthy();
-      // Another worker (e.g. a running dev API) may take the job: that is correct behaviour,
-      // so the check is the job's state in the database, not this process's own list.
-      let job = await jobs.boss.getJobById("noop", id!);
-      const deadline = Date.now() + 30_000;
-      while (job?.state !== "completed" && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 500));
-        job = await jobs.boss.getJobById("noop", id!);
-      }
-      expect(job?.state).toBe("completed");
-      expect(job?.retryCount).toBe(0);
-    } finally {
-      await jobs.stop();
+describe("M1-T11 / M4b-T07: pgmq jobs run once, retry, then fail safely (D42)", () => {
+  const SECRET = `test-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+  let jobsApp: FastifyInstance;
+  beforeAll(async () => {
+    jobsApp = await buildApp({ db, verify: createVerifier(localStack().apiUrl), corsOrigins: [], jobsSecret: SECRET });
+    await jobsApp.ready();
+  });
+  afterAll(async () => { await jobsApp?.close(); });
+  const archived = async (id: string) =>
+    (await owner.query("select count(*)::int n from pgmq.a_nochase_jobs where msg_id = $1::bigint", [id])).rows[0].n as number;
+
+  it("a queued no-op job is run exactly once through POST /jobs/run", async () => {
+    const q = await jobsApp.inject({ method: "POST", url: "/jobs/noop", headers: auth(adminA) });
+    expect(q.statusCode).toBe(200);
+    const id = q.json().jobId as string;
+    expect(id).toMatch(/^\d+$/);
+    // Another runner (a dev API) may take the job: correct behaviour, so the check is the archive.
+    const deadline = Date.now() + 20_000;
+    while (!(await archived(id)) && Date.now() < deadline) {
+      const r = await jobsApp.inject({ method: "POST", url: "/jobs/run", headers: { "x-nochase-job-secret": SECRET } });
+      expect(r.statusCode).toBe(200);
+    }
+    expect(await archived(id)).toBe(1);
+    const left = await owner.query("select count(*)::int n from pgmq.q_nochase_jobs where msg_id = $1::bigint", [id]);
+    expect(left.rows[0].n).toBe(0);
+  });
+
+  it("only admins can queue; /jobs/run refuses a missing or wrong secret", async () => {
+    expect((await jobsApp.inject({ method: "POST", url: "/jobs/noop", headers: auth(viewerA) })).statusCode).toBe(403);
+    expect((await jobsApp.inject({ method: "POST", url: "/jobs/run" })).statusCode).toBe(401);
+    expect((await jobsApp.inject({ method: "POST", url: "/jobs/run", headers: { "x-nochase-job-secret": "wrong" } })).statusCode).toBe(401);
+  });
+
+  it("a failing job is retried, then recorded in job_failures after 3 attempts", async () => {
+    const { rows } = await owner.query("select pgmq.send('nochase_jobs', '{\"name\":\"no_such_job\",\"payload\":{}}'::jsonb)::text as id");
+    const id = rows[0].id as string;
+    const deadline = Date.now() + 40_000;
+    while (!(await archived(id)) && Date.now() < deadline) {
+      await runJobs(db, { visibilitySeconds: 1 });
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    const f = await owner.query("select name, attempts, error from private.job_failures where msg_id = $1::bigint", [id]);
+    expect(f.rows).toEqual([{ name: "no_such_job", attempts: 3, error: 'No handler for job type "no_such_job"' }]);
+  });
+
+  it("M4b-T08: app roles can't touch the queue tables or the failures list", async () => {
+    const tryAs = (sql: string) => withUser(db, { sub: adminA.id, role: "authenticated" }, (tx) => tx.query(sql)).then(() => "allowed", (e: Error) => e.message);
+    expect(await tryAs("select * from pgmq.q_nochase_jobs")).toMatch(/permission denied/);
+    expect(await tryAs("select * from private.job_failures")).toMatch(/permission denied/);
+    expect(await tryAs("select private.job_claim(1, 1)")).toMatch(/permission denied/);
+    expect(await tryAs("select private.job_enqueue('not_listed')")).toMatch(/Unknown job type/);
+    for (const role of ["anon", "authenticated"]) {
+      const r = await owner.query(`select has_schema_privilege('${role}', 'pgmq', 'USAGE') u, has_table_privilege('${role}', 'private.job_failures', 'SELECT') f`);
+      expect(r.rows[0]).toEqual({ u: false, f: false });
     }
   });
 });

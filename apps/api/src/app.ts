@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import Fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
@@ -13,6 +13,7 @@ import { registerM3 } from "./routes-m3.js";
 import { registerM4 } from "./routes-m4.js";
 import { registerDashboard } from "./routes-dash.js";
 import { recheckAllDrafts } from "./reminders.js";
+import { enqueueJob, runJobs } from "./jobs.js";
 
 export type Role = "admin" | "member" | "viewer";
 
@@ -34,8 +35,11 @@ export interface AppDeps {
   clientIpHeader?: string;
   /** Per-IP request budget per minute across the API (abuse protection). */
   rateLimitPerMinute?: number;
-  /** Queue a no-op job (pg-boss); undefined while jobs are not running. */
-  enqueueNoop?: () => Promise<string | null>;
+  /**
+   * Shared secret for POST /jobs/run (pg_cron sends it from Supabase Vault). Without it, /jobs/run answers 503.
+   * Decision D42: jobs run on pgmq + pg_cron instead of pg-boss.
+   */
+  jobsSecret?: string;
 }
 
 // Money currencies come from the official ISO 4217 list (audit V1-06); the database enforces the same list.
@@ -347,14 +351,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     });
   }
 
-  // ---- background jobs: proves pg-boss works end to end (M1-T11) ----
+  // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>
-    asUser(req, async (_tx, _user, m) => {
+    asUser(req, async (tx, _user, m) => {
       requireRole(m, ["admin"]);
-      if (!deps.enqueueNoop) throw new ApiError(503, "jobs_off", "Background jobs are not running.");
-      return { jobId: await deps.enqueueNoop() };
+      return { jobId: await enqueueJob(tx, "noop") };
     }),
   );
+
+  // ---- run due jobs: called every minute by pg_cron (Supabase) with the shared secret; never by browsers ----
+  const secretHash = deps.jobsSecret ? createHash("sha256").update(deps.jobsSecret).digest() : null;
+  app.post("/jobs/run", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => {
+    if (!secretHash) throw new ApiError(503, "jobs_off", "Background jobs are not configured.");
+    const given = req.headers["x-nochase-job-secret"];
+    const ok = typeof given === "string" && timingSafeEqual(createHash("sha256").update(given).digest(), secretHash);
+    if (!ok) throw new ApiError(401, "unauthorized", "Not allowed.");
+    return runJobs(deps.db, { log: (msg) => req.log.info(msg) });
+  });
 
   return app;
 }
