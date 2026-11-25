@@ -9,7 +9,17 @@ import { createUser, localStack, ownerPool } from "../test/local.ts";
 
 const st = localStack(); // refuses anything but the test project
 const remote = Deno.args[0];
-const SECRET = remote ? (Deno.env.get("SMOKE_JOBS_SECRET") ?? "") : `smoke-${crypto.randomUUID()}`;
+// Remote: the jobs secret comes from apps/api/.env.edge-test (written by scripts/edge-test-setup.mjs); never printed.
+function readEdgeEnv(): Record<string, string> {
+  try {
+    const text = Deno.readTextFileSync(new URL("../.env.edge-test", import.meta.url));
+    return Object.fromEntries(text.split(/\r?\n/).filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  } catch {
+    return {};
+  }
+}
+const edgeEnv = readEdgeEnv();
+const SECRET = remote ? (edgeEnv.JOBS_SECRET ?? "") : `smoke-${crypto.randomUUID()}`;
 if (!remote) {
   Deno.env.set("SUPABASE_URL", st.apiUrl);
   Deno.env.set("DATABASE_URL", st.apiDbUrl);
@@ -50,7 +60,7 @@ const ev = await owner.query("select count(*)::int n from audit_events where ent
 check("T03 cross-tenant attempt logged as a security event", ev.rows[0].n >= 1);
 
 // T04: CORS
-if (!remote) {
+{
   const okPre = await go("/me", { method: "OPTIONS", headers: { origin: "http://localhost:5173", "access-control-request-method": "GET" } });
   check("T04 allowed origin gets permission", okPre.headers.get("access-control-allow-origin") === "http://localhost:5173");
 }

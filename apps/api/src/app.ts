@@ -40,6 +40,8 @@ export interface AppDeps {
    * Decision D42: jobs run on pgmq + pg_cron instead of pg-boss.
    */
   jobsSecret?: string;
+  /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
+  stripPrefix?: RegExp;
 }
 
 // Money currencies come from the official ISO 4217 list (audit V1-06); the database enforces the same list.
@@ -117,6 +119,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     logger: process.env.NODE_ENV === "test" ? false : { level: process.env.LOG_LEVEL ?? "info" },
     trustProxy: false,
     bodyLimit: 64 * 1024,
+    ...(deps.stripPrefix ? { rewriteUrl: (req: { url?: string }) => (req.url ?? "/").replace(deps.stripPrefix!, "") || "/" } : {}),
     // Strict types: "5" is not an integer, 1 is not a boolean. Unknown fields are rejected by each schema.
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, allErrors: false } },
   });
