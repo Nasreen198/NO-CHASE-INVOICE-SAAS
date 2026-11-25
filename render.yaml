@@ -57,7 +57,7 @@ services:
       # If VITE_API_URL ever changes, update connect-src here too, or every API call is blocked.
       - path: /*
         name: Content-Security-Policy
-        value: "default-src 'self'; script-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://nochase-api.onrender.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        value: "default-src 'self'; script-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
       - path: /*
         name: X-Content-Type-Options
         value: nosniff
@@ -68,6 +68,9 @@ services:
         sync: false
       - key: VITE_SUPABASE_ANON_KEY  # demo project PUBLISHABLE key (safe in the browser). Never the secret key.
         sync: false
-      # The API's PUBLIC address (see note on CORS_ORIGINS above).
+      # The API's PUBLIC address. Since Milestone 4b (D42) the API is the Supabase Edge Function on the demo project.
       - key: VITE_API_URL
-        value: https://nochase-api.onrender.com
+        value: https://ikaavqmrfbjlokujauag.supabase.co/functions/v1/api
+      # Run the function next to the database (Ireland), not near each user: about 4-5x faster (M4b).
+      - key: VITE_API_REGION
+        value: eu-west-1
