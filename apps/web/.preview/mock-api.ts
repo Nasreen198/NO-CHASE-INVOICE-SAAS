@@ -109,12 +109,14 @@ Orbit Digital`, template_name: "first", template_label: "First reminder",
   facts_snapshot: { invoices: [{ id: "i2", number: "NC-1003", currency: "GBP", exponent: 2, total_minor: "520000", received_minor: "100000", credit_minor: "0", balance_minor: "420000", due_date: back(54), days_late: 54 }],
     totals: [{ currency: "GBP", exponent: 2, balance_minor: "420000" }], recipient: { email: "ap@harbor.example.com", name: null } },
   created_at: today, updated_at: today, content_hash: "x" };
-const ready = { ...draft, id: "r2", customer_name: "Acme Studio Ltd", status: "ready", block_reason: null, checks: { ok: true, problems: [], warnings: [] }, subject: "Payment reminder: NC-1001 (Orbit Digital)" };
+const ready = { ...draft, id: "r2", customer_name: "Acme Studio Ltd", status: "draft", block_reason: null, checks: { ok: true, problems: [], warnings: [] }, subject: "Payment reminder: NC-1001 (Orbit Digital)" };
+const approvedR = { ...ready, id: "r3", customer_name: "Pinecrest Legal", status: "approved", approval_expires_at: new Date(Date.now() + 47 * 3600e3).toISOString() };
+const sentR = { ...ready, id: "r4", customer_name: "Northwind Consulting", status: "sent", sent_at: new Date(Date.now() - 3600e3).toISOString() };
 export const warmUp = async () => true;
 const navCounts = { total_invoices: 21, open_invoices: 15, ready_clients: 9, drafts_open: 2, drafts_blocked: 1, payments_stale: true, payments_fresh_on: back(5) };
 export async function api<T>(path: string): Promise<T> {
   const r = path === "/nav-counts" ? navCounts : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/priority" ? priority
     : path === "/needs-you-today" ? needs : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
-    : path === "/reminders" ? { open: [draft, ready], recent: [] } : path.startsWith("/reminders/") ? draft : me;
+    : path === "/reminders" ? { open: [draft, ready, approvedR], recent: [sentR] } : path === "/reminders/r2" ? ready : path === "/reminders/r3" ? approvedR : path === "/reminders/r4" ? sentR : path.startsWith("/reminders/") ? draft : me;
   return r as T;
 }

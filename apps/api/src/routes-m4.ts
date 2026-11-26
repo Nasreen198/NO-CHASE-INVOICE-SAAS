@@ -11,6 +11,7 @@ import { checkDraft, contentHash, draftStaleness, generateDraft, recheckDrafts }
 import { businessContext, evaluateInvoices } from "./status.js";
 import { TEMPLATE_LABEL, type FactsSnapshot } from "./templates.js";
 import { notFoundLogged } from "./routes-m2.js";
+import { revokeApprovalForEdit } from "./sending.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -45,11 +46,12 @@ function body(req: FastifyRequest, allowed: string[]): Record<string, string> {
 interface DraftRow {
   id: string; customer_id: string; customer_name: string; recipient: string; subject: string; body: string; template_name: string;
   facts_snapshot: FactsSnapshot; status: string; block_reason: string | null; checks: { ok: boolean; problems: string[]; warnings?: string[] } | null;
-  created_at: string; updated_at: string; content_hash: string;
+  created_at: string; updated_at: string; content_hash: string; sent_at: string | null; approval_expires_at: string | null;
 }
 const DRAFT_SQL = `
   select r.id, r.customer_id, c.name as customer_name, r.recipient, r.subject, r.body, r.template_name, r.facts_snapshot,
-         r.status::text, r.block_reason, r.checks, r.created_at::text, r.updated_at::text, r.content_hash
+         r.status::text, r.block_reason, r.checks, r.created_at::text, r.updated_at::text, r.content_hash, r.sent_at::text,
+         (select a.expires_at::text from public.approvals a where a.reminder_id = r.id and a.invalidated_at is null) as approval_expires_at
     from public.reminders r join public.customers c on c.id = r.customer_id and c.business_id = r.business_id`;
 const draftJson = (d: DraftRow) => ({ ...d, template_label: TEMPLATE_LABEL[d.template_name as keyof typeof TEMPLATE_LABEL] ?? d.template_name });
 
@@ -112,8 +114,8 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
       void user;
       // Reads never change data (audit V4-08): drafts are re-checked whenever their facts change, and at approval.
-      const { rows: open } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.business_id = $1 and r.status in ('draft', 'blocked') order by r.created_at desc`, [mm.businessId]);
-      const { rows: closed } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.business_id = $1 and r.status not in ('draft', 'blocked') order by r.updated_at desc limit 20`, [mm.businessId]);
+      const { rows: open } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.business_id = $1 and r.status in ('draft', 'blocked', 'approved', 'queued', 'failed') order by r.created_at desc`, [mm.businessId]);
+      const { rows: closed } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.business_id = $1 and r.status in ('sent', 'cancelled') order by r.updated_at desc limit 20`, [mm.businessId]);
       return { open: open.map(draftJson), recent: closed.map(draftJson) };
     }),
   );
@@ -148,7 +150,9 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       const { rows } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.id = $1 and r.business_id = $2 for update of r`, [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
       const d = rows[0]!;
-      if (!["draft", "blocked"].includes(d.status)) throw new ApiError(409, "not_editable", "Only an open draft can be edited.");
+      if (!["draft", "blocked", "approved", "queued", "failed"].includes(d.status)) throw new ApiError(409, "not_editable", "Only an open draft can be edited.");
+      // FR-14 AC1: editing after approval sends it back to draft (the approval no longer counts).
+      if (["approved", "queued", "failed"].includes(d.status)) await revokeApprovalForEdit(tx, id);
       // The facts must still be current before an edit is accepted.
       await recheckDrafts(tx, mm.businessId, user.id, { customerIds: [d.customer_id] });
       const { rows: still } = await tx.query<{ status: string }>("select status::text from public.reminders where id = $1", [id]);
@@ -177,7 +181,8 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       body(req, []);
       const { rows } = await tx.query<{ status: string }>("select status::text from public.reminders where id = $1 and business_id = $2 for update", [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
-      if (!["draft", "blocked"].includes(rows[0]!.status)) throw new ApiError(409, "not_open", "This draft is no longer open.");
+      if (!["draft", "blocked", "approved", "queued", "failed"].includes(rows[0]!.status)) throw new ApiError(409, "not_open", "This draft is no longer open.");
+      await tx.query("update public.approvals set invalidated_at = now(), invalidated_reason = 'Discarded' where reminder_id = $1 and invalidated_at is null", [id]);
       await tx.query("update public.reminders set status = 'cancelled', block_reason = 'Discarded', updated_at = now() where id = $1", [id]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "reminder", entityId: id, action: "draft_discarded" });
       return { id, status: "cancelled" };

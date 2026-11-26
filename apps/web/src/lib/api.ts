@@ -183,6 +183,9 @@ export interface Draft {
   created_at: string;
   updated_at: string;
   replaced_by?: string | null;
+  /** M5: when it was sent, and when the current approval expires (null = no active approval) */
+  sent_at?: string | null;
+  approval_expires_at?: string | null;
   /** read-only: why today's facts would give a different draft (null = still current) */
   facts_changed?: string | null;
 }

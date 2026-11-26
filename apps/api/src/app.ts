@@ -12,6 +12,8 @@ import { LoggedNotFound, registerM2 } from "./routes-m2.js";
 import { registerM3 } from "./routes-m3.js";
 import { registerM4 } from "./routes-m4.js";
 import { registerDashboard } from "./routes-dash.js";
+import { registerM5 } from "./routes-m5.js";
+import type { EmailConfig } from "./email.js";
 import { recheckAllDrafts } from "./reminders.js";
 import { enqueueJob, runJobs } from "./jobs.js";
 
@@ -40,6 +42,11 @@ export interface AppDeps {
    * Decision D42: jobs run on pgmq + pg_cron instead of pg-boss.
    */
   jobsSecret?: string;
+  /**
+   * Email sending (M5): provider, test-inbox allowlist and daily limit. Without it nothing can be sent
+   * (sends stay queued with "Email sending is not set up yet").
+   */
+  email?: EmailConfig;
   /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
   stripPrefix?: RegExp;
 }
@@ -349,22 +356,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---- Dashboard overview (design v7): read-only counts and money received ----
   registerDashboard(app, { asUser, requireRole });
 
-  // ---- write routes built in later milestones: role guard is in place now ----
-  const later: Array<[string, string, string]> = [
-    ["POST", "/reminders/:id/approve", "Milestone 5"],
-    ["POST", "/reminders/:id/send", "Milestone 5"],
-  ];
-  for (const [method, url, milestone] of later) {
-    app.route({
-      method: method as "POST",
-      url,
-      handler: async (req) =>
-        asUser(req, async (_tx, _user, m) => {
-          requireRole(m, ["admin", "member"]);
-          throw new ApiError(501, "not_built_yet", `This action is built in ${milestone}.`);
-        }),
-    });
-  }
+  // ---- Milestone 5: approval, final re-check, email sending ----
+  registerM5(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 } });
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>

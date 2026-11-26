@@ -201,3 +201,19 @@ describe("V4-05: the priority order is the same for every input order", () => {
     expect(order.indexOf("z")).toBeLessThan(order.indexOf("a"));
   });
 });
+
+describe("M5 find: a client name that is part of its invoice numbers", () => {
+  it("client 'Acme' with invoice ACME-001: the line keeps its invoice, so its due date and amount are accepted", async () => {
+    const { runChecks } = await import("../src/checks.js");
+    const { render } = await import("../src/templates.js");
+    const s = {
+      business: { id: "b", name: "Orbit Digital" }, customer: { id: "c", name: "Acme" },
+      recipient: { contact_id: "k", name: null, email: "ap@acme.example.com" }, template: "first" as const, today: "2026-11-26",
+      invoices: [{ id: "i", number: "ACME-001", currency: "USD", exponent: 2, total_minor: "10900", received_minor: "0", credit_minor: "0",
+        balance_minor: "10900", issue_date: null, due_date: "2026-11-06", days_late: 20, promise_date: null }],
+      totals: [{ currency: "USD", exponent: 2, balance_minor: "10900" }],
+    };
+    const { subject, body } = render(s);
+    expect(runChecks(s, subject, body, [])).toMatchObject({ ok: true, problems: [] });
+  });
+});

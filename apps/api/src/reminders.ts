@@ -101,7 +101,7 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
 }
 
 /** What must be identical for a draft to stay valid. */
-function factsKey(s: FactsSnapshot): string {
+export function factsKey(s: FactsSnapshot): string {
   return JSON.stringify([s.template, s.recipient.email, s.invoices.map((i) => [i.id, i.balance_minor, i.received_minor, i.credit_minor, i.due_date, i.promise_date])]);
 }
 export function contentHash(recipient: string, subject: string, body: string, s: FactsSnapshot): string {
@@ -125,12 +125,12 @@ async function audit(tx: Tx, businessId: string, actor: string, id: string, acti
     [businessId, actor, id, action, JSON.stringify(after), reason ?? null]);
 }
 
-async function cancelDraft(tx: Tx, businessId: string, actor: string, id: string, reason: string) {
+export async function cancelDraft(tx: Tx, businessId: string, actor: string, id: string, reason: string) {
   await tx.query("update public.reminders set status = 'cancelled', block_reason = $2, updated_at = now() where id = $1", [id, reason]);
   await audit(tx, businessId, actor, id, "draft_cancelled", { reason }, reason);
 }
 
-async function insertDraft(tx: Tx, businessId: string, actor: string, cand: Extract<Candidate, { ok: true }>, action: string, note?: string): Promise<string> {
+export async function insertDraft(tx: Tx, businessId: string, actor: string, cand: Extract<Candidate, { ok: true }>, action: string, note?: string): Promise<string> {
   const s = cand.snapshot;
   const { subject, body } = render(s);
   const checks = await checkDraft(tx, businessId, s, subject, body);

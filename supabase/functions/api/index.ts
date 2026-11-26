@@ -14,6 +14,7 @@
 import { buildApp } from "./_app/app.ts";
 import { createVerifier } from "./_app/auth.ts";
 import { createPool } from "./_app/db.ts";
+import { emailConfigFromEnv } from "./_app/email.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const port = Number(env("PORT") || 8000);
@@ -31,6 +32,7 @@ const app = await buildApp({
   corsOrigins: env("CORS_ORIGINS").split(",").map((s) => s.trim()).filter(Boolean),
   clientIpHeader,
   jobsSecret: env("JOBS_SECRET") || undefined,
+  email: emailConfigFromEnv((k) => Deno.env.get(k)), // RESEND_API_KEY, EMAIL_ALLOWLIST, EMAIL_FROM_ADDRESS, DAILY_EMAIL_LIMIT
   stripPrefix: /^\/(functions\/v1\/)?api(?=\/|\?|$)/,
 });
 
