@@ -122,3 +122,9 @@ Built with the recommendation so the milestone could be tested; **approved by Na
 | D44 | Dashboard | Key figures only showed the home currency | One **currency switch** above the key figures: Outstanding, Overdue and Received follow it (each currency on its own, never converted or added) | Separate switches per card | No | **Nasreen, 2026-11-26** | Decided |
 | D45 | Jobs (M4b) | Job settings chosen while building M4b | 3 attempts per job; finished jobs kept 14 days, failures 90 days; API region Ireland (eu-west-1) | Other numbers | No | **Nasreen, 2026-11-26: all OK**: 3 attempts; finished jobs kept 14 days, failures 90 days; region Ireland (worldwide launch, D9) | Decided |
 
+## Milestone 5 choices (2026-11-27)
+
+| ID | Area | Question | Recommendation (built) | Alternatives | Blocking | Decision | Status |
+|---|---|---|---|---|---|---|---|
+| D46 | Sending | Choices made while building M5 (validation report, "Unauthorized Assumptions") | 1. Sender "<Business> via NoChase". 2. "Not now" = manual holds with reason and end date. 3. "Not sure it was sent" (timeout/5xx) can be retried only within 23 h with the same key (Resend keeps keys 24 h; 1 h margin), otherwise "check the inbox". 4. One open reminder per client. 5. With Admin-only approval on, Members may still send what an Admin approved. 6. Waiting reminders need Send pressed again (the M6 daily job prepares, never sends) | Other rules | No | **3: approved by Nasreen (2026-11-27)**; 6: Nasreen "go with our plan" (2026-11-27); 1, 2, 4, 5: awaiting her OK | Partly decided |
+
