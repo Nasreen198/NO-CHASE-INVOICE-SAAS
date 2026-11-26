@@ -8,7 +8,8 @@
         "run",
         "dev:api"
       ],
-      "port": 8787
+      "port": 8787,
+      "_note": "local Node server for development (production API: Supabase Edge Function)"
     },
     {
       "name": "web",
