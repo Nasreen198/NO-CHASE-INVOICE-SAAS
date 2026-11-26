@@ -23,6 +23,7 @@ export function Settings() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirmKill, setConfirmKill] = useState(false);
 
   useEffect(() => {
     api<S>("/settings").then(setS).catch((e) => setError(e instanceof Error ? e.message : "Could not load settings"));
@@ -99,21 +100,22 @@ export function Settings() {
           {s.sending_enabled ? <Pill tone="ok">Sending on</Pill> : <Pill tone="warn">Sending off</Pill>}
         </div>
         <p className="mb-4 text-[12px] text-muted">
-          When off, nothing is sent: approved reminders stay queued. Sending itself is built in Milestone 5; until then nothing can be sent either way.
+          When off, nothing is sent. Approved reminders wait: after switching it on, press Send on each one again. Even when on, every email needs a
+          person's approval and passes the final re-check, and in the demo only test inboxes can receive it.
         </p>
         {isAdmin ? (
-          <Button
-            variant={s.sending_enabled ? "accent" : "ghost"}
-            disabled={busy}
-            onClick={() => {
-              const next = !s.sending_enabled;
-              if (window.confirm(next ? "Turn sending ON? Once sending is built (Milestone 5), approved reminders could then be sent to test inboxes." : "Turn sending OFF? Nothing will be sent until you turn it back on.")) {
-                void save({ sending_enabled: next });
-              }
-            }}
-          >
-            {s.sending_enabled ? "Turn sending off" : "Turn sending on"}
-          </Button>
+          confirmKill ? (
+            // On-page confirmation (browser pop-ups are blocked in some embedded browsers, so window.confirm is not used).
+            <div role="group" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2 text-[12.5px]">
+              <span>{s.sending_enabled ? "Turn sending OFF? Nothing will be sent until it is turned back on." : "Turn sending ON? Approved reminders can then be sent (to test inboxes only)."}</span>
+              <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => { setConfirmKill(false); void save({ sending_enabled: !s.sending_enabled }); }}>Yes</Button>
+              <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setConfirmKill(false)}>No</Button>
+            </div>
+          ) : (
+            <Button variant={s.sending_enabled ? "accent" : "ghost"} disabled={busy} onClick={() => setConfirmKill(true)}>
+              {s.sending_enabled ? "Turn sending off" : "Turn sending on"}
+            </Button>
+          )
         ) : (
           <p className="text-[12px] text-dim">Only Admins can change this.</p>
         )}

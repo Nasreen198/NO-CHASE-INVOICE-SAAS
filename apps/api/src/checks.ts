@@ -160,7 +160,9 @@ export function factCheck(s: FactsSnapshot, subject: string, body: string, other
 
   for (const raw of [subject, ...body.split(/\r?\n/)]) {
     let line = raw.normalize("NFKC").replace(/ /g, " ");
-    for (const n of names) line = line.replace(new RegExp(escapeRe(n), "gi"), " ");
+    // Names first, but only as whole words: a client "Acme" keeps invoice "ACME-001" (M5 find), and a client
+    // "Studio 54" can't make a line look like it is about invoice "54" (V5 review).
+    for (const n of names) line = line.replace(new RegExp(`(?<![\\w-])${escapeRe(n)}(?![\\w-])`, "gi"), " ");
     // which of this draft's invoices the line is about
     const about = mine.filter((i) => tokenRe(i.number).test(line));
     for (const i of mine) line = line.replace(tokenRe(i.number, "gi"), " ");
