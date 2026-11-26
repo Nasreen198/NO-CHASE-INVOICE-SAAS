@@ -6,6 +6,7 @@ import { Donut, Rings, ShareRing, Spark, Wave, type WavePoint } from "../compone
 import { useAuth } from "../auth/AuthProvider";
 import { api, type PriorityClientRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
+import { ISO_CURRENCIES } from "../lib/currencies";
 import { cn } from "../lib/cn";
 
 interface Bucket { total_minor: string; invoices: number }
@@ -65,7 +66,8 @@ export function Dashboard() {
   const [priority, setPriority] = useState<PriorityClientRow[] | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [ageCur, setAgeCur] = useState<string | null>(null);
-  const [recCur, setRecCur] = useState<string | null>(null);
+  // D44: one currency switch for the key figures and the money chart (each currency on its own; never converted).
+  const [figCur, setFigCur] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [group, setGroup] = useState<StatusGroup | null>(null);
   const [allNeeds, setAllNeeds] = useState(false);
@@ -79,13 +81,18 @@ export function Dashboard() {
     api<{ clients: PriorityClientRow[] }>("/priority").then((r) => setPriority(r.clients)).catch(fail("priority"));
   }, []);
 
-  const homeRow = data?.currencies.find((c) => c.currency === home);
+  // Currencies that have something to show: owed or received. Home currency first, then A–Z.
+  const figList = [...new Set([home, ...(data?.currencies.map((c) => c.currency) ?? []), ...(overview?.received.map((r) => r.currency) ?? [])])]
+    .filter((c) => c === home || data?.currencies.some((x) => x.currency === c) || overview?.received.some((x) => x.currency === c))
+    .sort((a, b) => (a === home ? -1 : b === home ? 1 : a.localeCompare(b)));
+  const cur = figCur && figList.includes(figCur) ? figCur : home;
+  const homeRow = data?.currencies.find((c) => c.currency === cur);
   const hasInvoices = (data?.invoice_count ?? 0) > 0;
   const ageRow = data?.currencies.find((c) => c.currency === (ageCur ?? data.currencies[0]?.currency)) ?? null;
 
   // money received: a full day-by-day series for the chosen window, in one currency
-  const recRow = overview?.received.find((r) => r.currency === (recCur ?? home)) ?? overview?.received[0] ?? null;
-  const recCurrency = recRow?.currency ?? home;
+  const recRow = overview?.received.find((r) => r.currency === cur) ?? null;
+  const recCurrency = cur;
   const series = useMemo(() => {
     if (!overview) return [];
     const map = new Map(recRow?.days.map((d) => [d.date, d.amount_minor]) ?? []);
@@ -98,7 +105,7 @@ export function Dashboard() {
       return { date, amt, run, had: raw !== undefined };
     });
   }, [overview, recRow, days]);
-  const exp = recRow?.exponent ?? homeRow?.exponent ?? 2;
+  const exp = recRow?.exponent ?? homeRow?.exponent ?? (ISO_CURRENCIES[cur] ?? 2);
   const fmt = (v: bigint, cur = recCurrency, e = exp) => formatMoney(v.toString(), cur, e);
   const receivedTotal = series.at(-1)?.run ?? 0n;
   const hasReversal = series.some((s) => s.amt < 0n);
@@ -120,16 +127,23 @@ export function Dashboard() {
   const homeTotal = homeRow ? BigInt(homeRow.total_minor) : 0n;
   const overdueShare = homeTotal > 0n ? Number((overdueMinor * 1000n) / homeTotal) / 1000 : 0;
   const others = (data?.currencies.length ?? 0) - (homeRow ? 1 : 0);
+  const figExp = homeRow?.exponent ?? exp;
   const sc = overview?.status_counts;
 
   return (
     <div className="flex flex-col gap-2.5">
-      {/* key figures */}
+      {/* key figures: one currency at a time (D44) */}
+      {figList.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] text-dim">Show amounts in</span>
+          <CurrencyChips list={figList} value={cur} onChange={setFigCur} label="Currency for the key figures and money coming in" />
+        </div>
+      ) : null}
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Kpi title={`Outstanding (${home})`} value={data ? fmt(homeTotal, home, homeRow?.exponent ?? 2) : "–"}
-          note={data ? `${homeRow?.invoices ?? 0} invoice${homeRow?.invoices === 1 ? "" : "s"}${others ? ` · ${others} other currenc${others === 1 ? "y" : "ies"}` : ""}` : errors.outstanding ?? "Loading…"} />
-        <Kpi title="Overdue" value={homeTotal > 0n ? `${Math.round(overdueShare * 100)}%` : "–"} valueClass="text-accent2"
-          note={!data ? errors.outstanding ?? "Loading…" : homeRow ? `${fmt(overdueMinor, home, homeRow.exponent)} of ${fmt(homeTotal, home, homeRow.exponent)}` : `Nothing owed in ${home}`}
+        <Kpi title={`Outstanding (${cur})`} value={data ? fmt(homeTotal, cur, figExp) : "–"}
+          note={data ? `${homeRow?.invoices ?? 0} invoice${homeRow?.invoices === 1 ? "" : "s"}${others ? ` · ${others} other currenc${others === 1 ? "y" : "ies"} (switch above)` : ""}` : errors.outstanding ?? "Loading…"} />
+        <Kpi title={`Overdue (${cur})`} value={homeTotal > 0n ? `${Math.round(overdueShare * 100)}%` : "–"} valueClass="text-accent2"
+          note={!data ? errors.outstanding ?? "Loading…" : homeRow ? `${fmt(overdueMinor, cur, homeRow.exponent)} of ${fmt(homeTotal, cur, homeRow.exponent)}` : `Nothing owed in ${cur}`}
           side={homeTotal > 0n ? <ShareRing share={overdueShare} /> : null} />
         <Kpi title={`Received (${recCurrency})`} value={overview ? fmt(receivedTotal) : "–"} valueClass="text-ok"
           note={overview ? `last ${days} days${hasReversal ? " · after bounced payments" : ""}` : errors.overview ?? "Loading…"}
@@ -298,9 +312,6 @@ export function Dashboard() {
           {!overview && !errors.overview ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
           {overview ? (
             <>
-              {overview.received.length > 1 ? (
-                <div className="mb-2"><CurrencyChips list={overview.received.map((r) => r.currency)} value={recCurrency} onChange={setRecCur} label="Currency for money coming in" /></div>
-              ) : null}
               {series.some((s) => s.had) ? (
                 <>
                 <Wave points={points} label={`${recCurrency} received over the last ${days} days: ${fmt(receivedTotal)} in total`} />
@@ -336,7 +347,7 @@ function Kpi({ title, value, note, side, valueClass }: { title: string; value: s
     <Panel className="flex items-end justify-between gap-2.5 px-4 py-3.5">
       <div className="min-w-0">
         <p className="text-[11px] text-dim">{title}</p>
-        <p className={cn("mt-1 truncate text-[22px] font-semibold tracking-tight", valueClass)}>{value}</p>
+        <p className={cn("mt-1 whitespace-nowrap font-semibold tracking-tight", value.length > 13 ? "text-[17px]" : value.length > 10 ? "text-[19px]" : "text-[22px]", valueClass)} title={value}>{value}</p>
         <p className="mt-0.5 text-[11px] text-muted">{note}</p>
       </div>
       {side}

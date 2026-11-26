@@ -3,7 +3,7 @@
 - **Date:** 2026-11-24
 - **Raised by:** Nasreen ("as the software provider we should be able to check problems and work on them")
 - **Decision needed from:** Razeen (D37)
-- **Status:** Proposal, not built
+- **Status:** **Decided 2026-11-26 by Nasreen: A + B** (decisions.md D37). Not built yet: A with Milestone 6, B after it
 
 ## The need
 When something goes wrong for an agency (an import fails, a reminder is blocked, a page errors), the NoChase team must be able to find out why and fix it.
