@@ -198,3 +198,16 @@ Every Milestone 5 requirement passes, including the real email. All P1, P2 and P
 3. Deploy the function to the **test** project first, and send one more real email there to confirm the fixes live.
 4. Deploy the function to demo, then merge to `main` (Cloudflare Pages rebuilds the web app).
 5. Check the live site, read-only.
+
+## Rollout (2026-11-27, with Nasreen's go)
+| Step | Result |
+|---|---|
+| 1. Migrations 1700 and 1800 on demo | Applied (1700 completed during an interrupted command; 1800 afterwards); test = demo |
+| 2. Demo settings | Resend key, test-inbox allowlist and sender added to the demo function's secrets (`.env.edge-demo`, git-ignored) |
+| 3. Fixed code on the test project | Deployed. A second real email (Harbor Logistics) arrived once; its delivery is claimed by the sender, which proves the fixed path |
+| 4. Demo function | Deployed. Health 200, forged token 401, database reachable (`/jobs/run` 200, 0 jobs) |
+| 5. Merge to main | `d13d5ea`; Cloudflare Pages published the Milestone 5 screens |
+| 6. Live check (Nasreen's session) | After confirming "Payments are up to date" (the data was 4 days old, past the 3-day freshness rule), a reminder to Redwood Labs was approved and sent. **Exactly one email arrived**; one delivery, accepted by Resend; no console errors |
+
+Note: sending is switched **on** for the demo business (by Nasreen). Only the test inbox can receive emails, and every email still needs approval and the final re-check.
+
