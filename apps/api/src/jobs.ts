@@ -1,5 +1,5 @@
-import type { Db } from "./db.js";
-import type { Tx } from "./db.js";
+import { withUser, type Db, type Tx } from "./db.js";
+import { runDaily } from "./daily.js";
 
 /**
  * Background jobs on Supabase's pgmq queue (decision D42, replaces pg-boss / D5).
@@ -13,12 +13,21 @@ import type { Tx } from "./db.js";
  * - Who runs it: pg_cron calls POST /jobs/run every minute (Supabase); in local development `server.ts` polls.
  * The worker uses the API's own restricted login (nochase_api), which may only call those job functions.
  */
-export interface JobContext { msgId: string; attempt: number; businessId: string | null }
+export interface JobContext { msgId: string; attempt: number; businessId: string | null; db: Db }
 export type JobHandler = (payload: Record<string, unknown>, ctx: JobContext) => Promise<void>;
 
 export const HANDLERS: Record<string, JobHandler> = {
   // Proves the queue end to end (M1-T11). Real jobs arrive in M5 (sending) and M6 (daily run).
   noop: async () => undefined,
+  // FR-19: the daily job for one business, acting as its earliest Admin so row-level security applies as for a person.
+  // It prepares drafts and escalation tasks only; it never sends (AT-JOB-01).
+  daily: async (_payload, ctx) => {
+    if (!ctx.businessId) throw new Error("daily job without a business");
+    const { rows } = await ctx.db.query<{ actor: string | null }>("select private.daily_job_actor($1) as actor", [ctx.businessId]);
+    const actor = rows[0]?.actor;
+    if (!actor) return; // a business with no Admin (shouldn't happen): nothing to do
+    await withUser(ctx.db, { sub: actor, role: "authenticated" }, (tx) => runDaily(tx, ctx.businessId!, actor, "schedule"));
+  },
 };
 
 export async function enqueueJob(tx: Tx, name: string, payload: Record<string, unknown> = {}): Promise<string> {
@@ -60,7 +69,7 @@ export async function runJobs(db: Db, opts: { max?: number; visibilitySeconds?: 
     try {
       const h = handlers[job.name];
       if (!h) throw new Error(`No handler for job type "${job.name}"`);
-      await h(job.payload, { msgId: job.msg_id, attempt: job.read_ct, businessId });
+      await h(job.payload, { msgId: job.msg_id, attempt: job.read_ct, businessId, db });
       await q(db, "select private.job_done($1::bigint)", [job.msg_id]);
       out.done += 1;
       log(`job ${job.name} ${job.msg_id} done`);
