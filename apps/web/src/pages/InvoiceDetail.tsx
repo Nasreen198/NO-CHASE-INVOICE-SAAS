@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
-import { api, ApiError, type InvoiceDetail as Detail } from "../lib/api";
+import { api, ApiError, gmailSearchUrl, type InvoiceDetail as Detail, type ReplyAction } from "../lib/api";
+import { ReplyForm, ReplyOutcome } from "../components/ReplyForm";
 import { formatMoney } from "../lib/money";
 import { PaymentForm, StatusPill, todayIn } from "./Invoices";
 
@@ -58,6 +59,8 @@ export function InvoiceDetail() {
   const [f, setF] = useState<Record<string, string>>({});
   const nav = useNavigate();
   const [drafting, setDrafting] = useState(false);
+  const [replying, setReplying] = useState(false);
+  const [replied, setReplied] = useState<ReplyAction[] | null>(null);
   async function prepareReminder() {
     if (!d) return;
     setDrafting(true); setNotice(null);
@@ -141,8 +144,22 @@ export function InvoiceDetail() {
             {canWrite && d.contact && !d.contact.opted_out ? <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={() => open("optout")}>Client asked to stop reminders</Button> : null}
             {isAdmin ? <Button variant="ghost" className="px-2.5 py-1.5 text-xs" onClick={() => open("contact")}>Assign another billing contact</Button> : null}
           </div>
+          {/* FR-17 / D43: read the client's emails in Gmail, then record what they said */}
+          <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3">
+            {canWrite && !replying ? <Button variant="accent" className="px-2.5 py-1.5 text-xs" onClick={() => { setReplying(true); setReplied(null); }}>Record a client reply</Button> : null}
+            {gmailSearchUrl(d.contact?.email ?? null, [d.invoice_number]) ? (
+              <a href={gmailSearchUrl(d.contact?.email ?? null, [d.invoice_number])!} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-accent2 underline">
+                Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only">(opens in a new tab)</span>
+              </a>
+            ) : null}
+          </div>
+          {replied ? <p role="status" className="mt-2 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok"><ReplyOutcome actions={replied} /></p> : null}
         </Panel>
       </div>
+      {replying ? (
+        <ReplyForm customerId={d.customer_id} customerName={d.customer_name} invoices={[{ id: d.id, number: d.invoice_number }]} preselect={[d.id]}
+          onCancel={() => setReplying(false)} onDone={(r) => { setReplying(false); setReplied(r.actions); void load(); }} />
+      ) : null}
 
       <Panel>
         <PanelTitle>Holds and promises</PanelTitle>

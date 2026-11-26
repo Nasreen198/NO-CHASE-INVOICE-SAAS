@@ -1,0 +1,131 @@
+import { useState, type FormEvent } from "react";
+import { Button, ErrorNote, Field, Input } from "./ui";
+import { api, ApiError, REPLY_LABEL, type ReplyAction, type ReplyCategory } from "../lib/api";
+
+const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const DISPUTE_REASONS: Array<[string, string]> = [
+  ["rate", "Rate / hours"], ["scope", "Scope"], ["po", "PO"], ["wrong_amount", "Wrong amount"], ["quality", "Quality"], ["other", "Other"],
+];
+/** Replies about particular invoices (the next step is taken on each one). */
+const NEEDS_INVOICES: ReplyCategory[] = ["payment_claimed", "promise", "more_time", "dispute", "missing_po"];
+/** What NoChase does next for each kind of reply, shown before saving. */
+const NEXT: Record<ReplyCategory, string> = {
+  payment_claimed: "The invoices go on hold while you check your bank. No reminders meanwhile.",
+  promise: "The promise is recorded. No reminder before the promised date (plus the grace days).",
+  more_time: "The invoices are paused until the date you pick.",
+  dispute: "A dispute is opened. No reminders until it is resolved.",
+  missing_po: "The invoices wait for the PO number. No reminders meanwhile.",
+  opt_out: "The billing contact is opted out for good. No reminder will ever go to them again.",
+  question: "A task is added under \"Needs you today\" so someone answers the client.",
+  other: "A task is added under \"Needs you today\" so someone follows up.",
+};
+
+export interface ReplyInvoice { id: string; number: string }
+
+/**
+ * FR-17: record what a client said (read in the person's own mailbox; D12) and take the next step.
+ * The API does the step through the same checks as the invoice page and records everything in the history.
+ */
+export function ReplyForm({ customerId, customerName, invoices, preselect = [], onDone, onCancel }: {
+  customerId: string; customerName: string; invoices: ReplyInvoice[]; preselect?: string[];
+  onDone: (result: { actions: ReplyAction[] }) => void; onCancel: () => void;
+}) {
+  const [category, setCategory] = useState<ReplyCategory>("promise");
+  const [picked, setPicked] = useState<string[]>(preselect.length ? preselect : invoices.length === 1 ? [invoices[0]!.id] : []);
+  const [f, setF] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const needsInvoices = NEEDS_INVOICES.includes(category);
+  const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (needsInvoices && !picked.length) { setError("Tick the invoice(s) the reply is about."); return; }
+    setBusy(true); setError(null);
+    try {
+      const r = await api<{ actions: ReplyAction[] }>("/responses", {
+        method: "POST",
+        body: {
+          customer_id: customerId, category, invoice_ids: needsInvoices ? picked : [],
+          received_on: f.received_on || undefined, note: f.note || undefined,
+          promise_date: category === "promise" ? f.promise_date : undefined, promise_amount: category === "promise" && f.promise_amount ? f.promise_amount : undefined,
+          until: category === "more_time" ? f.until : undefined, dispute_reason: category === "dispute" ? f.dispute_reason ?? "rate" : undefined,
+        },
+      });
+      onDone(r);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-3 rounded-xl bg-card p-3 sm:grid-cols-2" aria-label={`Record a reply from ${customerName}`}>
+      <p className="text-[13px] font-semibold sm:col-span-2">Record a reply from {customerName}</p>
+      <Field label="What did the client say?" htmlFor="rf-cat">
+        <select id="rf-cat" className={selectClass} value={category} onChange={(e) => setCategory(e.target.value as ReplyCategory)}>
+          {(Object.keys(REPLY_LABEL) as ReplyCategory[]).map((c) => <option key={c} value={c}>{REPLY_LABEL[c]}</option>)}
+        </select>
+      </Field>
+      <Field label="Reply received on" htmlFor="rf-on" hint="Leave empty for today.">
+        <Input id="rf-on" type="date" value={f.received_on ?? ""} onChange={set("received_on")} />
+      </Field>
+      {needsInvoices ? (
+        <fieldset className="sm:col-span-2">
+          <legend className="mb-1.5 text-xs font-medium text-muted">Which invoices?</legend>
+          {invoices.length ? (
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+              {invoices.map((i) => (
+                <label key={i.id} className="flex min-h-8 items-center gap-2 text-[13px]">
+                  <input type="checkbox" className="h-5 w-5 accent-accent" checked={picked.includes(i.id)}
+                    onChange={(e) => setPicked(e.target.checked ? [...picked, i.id] : picked.filter((x) => x !== i.id))} />
+                  {i.number}
+                </label>
+              ))}
+            </div>
+          ) : <p className="text-[12px] text-muted">This client has no open invoices.</p>}
+        </fieldset>
+      ) : null}
+      {category === "promise" ? (
+        <>
+          <Field label="Promised date" htmlFor="rf-pd"><Input id="rf-pd" type="date" required value={f.promise_date ?? ""} onChange={set("promise_date")} /></Field>
+          <Field label="Amount promised (optional)" htmlFor="rf-pa" hint="Leave empty for the full balance."><Input id="rf-pa" inputMode="decimal" value={f.promise_amount ?? ""} onChange={set("promise_amount")} /></Field>
+        </>
+      ) : null}
+      {category === "more_time" ? (
+        <Field label="Pause until" htmlFor="rf-until"><Input id="rf-until" type="date" required value={f.until ?? ""} onChange={set("until")} /></Field>
+      ) : null}
+      {category === "dispute" ? (
+        <Field label="What is disputed?" htmlFor="rf-dr">
+          <select id="rf-dr" className={selectClass} value={f.dispute_reason ?? "rate"} onChange={set("dispute_reason")}>
+            {DISPUTE_REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </Field>
+      ) : null}
+      <div className="sm:col-span-2">
+        <Field label="Note (optional)" htmlFor="rf-note" hint="In your own words, e.g. their payment reference. Don't paste the whole email.">
+          <textarea id="rf-note" rows={2} maxLength={1000} className={selectClass} value={f.note ?? ""} onChange={set("note")} />
+        </Field>
+      </div>
+      <p className="rounded-lg bg-panel px-3 py-2 text-[12px] text-muted sm:col-span-2"><b className="text-ink">Next step:</b> {NEXT[category]}</p>
+      <div className="flex gap-2 sm:col-span-2">
+        <Button type="submit" variant="accent" disabled={busy}>{busy ? "Saving…" : "Save reply"}</Button>
+        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+      </div>
+      {error ? <div className="sm:col-span-2"><ErrorNote>{error}</ErrorNote></div> : null}
+    </form>
+  );
+}
+
+/** What happened after a reply was saved, in plain words. */
+export function ReplyOutcome({ actions }: { actions: ReplyAction[] }) {
+  if (!actions.length) return <span>Reply saved.</span>;
+  const failed = actions.filter((a) => !a.ok);
+  return (
+    <span>
+      Reply saved. {actions.filter((a) => a.ok).map((a) => a.action).filter((v, i, xs) => xs.indexOf(v) === i).join(", ")}
+      {failed.length ? <> · <b>Not done:</b> {failed.map((a) => a.message ?? a.action).join("; ")}</> : null}
+    </span>
+  );
+}

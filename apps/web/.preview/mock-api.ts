@@ -2,7 +2,7 @@
 export * from "../src/lib/api";
 const today = new Date().toISOString().slice(0, 10);
 const back = (n: number) => new Date(Date.parse(today) - n * 86400000).toISOString().slice(0, 10);
-const me = { user: { id: "u1", email: "sam.rivera@example.com", name: "Sam Rivera" }, membership: { role: "admin" }, business: { id: "b1", name: "Orbit Digital (demo)", time_zone: "UTC", home_currency: "USD" } };
+const me = { user: { id: "u1", email: "sam.rivera@example.com", name: "Sam Rivera", is_staff: true }, membership: { role: "admin" }, business: { id: "b1", name: "Orbit Digital (demo)", time_zone: "UTC", home_currency: "USD" } };
 const b = (a: string, n: number) => ({ total_minor: a, invoices: n });
 const outstanding = { today, home_currency: "USD", invoice_count: 21, currencies: [
   { currency: "USD", exponent: 2, total_minor: "1065000", invoices: 7, buckets: { not_due: b("220000", 2), d1_30: b("845000", 5), d31_60: b("0", 0), d61_90: b("0", 0), d90_plus: b("0", 0) } },
@@ -91,6 +91,7 @@ const GROUP: Record<string, string> = Object.fromEntries([
 (overview as Record<string, unknown>).status_items = Object.fromEntries(["overdue", "not_due", "on_hold", "paid", "draft_void"].map((g) => [g,
   invoiceList.items.filter((i) => GROUP[i.id] === g).map((i) => ({ id: i.id, invoice_number: i.invoice_number, customer_name: i.customer_name, currency: i.currency,
     exponent: i.currency_exponent, amount_minor: g === "paid" || g === "draft_void" ? i.total_minor : i.balance_minor, status: (i.status as { label: string }).label, days_late: i.days_late }))]));
+for (const i of invoiceList.items as Array<{ customer_name: string; customer_id?: string }>) i.customer_id = `c-${i.customer_name.toLowerCase().replace(/\W+/g, "-")}`;
 const detail = { ...invoiceList.items[1], customer_id: "c1",
   holds: [{ id: "h1", type: "claimed_paid", reason: "Client says paid; reference UTR 1", until: back(-3), created_at: back(2) }],
   dispute: { id: "d1", reason: "rate", note: "12 hours, not 14", created_at: back(1) }, promise: null,
@@ -112,11 +113,32 @@ Orbit Digital`, template_name: "first", template_label: "First reminder",
 const ready = { ...draft, id: "r2", customer_name: "Acme Studio Ltd", status: "draft", block_reason: null, checks: { ok: true, problems: [], warnings: [] }, subject: "Payment reminder: NC-1001 (Orbit Digital)" };
 const approvedR = { ...ready, id: "r3", customer_name: "Pinecrest Legal", status: "approved", approval_expires_at: new Date(Date.now() + 47 * 3600e3).toISOString() };
 const sentR = { ...ready, id: "r4", customer_name: "Northwind Consulting", status: "sent", sent_at: new Date(Date.now() - 3600e3).toISOString() };
+// Milestone 6 (synthetic)
+const activity = { week: { sent: 3, blocked: 1, replies: 2 }, paid_after_reminder: { reminded: 4, paid: 1 }, open_tasks: 2,
+  last_daily_run: { started_at: `${today} 01:30:04+00`, trigger: "schedule", summary: { drafted: 2, escalated: 1, skipped_open: 1, failed: 0, payments_stale: false } } };
+const tasks = { tasks: [
+  { id: "t1", kind: "needs_person", note: "3 reminders sent with no reply or payment: call or email them yourself before anything else is sent.", due_date: today, created_at: today, customer_id: "c3", customer_name: "Pinecrest Legal", invoice_id: null, invoice_number: null },
+  { id: "t2", kind: "answer_reply", note: "Reply to the client: Which bank account should we use?", due_date: today, created_at: today, customer_id: "c4", customer_name: "Northwind Consulting", invoice_id: null, invoice_number: null }] };
+const replies = { responses: [
+  { id: "x1", customer_id: "c1", customer_name: "Harbor Logistics", category: "promise", received_on: back(1), note: "Half on Friday, the rest next month", actions: [{ invoice_id: "i2", action: "promise recorded", ok: true }], created_at: back(1), contact_email: "ap@harbor.example.com", invoice_numbers: ["NC-1003"] },
+  { id: "x2", customer_id: "c4", customer_name: "Northwind Consulting", category: "question", received_on: back(2), note: "Which bank account should we use?", actions: [], created_at: back(2), contact_email: "billing@northwind.example.com", invoice_numbers: [] },
+  { id: "x3", customer_id: "c2", customer_name: "Acme Studio Ltd", category: "payment_claimed", received_on: back(3), note: "UTR 99812", actions: [{ invoice_id: "i1", action: "client says paid: checking", ok: true }], created_at: back(3), contact_email: "ap@acme.example.com", invoice_numbers: ["NC-1001"] }] };
+const audit = { events: [
+  { id: "a1", at: `${today} 09:12:00+00`, actor: "u1", actor_label: "sam.rivera@example.com", entity: "customer", entity_id: "c1", action: "reply_recorded", reason: null, before: null, after: { category: "promise", invoices: 1 } },
+  { id: "a2", at: `${today} 01:30:05+00`, actor: "u1", actor_label: "sam.rivera@example.com", entity: "job", entity_id: "j1", action: "daily_job_ran", reason: "Daily job (scheduled)", before: null, after: { drafted: 2, escalated: 1 } },
+  { id: "a3", at: `${back(1)} 16:40:00+00`, actor: "u2", actor_label: "ops@example.com", entity: "reminder", entity_id: "r4", action: "reminder_sent", reason: null, before: null, after: { to: "ap@northwind.example.com" } },
+  { id: "a4", at: `${back(1)} 16:39:00+00`, actor: "u1", actor_label: "sam.rivera@example.com", entity: "reminder", entity_id: "r4", action: "reminder_approved", reason: null, before: null, after: null }], limit: 100, offset: 0 };
+const team = { members: [{ user_id: "u1", email: "sam.rivera@example.com", role: "admin", created_at: back(30) }, { user_id: "u2", email: "ops@example.com", role: "member", created_at: back(20) }, { user_id: "u3", email: "auditor@example.com", role: "viewer", created_at: back(5) }] };
+const ops = { generated_at: new Date().toISOString(), businesses: [
+  { business_id: "b1", business_name: "Orbit Digital (demo)", members: 3, invoices: 21, open_invoices: 15, open_drafts: 3, sent_7d: 3, blocked_7d: 1, failed_or_unknown_7d: 0, failed_imports_7d: 1, payments_fresh_on: back(5), sending_enabled: true, last_daily_run: `${today} 01:30:04+00`, last_daily_ok: true },
+  { business_id: "b2", business_name: "Webverse Arena", members: 1, invoices: 8, open_invoices: 6, open_drafts: 1, sent_7d: 1, blocked_7d: 0, failed_or_unknown_7d: 1, failed_imports_7d: 0, payments_fresh_on: null, sending_enabled: false, last_daily_run: null, last_daily_ok: null }] };
+const m6 = (path: string) => path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit
+  : path === "/team" ? team : path === "/ops/health" ? ops : path === "/jobs/daily/run" ? activity.last_daily_run.summary : path.startsWith("/tasks/") ? {} : null;
 export const warmUp = async () => true;
 const navCounts = { total_invoices: 21, open_invoices: 15, ready_clients: 9, drafts_open: 2, drafts_blocked: 1, payments_stale: true, payments_fresh_on: back(5) };
 export async function api<T>(path: string): Promise<T> {
-  const r = path === "/nav-counts" ? navCounts : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/priority" ? priority
+  const r = m6(path) ?? (path === "/nav-counts" ? navCounts : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/priority" ? priority
     : path === "/needs-you-today" ? needs : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
-    : path === "/reminders" ? { open: [draft, ready, approvedR], recent: [sentR] } : path === "/reminders/r2" ? ready : path === "/reminders/r3" ? approvedR : path === "/reminders/r4" ? sentR : path.startsWith("/reminders/") ? draft : me;
+    : path === "/reminders" ? { open: [draft, ready, approvedR], recent: [sentR] } : path === "/reminders/r2" ? ready : path === "/reminders/r3" ? approvedR : path === "/reminders/r4" ? sentR : path.startsWith("/reminders/") ? draft : me);
   return r as T;
 }

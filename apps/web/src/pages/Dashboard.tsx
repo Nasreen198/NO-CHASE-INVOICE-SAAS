@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { Panel, PanelTitle } from "../components/ui";
+import { ActivityRow, TaskList } from "../components/Activity";
 import { Donut, Rings, ShareRing, Spark, Wave, type WavePoint } from "../components/charts";
 import { useAuth } from "../auth/AuthProvider";
 import { api, type PriorityClientRow } from "../lib/api";
@@ -152,6 +153,9 @@ export function Dashboard() {
           note={overview ? (overview.overdue_invoices ? `across ${overview.overdue_invoices} overdue invoice${overview.overdue_invoices === 1 ? "" : "s"}` : "Nothing is overdue") : errors.overview ?? "Loading…"} />
       </div>
 
+      {/* this week, and the daily job (D39 / FR-19) */}
+      <ActivityRow />
+
       <div className="grid gap-2.5 lg:grid-cols-[1fr_1fr_1.15fr]">
         {/* needs you today */}
         <section className="rounded-[var(--radius-panel)] bg-need p-4 shadow-[inset_0_0_0_1px_var(--color-need-line)]">
@@ -182,8 +186,10 @@ export function Dashboard() {
           ) : !needs ? (
             <p role="status" className="mt-2 text-[12px] text-muted">Loading…</p>
           ) : (
-            <p className="mt-2 text-[12px] text-muted">{hasInvoices ? "Nothing needs you today." : "No invoices yet. Use Import invoices in the menu to get started."}</p>
+            <p className="mt-2 text-[12px] text-muted">{hasInvoices ? "No invoice needs you today." : "No invoices yet. Use Import invoices in the menu to get started."}</p>
           )}
+          {/* tasks for a person: escalations and client questions (FR-19, FR-17) */}
+          <TaskList />
         </section>
 
         {/* where the invoices stand */}

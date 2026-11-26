@@ -11,6 +11,10 @@ import { DraftReview, Drafts } from "./pages/Drafts";
 import { Login } from "./pages/Login";
 import { Onboarding } from "./pages/Onboarding";
 import { Settings } from "./pages/Settings";
+import { Replies } from "./pages/Replies";
+import { Audit } from "./pages/Audit";
+import { Team } from "./pages/Team";
+import { Ops } from "./pages/Ops";
 
 function Gate() {
   const { session, me, loading, error, refreshMe, signOut } = useAuth();
@@ -43,6 +47,10 @@ function Gate() {
         <Route path="approvals/:id" element={<DraftReview />} />
         <Route path="import" element={<ImportFor role={me.membership.role} kind="invoices" />} />
         <Route path="payments" element={<ImportFor role={me.membership.role} kind="payments" />} />
+        <Route path="replies" element={<Replies />} />
+        <Route path="audit" element={<Audit />} />
+        <Route path="team" element={<Team />} />
+        {me.user.is_staff ? <Route path="ops" element={<Ops />} /> : null}
         <Route path="settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

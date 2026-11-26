@@ -113,6 +113,23 @@ describe("M6-T02..T05, T11 / FR-19: the daily job", () => {
     expect(fake.sent.length).toBe(0);
   });
 
+  it("the threshold follows Settings ('Escalate after'): at 4, three unanswered reminders don't escalate", async () => {
+    const esc = await customerId("Esc");
+    await owner.query("update followup_tasks set done_at = now() where business_id = $1 and customer_id = $2 and done_at is null", [biz, esc]);
+    expect((await call(admin, "PATCH", "/settings", { escalation_after: 4 })).statusCode).toBe(200);
+    try {
+      const s: J = (await call(admin, "POST", "/jobs/daily/run", {})).json();
+      expect(s.escalated).toBe(0);
+      expect(await openReminders("Esc")).toBe(1); // a normal 4th draft instead
+    } finally {
+      await owner.query("update reminders set status = 'cancelled' where business_id = $1 and customer_id = $2 and status = 'draft'", [biz, esc]);
+      await owner.query(`update followup_tasks set done_at = null, done_by = null
+        where id = (select id from followup_tasks where business_id = $1 and customer_id = $2 and kind = 'needs_person' order by created_at limit 1)
+          and not exists (select 1 from followup_tasks where business_id = $1 and customer_id = $2 and kind = 'needs_person' and done_at is null)`, [biz, esc]);
+      expect((await call(admin, "PATCH", "/settings", { escalation_after: 3 })).statusCode).toBe(200);
+    }
+  });
+
   it("an escalation task is shown and can be closed with a note", async () => {
     const tasks = (await call(viewer, "GET", "/tasks")).json().tasks as J[];
     const t = tasks.find((x) => x.kind === "needs_person")!;
@@ -231,6 +248,22 @@ describe("FR-21 / D39: dashboard activity, and the staff health screen (D37 A)",
     expect(a.week.replies).toBeGreaterThanOrEqual(6);
     expect(a.paid_after_reminder).toEqual({ reminded: 1, paid: 0 }); // ESC-1 was reminded 10 days ago, not paid
     expect(a.last_daily_run.summary).toBeTruthy();
+  });
+
+  it("M6-T08: totals stay per currency (USD and INR never added together)", async () => {
+    const o: J = (await call(viewer, "GET", "/dashboard/outstanding")).json();
+    const codes = (o.currencies as J[]).map((c) => c.currency).sort();
+    expect(codes).toEqual(["INR", "USD"]);
+    expect((o.currencies as J[]).find((c) => c.currency === "INR").total_minor).toBe("500000");
+  });
+
+  it("M6-T10: a new business sees empty activity, no tasks and no daily run yet", async () => {
+    const fresh = await createUser("m6-fresh");
+    expect((await call(fresh, "POST", "/businesses", { name: "Fresh Co", time_zone: "UTC", home_currency: "EUR" })).statusCode).toBe(201);
+    const a: J = (await call(fresh, "GET", "/dashboard/activity")).json();
+    expect(a).toEqual({ week: { sent: 0, blocked: 0, replies: 0 }, paid_after_reminder: { reminded: 0, paid: 0 }, open_tasks: 0, last_daily_run: null });
+    expect((await call(fresh, "GET", "/tasks")).json().tasks).toEqual([]);
+    expect((await call(fresh, "GET", "/dashboard/outstanding")).json().invoice_count).toBe(0);
   });
 
   it("staff health: 403 for everyone not on the staff list; staff see counts only (no client names or emails)", async () => {

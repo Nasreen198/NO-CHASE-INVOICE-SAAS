@@ -2,7 +2,7 @@
  * The daily job (FR-19): keeps everything moving WITHOUT EVER SENDING.
  *   - re-evaluates every open invoice (rules engine);
  *   - for each client with invoices ready to chase and no open reminder: prepares one draft (a person approves and sends);
- *   - after 3 sent reminders with no reply and no payment since: creates a "needs a person" task instead of a 4th draft;
+ *   - after N sent reminders (Settings, "Escalate after"; default 3) with no reply and no payment since: creates a "needs a person" task instead of a 4th draft;
  *   - records what it did (job_runs, audit).
  * Idempotent: a second run the same day finds the open drafts and open tasks and adds nothing.
  * Runs inside the caller's transaction (RLS applies): a person's session ("Run daily job now") or, on schedule,
@@ -14,7 +14,7 @@ import { writeAudit } from "./audit.js";
 import { generateDraft } from "./reminders.js";
 import { businessContext, evaluateInvoices } from "./status.js";
 
-/** Escalation threshold (FR-19, AC-14). */
+/** Escalation threshold when the business has none set (FR-19, AC-14). Admins change it in Settings ("Escalate after"). */
 export const ESCALATE_AFTER = 3;
 
 export interface DailySummary {
@@ -24,6 +24,8 @@ export interface DailySummary {
 
 export async function runDaily(tx: Tx, businessId: string, actor: string, trigger: "schedule" | "manual"): Promise<DailySummary & { run_id: string }> {
   const ctx = await businessContext(tx, businessId);
+  const { rows: setting } = await tx.query<{ n: number | null }>("select escalation_after as n from public.businesses where id = $1", [businessId]);
+  const escalateAfter = setting[0]?.n ?? ESCALATE_AFTER;
   const { rows: run } = await tx.query<{ id: string }>(
     "insert into public.job_runs (business_id, kind, trigger, run_on, started_by) values ($1, 'daily', $2, $3, $4) returning id",
     [businessId, trigger, ctx.today, actor]);
@@ -57,7 +59,7 @@ export async function runDaily(tx: Tx, businessId: string, actor: string, trigge
        select count(*)::int as unanswered
          from public.deliveries d join public.reminders r on r.id = d.reminder_id and r.business_id = d.business_id, since
         where d.business_id = $1 and r.customer_id = $2 and d.result::text = 'sent' and d.attempted_at > since.t`, [businessId, customer_id]);
-    if (esc[0]!.unanswered >= ESCALATE_AFTER) {
+    if (esc[0]!.unanswered >= escalateAfter) {
       const { rowCount } = await tx.query(
         `insert into public.followup_tasks (business_id, customer_id, kind, note, due_date)
          values ($1, $2, 'needs_person', $3, $4)
