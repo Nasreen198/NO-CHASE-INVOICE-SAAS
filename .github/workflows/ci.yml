@@ -1,4 +1,5 @@
-# CI: reproduces Render's builds and runs the tests that need no database secrets.
+# CI: reproduces the production builds (Cloudflare Pages web app; Supabase Edge Function API) and runs the tests
+# that need no database secrets.
 # (Database tests run against the private test project from a developer machine; see README.)
 name: CI
 
@@ -15,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # Same as Render: NODE_ENV=production during install and build (audit V1-03).
+      # NODE_ENV=production during install and build, as in production builds (audit V1-03).
       NODE_ENV: production
     steps:
       - uses: actions/checkout@v4
@@ -25,7 +26,7 @@ jobs:
           node-version: "24"
           cache: npm
 
-      - name: Install (as Render does)
+      - name: Install (as the Cloudflare Pages build does)
         run: npm ci --include=dev
 
       - name: Type-check API and web
@@ -43,15 +44,15 @@ jobs:
         env:
           NODE_ENV: test
 
-      - name: Build API (as Render does)
+      - name: Build API (Node build; also checks the code the Edge Function copies)
         run: npm run build -w @nochase/api
 
-      - name: Build web (as Render does, with placeholder public settings)
+      - name: Build web (as Cloudflare Pages does, with placeholder public settings)
         run: npm run build -w @nochase/web
         env:
           VITE_SUPABASE_URL: https://placeholder.supabase.co
           VITE_SUPABASE_ANON_KEY: sb_publishable_placeholder
-          VITE_API_URL: https://nochase-api.onrender.com
+          VITE_API_URL: https://placeholder.supabase.co/functions/v1/api
 
       # Milestone 4b (D42): the API also runs as a Supabase Edge Function under Deno.
       - uses: denoland/setup-deno@v2

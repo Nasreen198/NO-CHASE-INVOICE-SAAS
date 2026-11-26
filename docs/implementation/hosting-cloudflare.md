@@ -1,6 +1,6 @@
 # Moving the web app to Cloudflare Pages (decision D41)
 
-**Decided:** Nasreen, 2026-11-26, at Razeen's request. The web app moves to **Cloudflare Pages**, and **nothing runs on Render** afterwards.
+**Decided:** Nasreen, 2026-11-26, at Razeen's request. **Done 2026-11-26:** live at `https://nochase.pages.dev`; Render deleted. The web app moves to **Cloudflare Pages**, and **nothing runs on Render** afterwards.
 
 ## What runs where after the move
 | Part | Where |

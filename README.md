@@ -4,7 +4,7 @@
 
 NoChase is an invoice follow-up assistant for small B2B service businesses worldwide. It imports invoices and payments, works out the exact balance, decides whether a reminder is appropriate today, prepares one fact-checked reminder per client, gets a person's approval, re-checks everything just before sending, and tracks the reply or payment until the invoice is settled.
 
-- **Status:** Milestone 1 (foundations) built and tested on branch `milestone-01-foundations`; deploy waiting for a Render account. Plan: `docs/implementation/`.
+- **Status:** Milestone 1 (foundations) built and tested on branch `milestone-01-foundations`; since then, Milestones 2–4b built, audited and live. Plan: `docs/implementation/`.
 - **Project:** supervised internship at Webverse Arena OPC Private Limited. Developer: Nasreen Banu A. Reviewer and approver: Razeen Shaheed.
 - **Data:** synthetic only. No real customer data or real sending.
 
@@ -36,7 +36,7 @@ python scripts/check_cr09.py
 
 ## Confirmed tech stack (demo phase, free tiers)
 
-React + Vite + TypeScript, Tailwind + shadcn/ui, Render static site (web app), Node.js/Deno + Fastify running as a Supabase Edge Function (API; Milestone 4b, D42), pgmq + pg_cron (jobs), Supabase Postgres + Auth with row-level security, OpenRouter free models, Resend (email), Twilio (WhatsApp sandbox).
+React + Vite + TypeScript, Tailwind + shadcn/ui, Cloudflare Pages (web app, `https://nochase.pages.dev`), Node.js/Deno + Fastify running as a Supabase Edge Function (API; Milestone 4b, D42), pgmq + pg_cron (jobs), Supabase Postgres + Auth with row-level security, OpenRouter free models, Resend (email), Twilio (WhatsApp sandbox).
 
 ## Running the app locally
 
@@ -50,7 +50,7 @@ Requirements: Node 22+ (tested on 24), a Supabase project **used only for tests*
 
 Tests: `npm run test -w @nochase/api` (against the test project; refuses to run against the demo project) and `npm run test -w @nochase/web`.
 
-CI (`.github/workflows/ci.yml`) reproduces Render's install and build on every push and runs the tests that need no database secrets.
+CI (`.github/workflows/ci.yml`) reproduces the production install and build (Cloudflare Pages for the web app, the Supabase Edge Function bundle for the API) on every push and runs the tests that need no database secrets.
 
 Docker is optional: without `apps/api/.env.test`, the API tests fall back to a local Supabase started with `npx supabase start`.
 

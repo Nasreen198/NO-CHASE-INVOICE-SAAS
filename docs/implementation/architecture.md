@@ -6,8 +6,8 @@
 ## Components
 | Component | Technology | Responsibility | Never does |
 |---|---|---|---|
-| Web app | React + Vite + TS, Tailwind + shadcn/ui, Render static site | Screens; reads lists and details directly from Supabase; calls the API for every action | Decide status, balance or sending |
-| API + jobs | Node.js/Deno + Fastify as a **Supabase Edge Function** (D42, Milestone 4b; Render until the switch); jobs on **pgmq + pg_cron** | Import, payments, rules, drafts, approval, final re-check, sending, replies, daily job, audit | Send without approval and re-check |
+| Web app | React + Vite + TS, Tailwind + shadcn/ui, **Cloudflare Pages** (D41) | Screens; reads lists and details directly from Supabase; calls the API for every action | Decide status, balance or sending |
+| API + jobs | Node.js/Deno + Fastify as a **Supabase Edge Function** (D42, Milestone 4b; live since 2026-11-25); jobs on **pgmq + pg_cron** | Import, payments, rules, drafts, approval, final re-check, sending, replies, daily job, audit | Send without approval and re-check |
 | Database | Supabase Postgres (session pooler for the API) | Data, RLS, `security_invoker` views for computed fields, pgmq queue `nochase_jobs`, `private.job_failures` | Expose views without RLS |
 | Auth | Supabase Auth (password login; users created in the dashboard for the demo) | Identity, JWT (asymmetric keys) | Send invite emails to non-team addresses (built-in SMTP) |
 | AI | OpenRouter free model | Reply category suggestion, wording suggestion (P1) | Receive real client text; decide anything |
@@ -17,7 +17,7 @@
 ## Diagram
 ```mermaid
 flowchart LR
-    U[Browser] --> FE[React SPA<br/>Render static]
+    U[Browser] --> FE[React SPA<br/>Cloudflare Pages]
     FE -- login --> AUTH[Supabase Auth]
     FE -- reads: security_invoker views + RLS --> DB[(Supabase Postgres)]
     FE -- actions + JWT --> BE[Fastify in a Supabase Edge Function<br/>jobs: pgmq + pg_cron]
@@ -53,6 +53,6 @@ No invoice_lines (outside PRD scope). pg-boss creates its own `pgboss` schema.
 | Task 4 item | Replaced by |
 |---|---|
 | Apps Script + MailApp, HMAC to Apps Script (summary, diagram, components, sequence) | Resend via the API with idempotency keys |
-| Render Cron Job | pg-boss + "Run daily job now" |
+| Render Cron Job | pg_cron (inside Supabase) + "Run daily job now" (D42) |
 | ERD names (organizations, reminder_drafts, send_attempts, audit_logs, ai_usage) | PRD §10 names (D13) |
 | A7, A8, A9, A10 | See `decisions.md` |
