@@ -100,7 +100,7 @@ export function Settings() {
           {s.sending_enabled ? <Pill tone="ok">Sending on</Pill> : <Pill tone="warn">Sending off</Pill>}
         </div>
         <p className="mb-4 text-[12px] text-muted">
-          When off, nothing is sent: approved reminders stay queued until it is switched on. Even when on, every email needs a
+          When off, nothing is sent. Approved reminders wait: after switching it on, press Send on each one again. Even when on, every email needs a
           person's approval and passes the final re-check, and in the demo only test inboxes can receive it.
         </p>
         {isAdmin ? (

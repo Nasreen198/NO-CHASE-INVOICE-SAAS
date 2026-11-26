@@ -17,6 +17,19 @@ import { businessContext, evaluateInvoices } from "./status.js";
 import type { FactsSnapshot } from "./templates.js";
 
 export const APPROVAL_HOURS = 48; // decision D4
+/** A send still "pending" after this long is treated as interrupted (crash between provider call and record; V5-01). */
+export const STALE_PENDING_MINUTES = 10;
+/** Resend keeps an idempotency key for 24 h; retries with the same key are only safe inside that window (V5-02). */
+export const SAFE_RETRY_HOURS = 23;
+
+/** True while a send of this reminder is in flight: its content must not change (V5-03). */
+export async function hasPendingDelivery(tx: Tx, reminderId: string): Promise<boolean> {
+  const { rows } = await tx.query("select 1 from public.deliveries where reminder_id = $1 and result::text = 'pending'", [reminderId]);
+  return rows.length > 0;
+}
+export async function refuseIfSending(tx: Tx, reminderId: string) {
+  if (await hasPendingDelivery(tx, reminderId)) throw new ApiError(409, "sending", "This reminder is being sent right now: it can't be changed. Reload in a minute.");
+}
 
 interface Rem {
   id: string; customer_id: string; recipient: string; subject: string; body: string; facts_snapshot: FactsSnapshot;
@@ -37,6 +50,10 @@ async function invalidateApproval(tx: Tx, reminderId: string, reason: string) {
 
 /** FR-14 AC1: an edit of an approved reminder sends it back to draft (called from PATCH before the edit). */
 export async function revokeApprovalForEdit(tx: Tx, reminderId: string) {
+  await refuseIfSending(tx, reminderId);
+  // After an "unknown" outcome the email may have arrived: new text would get a new key and could duplicate it.
+  const { rows } = await tx.query("select 1 from public.deliveries where reminder_id = $1 and result::text = 'unknown'", [reminderId]);
+  if (rows.length) throw new ApiError(409, "check_inbox", "Not sure the earlier attempt was sent. Check the inbox first: if it never arrived, discard this reminder and prepare a new one.");
   await invalidateApproval(tx, reminderId, "Edited after approval");
   await tx.query("update public.reminders set status = 'draft', block_reason = null, updated_at = now() where id = $1 and status in ('approved', 'queued')", [reminderId]);
 }
@@ -82,6 +99,7 @@ export async function notNow(tx: Tx, businessId: string, actor: string, id: stri
   const r = await loadForUpdate(tx, businessId, id);
   if (!r) return null;
   if (!["draft", "blocked", "approved", "queued", "failed"].includes(r.status)) throw new ApiError(409, "not_open", "This reminder is no longer open.");
+  await refuseIfSending(tx, id);
   if (until <= today) throw new ApiError(400, "validation_failed", "The end date must be after today.", { field: "until" });
   for (const inv of r.facts_snapshot.invoices) {
     await tx.query(`insert into public.holds (business_id, invoice_id, type, reason, until_date, created_by) values ($1, $2, 'manual', $3, $4, $5)`,
@@ -95,7 +113,7 @@ export async function notNow(tx: Tx, businessId: string, actor: string, id: stri
 // ---------------------------------------------------------------- send: phase 1 (checks + claim), in one transaction
 export type SendPlan =
   | { kind: "done"; status: "sent"; message: string }
-  | { kind: "stop"; status: "blocked" | "queued" | "sending"; message: string }
+  | { kind: "stop"; status: "blocked" | "queued" | "sending" | "draft" | "check_inbox"; message: string }
   // saved, then reported as 409 by the route (an error thrown inside the transaction would undo these changes)
   | { kind: "conflict"; code: "facts_changed" | "approval_expired"; message: string; newDraftId?: string }
   | { kind: "send"; deliveryId: string; email: OutgoingEmail; invoiceIds: string[] };
@@ -118,8 +136,25 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     await invalidateApproval(tx, id, reason);
     await tx.query("update public.reminders set status = $2, block_reason = $3, updated_at = now() where id = $1", [id, status, reason]);
     await writeAudit(tx, { businessId, actor, entity: "reminder", entityId: id, action: "send_blocked", reason, after: { status } });
-    return { kind: "stop", status: "blocked", message: reason };
+    return { kind: "stop", status, message: reason };
   };
+
+  // 0. A send already started for this content (V5-01/02): never start a second one blindly.
+  const hash0 = contentHash(r.recipient, r.subject, r.body, r.facts_snapshot);
+  const key0 = `${id}:${hash0}`;
+  const { rows: prior } = await tx.query<{ id: string; result: string; stale: boolean; safe: boolean }>(
+    `select id, result::text, attempted_at < now() - make_interval(mins => $2) as stale,
+            coalesce(first_attempted_at, attempted_at) > now() - make_interval(hours => $3) as safe
+       from public.deliveries where idempotency_key = $1 for update`, [key0, STALE_PENDING_MINUTES, SAFE_RETRY_HOURS]);
+  const p0 = prior[0];
+  if (p0?.result === "pending" && !p0.stale) return { kind: "stop", status: "sending", message: "This reminder is being sent right now." };
+  if (p0 && (p0.result === "unknown" || p0.result === "pending") && !p0.safe) {
+    // The email may already have gone out, and the provider no longer protects against a duplicate.
+    await tx.query("update public.deliveries set result = 'unknown', completed_at = coalesce(completed_at, now()) where id = $1 and result::text = 'pending'", [p0.id]);
+    await tx.query(`update public.reminders set status = 'failed', block_reason = $2, updated_at = now() where id = $1`, [id,
+      "Not sure it was sent, and too long ago to retry safely. Check the test inbox: if it never arrived, discard this reminder and prepare a new one."]);
+    return { kind: "stop", status: "check_inbox", message: "Not sure the earlier attempt was sent, and it is too long ago to retry safely. Check the inbox first; if it never arrived, discard this reminder and prepare a new one." };
+  }
   const wait = async (reason: string): Promise<SendPlan> => {
     await tx.query("update public.reminders set status = 'queued', block_reason = $2, updated_at = now() where id = $1", [id, reason]);
     await writeAudit(tx, { businessId, actor, entity: "reminder", entityId: id, action: "send_waiting", reason });
@@ -145,7 +180,9 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
   for (const inv of r.facts_snapshot.invoices) {
     const e = ev.get(inv.id);
     if (!e) return block(`${inv.number} no longer exists`);
-    const okForTemplate = e.chase.allowed || (r.facts_snapshot.template === "po_request" && e.chase.reason === "Missing PO");
+    // A PO request is fine for an invoice whose ONLY obstacle is the missing PO (no other hold, dispute or opt-out; V5-uncertain).
+    const okForTemplate = e.chase.allowed || (r.facts_snapshot.template === "po_request" && e.chase.reason === "Missing PO"
+      && e.activeHolds.every((h) => h.type === "missing_po"));
     if (!okForTemplate) return block(`${blockReasonFor(e.status.code, e.status.label, e.chase.reason)} (${inv.number})`);
   }
   const cand = await buildCandidate(tx, businessId, r.customer_id, ctx);
@@ -164,7 +201,7 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
   // 4. Kill switch (FR-22 AC2): stays queued, nothing sent.
   const { rows: biz } = await tx.query<{ name: string; reply_to_email: string | null; sending_enabled: boolean }>(
     "select name, reply_to_email, sending_enabled from public.businesses where id = $1", [businessId]);
-  if (!biz[0]!.sending_enabled) return wait("Sending is switched off (Settings). It stays queued until sending is switched on.");
+  if (!biz[0]!.sending_enabled) return wait("Sending is switched off (Settings). Nothing was sent: switch it on, then press Send again.");
   if (!cfg.provider) return wait("Email sending is not set up yet.");
 
   // 5. One delivery per reminder + content (idempotency); a replay sends nothing.
@@ -174,20 +211,22 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     await tx.query("update public.reminders set status = 'sent', block_reason = null where id = $1", [id]);
     return { kind: "done", status: "sent", message: "Already sent. Nothing was sent again." };
   }
-  if (existing[0]?.result === "pending") return { kind: "stop", status: "sending", message: "This reminder is being sent right now." };
+  // (a fresh pending send was handled in step 0; a stale or unknown one inside the safe window is retried with the SAME key)
 
-  // 6. Daily limit across the account (Resend free plan: 100/day).
+  // 6. Daily limit across the account (Resend free plan: 100/day). One counter at a time, so parallel sends can't overshoot (V5-06).
+  await tx.query("select pg_advisory_xact_lock(hashtext('nochase_email_daily_limit'))");
   const { rows: q } = await tx.query<{ n: number }>("select private.emails_sent_today() as n");
-  if (q[0]!.n >= cfg.dailyLimit) return wait("Waiting for quota: today's email limit is reached. It stays queued.");
+  if (q[0]!.n >= cfg.dailyLimit) return wait("Waiting for quota: today's email limit is reached. Nothing was sent: press Send again tomorrow.");
 
   let deliveryId: string;
   if (existing[0]) {
-    await tx.query("update public.deliveries set result = 'pending', attempted_at = now(), error = null, completed_at = null where id = $1", [existing[0].id]);
+    await tx.query("update public.deliveries set result = 'pending', attempted_at = now(), error = null, completed_at = null, claimed_by = $2 where id = $1",
+      [existing[0].id, actor]);
     deliveryId = existing[0].id;
   } else {
     const { rows: d } = await tx.query<{ id: string }>(
-      `insert into public.deliveries (business_id, reminder_id, channel, provider, idempotency_key, result, recipient, content_hash)
-       values ($1, $2, 'email', $3, $4, 'pending', $5, $6) returning id`, [businessId, id, cfg.provider.name, key, r.recipient, hash]);
+      `insert into public.deliveries (business_id, reminder_id, channel, provider, idempotency_key, result, recipient, content_hash, claimed_by, first_attempted_at)
+       values ($1, $2, 'email', $3, $4, 'pending', $5, $6, $7, now()) returning id`, [businessId, id, cfg.provider.name, key, r.recipient, hash, actor]);
     deliveryId = d[0]!.id;
   }
   await tx.query("update public.reminders set status = 'queued', block_reason = 'Sending…', updated_at = now() where id = $1", [id]);
@@ -197,22 +236,22 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
   };
 }
 
-// ---------------------------------------------------------------- send: phase 2 (record the outcome)
-export async function completeSend(tx: Tx, businessId: string, actor: string, id: string, plan: Extract<SendPlan, { kind: "send" }>,
-  result: { ok: true; providerId: string } | { ok: false; error: string }) {
-  if (result.ok) {
-    await tx.query("update public.deliveries set result = 'sent', provider_message_id = $2, completed_at = now() where id = $1", [plan.deliveryId, result.providerId]);
-    await tx.query("update public.reminders set status = 'sent', block_reason = null, sent_at = now(), updated_at = now() where id = $1", [id]);
-    await tx.query("update public.invoices set reminder_count = reminder_count + 1, last_reminder_at = now() where business_id = $1 and id = any($2::uuid[])",
-      [businessId, plan.invoiceIds]);
-    await tx.query("update public.approvals set invalidated_at = now(), invalidated_reason = 'Used: sent' where reminder_id = $1 and invalidated_at is null", [id]);
-    await writeAudit(tx, { businessId, actor, entity: "reminder", entityId: id, action: "reminder_sent",
-      after: { delivery_id: plan.deliveryId, to: plan.email.to, provider_message_id: result.providerId } });
-    return { id, status: "sent" as const, message: `Sent to ${plan.email.to}.` };
+// ---------------------------------------------------------------- send: phase 3 (record the outcome)
+/**
+ * Records what the provider said, through private.complete_delivery: it completes only a PENDING delivery claimed by the
+ * same person, so it works even if their role changed during the send (V5-04) and never touches anything else.
+ * The provider's own error text stays in deliveries.error; people see a plain reason (V5-07).
+ */
+export async function completeSend(tx: Tx, id: string, plan: Extract<SendPlan, { kind: "send" }>,
+  result: { ok: true; providerId: string } | { ok: false; error: string; uncertain: boolean }) {
+  const outcome = result.ok ? "sent" : result.uncertain ? "unknown" : "failed";
+  const { rows } = await tx.query<{ r: string }>("select private.complete_delivery($1, $2, $3, $4) as r",
+    [plan.deliveryId, outcome, result.ok ? result.providerId : null, result.ok ? null : result.error]);
+  const recorded = rows[0]?.r;
+  if (outcome === "sent") return { id, status: "sent" as const, message: `Sent to ${plan.email.to}.`, recorded };
+  if (outcome === "unknown") {
+    return { id, status: "failed" as const, recorded,
+      message: "Not sure it was sent: the email provider gave no clear answer. Check the test inbox; trying again within 23 hours can't send a second copy." };
   }
-  await tx.query("update public.deliveries set result = 'failed', error = $2, completed_at = now() where id = $1", [plan.deliveryId, result.error]);
-  await tx.query("update public.reminders set status = 'failed', block_reason = $2, updated_at = now() where id = $1", [id, result.error]);
-  await writeAudit(tx, { businessId, actor, entity: "reminder", entityId: id, action: "send_failed", reason: result.error,
-    after: { delivery_id: plan.deliveryId } });
-  return { id, status: "failed" as const, message: `Not sent: ${result.error}. Nothing is retried automatically; try again when ready.` };
+  return { id, status: "failed" as const, recorded, message: "Not sent: the email provider refused it. Nothing is retried automatically; try again when ready." };
 }

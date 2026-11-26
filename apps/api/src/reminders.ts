@@ -153,6 +153,10 @@ export async function insertDraft(tx: Tx, businessId: string, actor: string, can
 /** POST /reminders/generate: one draft for the client (replacing an open one). */
 export async function generateDraft(tx: Tx, businessId: string, actor: string, customerId: string): Promise<string> {
   await tx.query("select 1 from public.customers where id = $1 and business_id = $2 for update", [customerId, businessId]);
+  // One open reminder per client: an approved, waiting or failed one must be sent or discarded first (V5-05).
+  const { rows: waiting } = await tx.query<{ id: string }>(
+    "select id from public.reminders where business_id = $1 and customer_id = $2 and status in ('approved', 'queued', 'failed')", [businessId, customerId]);
+  if (waiting[0]) throw new ApiError(409, "reminder_waiting", "This client already has an approved reminder waiting. Send it or discard it first.", { reminder_id: waiting[0].id });
   const cand = await buildCandidate(tx, businessId, customerId);
   if (!cand.ok) throw new ApiError(409, "nothing_to_draft", cand.reason);
   const { rows: open } = await tx.query<{ id: string }>(

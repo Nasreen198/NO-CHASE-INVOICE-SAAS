@@ -77,7 +77,6 @@ export function registerM5(app: FastifyInstance, h: M5Helpers) {
         });
         results.push(out);
       } catch (e) {
-        if (e instanceof ApiError && e.statusCode === 403) throw e;
         results.push({ id, status: "skipped", message: e instanceof ApiError ? e.message : "Could not approve" });
       }
     }
@@ -116,9 +115,7 @@ export function registerM5(app: FastifyInstance, h: M5Helpers) {
     if (plan.kind !== "send") return { id, status: plan.status, message: plan.message };
     // The checks passed and the delivery row is saved: now (and only now) the provider is called.
     const result = await email.provider!.send(plan.email);
-    return asUser(req, async (tx, user, m) => {
-      const mm = requireRole(m, ["admin", "member"]);
-      return completeSend(tx, mm.businessId, user.id, id, plan, result);
-    });
+    // Phase 3: recorded even if the sender's role changed meanwhile (the authorization happened in phase 1; V5-04).
+    return asUser(req, async (tx) => completeSend(tx, id, plan, result));
   });
 }

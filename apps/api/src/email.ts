@@ -17,7 +17,8 @@ export interface OutgoingEmail {
   text: string;
   idempotencyKey: string;
 }
-export type SendResult = { ok: true; providerId: string } | { ok: false; error: string };
+/** uncertain = the provider may have sent it (timeout, network error, 5xx): never treated as "not sent" (V5-02). */
+export type SendResult = { ok: true; providerId: string } | { ok: false; error: string; uncertain: boolean };
 export interface EmailProvider {
   readonly name: "resend" | "fake";
   send(m: OutgoingEmail): Promise<SendResult>;
@@ -60,10 +61,13 @@ export class ResendEmail implements EmailProvider {
         }),
       });
       const json = (await res.json().catch(() => ({}))) as { id?: string; message?: string; name?: string };
-      if (!res.ok || !json.id) return { ok: false, error: `Resend ${res.status}: ${(json.message ?? json.name ?? "no id").slice(0, 200)}` };
+      if (!res.ok || !json.id) {
+        // 4xx = refused (not sent). 5xx or a 2xx without an id = we can't be sure.
+        return { ok: false, uncertain: res.ok || res.status >= 500, error: `Resend ${res.status}: ${(json.message ?? json.name ?? "no id").slice(0, 200)}` };
+      }
       return { ok: true, providerId: json.id };
     } catch (err) {
-      return { ok: false, error: ctrl.signal.aborted ? `Resend did not answer within ${this.timeoutMs / 1000} s` : `Resend unreachable: ${(err as Error).message.slice(0, 150)}` };
+      return { ok: false, uncertain: true, error: ctrl.signal.aborted ? `Resend did not answer within ${this.timeoutMs / 1000} s` : `Resend unreachable: ${(err as Error).message.slice(0, 150)}` };
     } finally {
       clearTimeout(timer);
     }
@@ -74,11 +78,15 @@ export class ResendEmail implements EmailProvider {
 export class FakeEmail implements EmailProvider {
   readonly name = "fake" as const;
   sent: OutgoingEmail[] = [];
-  mode: "ok" | "fail" | "hang" = "ok";
+  /** fail = refused (4xx); hang = no answer, not sent; lostReply = SENT but the answer was lost (the dangerous case) */
+  mode: "ok" | "fail" | "hang" | "lostReply" = "ok";
+  /** like Resend: the same idempotency key never sends twice (within 24 h) */
+  private seen = new Set<string>();
   async send(m: OutgoingEmail): Promise<SendResult> {
-    if (this.mode === "fail") return { ok: false, error: "Fake provider error 500" };
-    if (this.mode === "hang") { await new Promise((r) => setTimeout(r, 50)); return { ok: false, error: "Resend did not answer within 10 s" }; }
-    this.sent.push(m);
+    if (this.mode === "fail") return { ok: false, uncertain: false, error: "Resend 422: refused" };
+    if (this.mode === "hang") { await new Promise((r) => setTimeout(r, 50)); return { ok: false, uncertain: true, error: "Resend did not answer within 10 s" }; }
+    if (!this.seen.has(m.idempotencyKey)) { this.seen.add(m.idempotencyKey); this.sent.push(m); }
+    if (this.mode === "lostReply") return { ok: false, uncertain: true, error: "Resend unreachable: connection reset" };
     return { ok: true, providerId: `fake-${this.sent.length}` };
   }
 }
@@ -90,6 +98,6 @@ export function emailConfigFromEnv(get: (k: string) => string | undefined): Emai
   return {
     provider: key.startsWith("re_") ? new ResendEmail(key, from) : null,
     allowlist: (get("EMAIL_ALLOWLIST") ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
-    dailyLimit: Math.max(0, Number(get("DAILY_EMAIL_LIMIT") ?? 100) || 100),
+    dailyLimit: (() => { const n = Number(get("DAILY_EMAIL_LIMIT") ?? "100"); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 100; })(),
   };
 }

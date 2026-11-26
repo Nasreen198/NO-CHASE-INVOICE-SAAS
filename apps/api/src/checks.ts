@@ -160,7 +160,9 @@ export function factCheck(s: FactsSnapshot, subject: string, body: string, other
 
   for (const raw of [subject, ...body.split(/\r?\n/)]) {
     let line = raw.normalize("NFKC").replace(/ /g, " ");
-    // Invoice numbers first, then names: a client "Acme" with invoices "ACME-001" must not lose its invoice numbers (M5 find).
+    // Names first, but only as whole words: a client "Acme" keeps invoice "ACME-001" (M5 find), and a client
+    // "Studio 54" can't make a line look like it is about invoice "54" (V5 review).
+    for (const n of names) line = line.replace(new RegExp(`(?<![\\w-])${escapeRe(n)}(?![\\w-])`, "gi"), " ");
     // which of this draft's invoices the line is about
     const about = mine.filter((i) => tokenRe(i.number).test(line));
     for (const i of mine) line = line.replace(tokenRe(i.number, "gi"), " ");
@@ -168,7 +170,6 @@ export function factCheck(s: FactsSnapshot, subject: string, body: string, other
       if (tokenRe(n).test(line)) problems.push(`${n} is not part of this reminder (paid, on hold, disputed or another client's)`);
       line = line.replace(tokenRe(n, "gi"), " ");
     }
-    for (const n of names) line = line.replace(new RegExp(escapeRe(n), "gi"), " ");
     const { dates, rest } = datesOn(line, problems);
     const isTotal = /\btotal\b/i.test(line);
     const allowedDates = new Set<string>([s.today, ...promiseDates]);

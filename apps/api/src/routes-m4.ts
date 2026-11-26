@@ -11,7 +11,7 @@ import { checkDraft, contentHash, draftStaleness, generateDraft, recheckDrafts }
 import { businessContext, evaluateInvoices } from "./status.js";
 import { TEMPLATE_LABEL, type FactsSnapshot } from "./templates.js";
 import { notFoundLogged } from "./routes-m2.js";
-import { revokeApprovalForEdit } from "./sending.js";
+import { refuseIfSending, revokeApprovalForEdit } from "./sending.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -130,7 +130,8 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       const { rows } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.id = $1`, [id]);
       const d = draftJson(rows[0]!);
       // Read-only: say if today's facts would give a different draft (e.g. a day passed and payment data went stale).
-      const stale = ["draft", "blocked"].includes(d.status) ? await draftStaleness(tx, mm.businessId, d.customer_id, d.facts_snapshot) : null;
+      // also for approved ones: the screen then warns that sending will be blocked or rebuilt (V5-09)
+      const stale = ["draft", "blocked", "approved", "queued", "failed"].includes(d.status) ? await draftStaleness(tx, mm.businessId, d.customer_id, d.facts_snapshot) : null;
       // If the re-check replaced it, point to the new draft.
       const { rows: next } = await tx.query<{ id: string }>(
         "select id from public.reminders where customer_id = $1 and business_id = $2 and status in ('draft', 'blocked') and id <> $3", [d.customer_id, mm.businessId, id]);
@@ -146,6 +147,7 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       const b = body(req, ["subject", "body"]);
       if (b.subject === undefined && b.body === undefined) throw bad("Send a subject or a body.");
       if (b.subject !== undefined && (b.subject.trim() === "" || b.subject.length > 200)) throw bad("Subject must be 1 to 200 characters.", "subject");
+      if (b.subject !== undefined && /[\r\n]/.test(b.subject)) throw bad("The subject must be one line.", "subject");
       if (b.body !== undefined && (b.body.trim() === "" || b.body.length > 5000)) throw bad("Message must be 1 to 5,000 characters.", "body");
       const { rows } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.id = $1 and r.business_id = $2 for update of r`, [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
@@ -182,6 +184,7 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       const { rows } = await tx.query<{ status: string }>("select status::text from public.reminders where id = $1 and business_id = $2 for update", [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
       if (!["draft", "blocked", "approved", "queued", "failed"].includes(rows[0]!.status)) throw new ApiError(409, "not_open", "This draft is no longer open.");
+      await refuseIfSending(tx, id);
       await tx.query("update public.approvals set invalidated_at = now(), invalidated_reason = 'Discarded' where reminder_id = $1 and invalidated_at is null", [id]);
       await tx.query("update public.reminders set status = 'cancelled', block_reason = 'Discarded', updated_at = now() where id = $1", [id]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "reminder", entityId: id, action: "draft_discarded" });

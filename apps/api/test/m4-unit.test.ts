@@ -217,3 +217,23 @@ describe("M5 find: a client name that is part of its invoice numbers", () => {
     expect(runChecks(s, subject, body, [])).toMatchObject({ ok: true, problems: [] });
   });
 });
+
+describe("V5 review: a client name containing one of its invoice numbers", () => {
+  it("client 'Studio A-54' with invoices A-54 and A-77: the line about A-77 can't borrow invoice A-54's amount", async () => {
+    const { runChecks } = await import("../src/checks.js");
+    const inv = (id: string, number: string, bal: string, due: string) => ({ id, number, currency: "USD", exponent: 2, total_minor: bal, received_minor: "0",
+      credit_minor: "0", balance_minor: bal, issue_date: null, due_date: due, days_late: 10, promise_date: null });
+    const s = {
+      business: { id: "b", name: "Orbit Digital" }, customer: { id: "c", name: "Studio A-54" },
+      recipient: { contact_id: "k", name: null, email: "ap@studioa54.example.com" }, template: "first" as const, today: "2026-11-27",
+      invoices: [inv("i1", "A-54", "50000", "2026-11-10"), inv("i2", "A-77", "20000", "2026-11-12")],
+      totals: [{ currency: "USD", exponent: 2, balance_minor: "70000" }],
+    };
+    // A-77's line names the client (whose name contains "A-54") and states A-54's amount and due date
+    const bad = "Hi Studio A-54 team,\n- A-54: $500.00 due (due 10 Nov 2026)\n- A-77 for Studio A-54: $500.00 due (due 10 Nov 2026)\nKind regards,\nOrbit Digital";
+    expect(runChecks(s, "Payment reminder: A-54, A-77 (Orbit Digital)", bad, []).ok).toBe(false);
+    const good = "Hi Studio A-54 team,\n- A-54: $500.00 due (due 10 Nov 2026)\n- A-77: $200.00 due (due 12 Nov 2026)\nKind regards,\nOrbit Digital";
+    expect(runChecks(s, "Payment reminder: A-54, A-77 (Orbit Digital)", good, [])).toMatchObject({ ok: true });
+  });
+});
+

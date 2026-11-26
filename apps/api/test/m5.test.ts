@@ -25,7 +25,8 @@ const auth = (u: U) => ({ authorization: `Bearer ${u.token}` });
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type J = any;
 const HEAD = "invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status";
-const CLIENTS = ["Happy", "Settled", "Dispute", "Partial", "Outside", "Switch", "Quota", "Fails", "Twice", "Expire", "NotNow", "Edit"];
+const CLIENTS = ["Happy", "Settled", "Dispute", "Partial", "Outside", "Switch", "Quota", "Fails", "Twice", "Expire", "NotNow", "Edit",
+  "Lost", "Stuck", "Old", "Waiting", "Bulka", "Bulkb", "Optout", "Claims", "Newcontact", "Race"];
 const mail = (c: string) => `ap@${c.toLowerCase()}.example.com`;
 
 const call = (u: U, method: "GET" | "POST" | "PATCH", url: string, payload?: unknown) =>
@@ -244,7 +245,8 @@ describe("M5-T08..T11: safety switches and failures", () => {
     try {
       const r = await send(id);
       expect(r.json().status).toBe("failed");
-      expect((await status(id)).block_reason).toMatch(/500/);
+      expect((await status(id)).block_reason).toMatch(/^Not sent: the email provider refused it/); // plain words for people (V5-07)
+      expect((await owner.query("select error from deliveries where reminder_id = $1", [id])).rows[0].error).toMatch(/422/); // raw text kept for staff
     } finally {
       fake.mode = "ok";
     }
@@ -282,3 +284,122 @@ describe("M5-T08..T11: safety switches and failures", () => {
     expect((await send(id)).statusCode).toBe(409);
   });
 });
+
+describe("M5 audit fixes (V5-xx): never a second email for one approval", () => {
+  it("V5-02: the answer is lost after the email went out → 'not sure', and a retry can't send a second copy", async () => {
+    const id = await approved("Lost");
+    const before = fake.sent.length;
+    fake.mode = "lostReply";
+    try {
+      const r = await send(id);
+      expect(r.json().status).toBe("failed");
+      expect(r.json().message).toMatch(/^Not sure it was sent/);
+    } finally {
+      fake.mode = "ok";
+    }
+    expect(fake.sent.length).toBe(before + 1); // it really went out
+    expect((await owner.query("select result::text r from deliveries where reminder_id = $1", [id])).rows[0].r).toBe("unknown");
+    // editing could create new content (a new key) and a duplicate: refused until a person checks the inbox
+    const body = (await status(id)).body as string;
+    expect((await call(member, "PATCH", `/reminders/${id}`, { body: body.replace("Hi", "Hello") })).json().code).toBe("check_inbox");
+    // retrying with the same key inside the safe window: the provider recognises it, so still exactly one email
+    expect((await send(id)).json().status).toBe("sent");
+    expect(fake.sent.length).toBe(before + 1);
+  });
+
+  it("V5-01: a send stuck 'pending' (crash after the provider call) blocks edits; after 10 min it is retried with the same key", async () => {
+    const id = await approved("Stuck");
+    const before = fake.sent.length;
+    // as if phase 1 committed and the process died before recording the outcome
+    const { rows } = await owner.query("select content_hash, business_id from reminders where id = $1", [id]);
+    await owner.query(`insert into deliveries (business_id, reminder_id, channel, provider, idempotency_key, result, recipient, content_hash, claimed_by, first_attempted_at)
+      values ($1, $2, 'email', 'fake', $3, 'pending', $4, $5, $6, now())`, [rows[0].business_id, id, `${id}:${rows[0].content_hash}`, mail("Stuck"), rows[0].content_hash, member.id]);
+    await owner.query("update reminders set status = 'queued' where id = $1", [id]);
+    expect((await send(id)).json().status).toBe("sending");
+    expect((await call(member, "PATCH", `/reminders/${id}`, { subject: "Changed" })).json().code).toBe("sending");
+    expect((await call(member, "POST", `/reminders/${id}/discard`, {})).json().code).toBe("sending");
+    await owner.query("update deliveries set attempted_at = now() - interval '15 minutes' where reminder_id = $1", [id]);
+    expect((await send(id)).json().status).toBe("sent");
+    expect(fake.sent.length).toBe(before + 1);
+    expect((await owner.query("select count(*)::int n from deliveries where reminder_id = $1", [id])).rows[0].n).toBe(1);
+  });
+
+  it("V5-02: an unknown outcome older than 23 h is never retried: 'check the inbox'", async () => {
+    const id = await approved("Old");
+    const before = fake.sent.length;
+    fake.mode = "hang";
+    try { expect((await send(id)).json().status).toBe("failed"); } finally { fake.mode = "ok"; }
+    await owner.query("update deliveries set first_attempted_at = now() - interval '24 hours' where reminder_id = $1", [id]);
+    const r = await send(id);
+    expect(r.json().status).toBe("check_inbox");
+    expect(fake.sent.length).toBe(before);
+    expect((await status(id)).block_reason).toMatch(/too long ago to retry safely/);
+  });
+
+  it("V5-05: a client with an approved reminder waiting can't get a second one", async () => {
+    await approved("Waiting");
+    const r = await call(member, "POST", "/reminders/generate", { customer_id: await customerId("Waiting") });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().code).toBe("reminder_waiting");
+  });
+
+  it("two first-time sends at the same moment → one email", async () => {
+    const id = await approved("Race");
+    const before = fake.sent.length;
+    const [a, b] = await Promise.all([send(id), send(id)]);
+    expect([a.json().status, b.json().status].sort()).toEqual(expect.arrayContaining(["sent"]));
+    expect(fake.sent.length).toBe(before + 1);
+  });
+});
+
+describe("M5 audit: final re-check catches every change after approval", () => {
+  it("the contact opts out after approval → blocked, 0 emails", async () => {
+    const id = await approved("Optout");
+    const d = (await call(member, "GET", `/invoices/${await invoiceId("OPTOUT-1")}/detail`)).json();
+    expect((await call(member, "PATCH", `/contacts/${d.contact.id}`, { opted_out: true, reason: "Asked to stop" })).statusCode).toBe(200);
+    const before = fake.sent.length;
+    const r = await send(id);
+    expect(r.json().status).toBe("blocked");
+    expect(r.json().message).toMatch(/opted out/i);
+    expect(fake.sent.length).toBe(before);
+  });
+
+  it("'client says paid' after approval → blocked, 0 emails", async () => {
+    const id = await approved("Claims");
+    expect((await call(member, "POST", `/invoices/${await invoiceId("CLAIMS-1")}/holds`, { type: "claimed_paid", reference: "UTR 123" })).statusCode).toBe(201);
+    const before = fake.sent.length;
+    const r = await send(id);
+    expect(r.json().status).toBe("blocked");
+    expect(r.json().message).toMatch(/says paid/i);
+    expect(fake.sent.length).toBe(before);
+  });
+
+  it("the billing contact changes after approval → no email; a new draft for the new recipient", async () => {
+    const id = await approved("Newcontact");
+    expect((await call(admin, "POST", `/customers/${await customerId("Newcontact")}/billing-contact`, { email: "new@newcontact.example.com", name: "New" })).statusCode).toBeLessThan(300);
+    const before = fake.sent.length;
+    const r = await send(id);
+    expect(r.statusCode).toBe(409);
+    expect(r.json().code).toBe("facts_changed");
+    expect(fake.sent.length).toBe(before);
+  });
+});
+
+describe("M5 audit: bulk approve", () => {
+  it("viewer 403; drafts with warnings are skipped; Admin-only skips a member's items instead of failing half-way", async () => {
+    const a = await draftFor("Bulka");
+    const b = await draftFor("Bulkb");
+    expect((await call(viewer, "POST", "/reminders/approve-bulk", { ids: [a, b] })).statusCode).toBe(403);
+    await owner.query(`update reminders set checks = jsonb_set(checks, '{warnings}', '["CONFIRM RECIPIENT: test"]') where id = $1`, [b]);
+    await call(admin, "PATCH", "/settings", { admin_only_approval: true });
+    try {
+      const r = (await call(member, "POST", "/reminders/approve-bulk", { ids: [a] })).json();
+      expect(r.results[0]).toMatchObject({ id: a, status: "skipped" });
+    } finally {
+      await call(admin, "PATCH", "/settings", { admin_only_approval: false });
+    }
+    const r2 = (await call(member, "POST", "/reminders/approve-bulk", { ids: [a, b] })).json();
+    expect(r2.results).toEqual([{ id: a, status: "approved" }, { id: b, status: "skipped", message: "Has warnings: review it on its own" }]);
+  });
+});
+
