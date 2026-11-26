@@ -58,6 +58,7 @@ export function registerM5(app: FastifyInstance, h: M5Helpers) {
 
   // ---- approve several drafts at once: only those with no warnings (FR-14) ----
   app.post("/reminders/approve-bulk", WRITE, async (req) => {
+    await asUser(req, async (_tx, _user, m) => requireRole(m, ["admin", "member"])); // the role first
     const b = obj(req, ["ids"]);
     if (!Array.isArray(b.ids) || !b.ids.length || b.ids.length > 50 || !b.ids.every((x) => typeof x === "string" && UUID.test(x))) {
       throw bad("Send 1 to 50 draft ids.", "ids");
@@ -102,10 +103,11 @@ export function registerM5(app: FastifyInstance, h: M5Helpers) {
 
   // ---- send one approved reminder: final re-check, then exactly one email (FR-15, FR-16) ----
   app.post("/reminders/:id/send", SEND, async (req) => {
-    const id = idParam(req);
-    obj(req, []);
+    let id = "";
     const plan: SendPlan = await asUser(req, async (tx, user, m) => {
-      const mm = requireRole(m, ["admin", "member"]);
+      const mm = requireRole(m, ["admin", "member"]); // the role first, then the input (as in every route)
+      id = idParam(req);
+      obj(req, []);
       const p = await prepareSend(tx, mm.businessId, user.id, id, email);
       if (!p) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
       return p!;
