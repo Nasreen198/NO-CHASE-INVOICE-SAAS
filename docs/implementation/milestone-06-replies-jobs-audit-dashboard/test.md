@@ -12,8 +12,8 @@ Strategy and levels: `../testing-strategy.md`. Statuses: NOT RUN / PASS / FAIL /
 | M6-T06 | FR-20 | Audit completeness | Run S1–S4 | Read audit | Every step present, in order, append-only | Events newest first, actor shown, filters work (API). Full S1–S4 walk-through not run | PASS (API) | `apps/api/test/m6.test.ts` | — |
 | M6-T07 | FR-20 | Audit immutability | Authenticated user | UPDATE/DELETE audit_events | Denied | UPDATE/DELETE on audit_events: permission denied | PASS | `apps/api/test/m6.test.ts` | — |
 | M6-T08 | FR-21 | Dashboard totals | INR + USD invoices | Open dashboard | Totals per currency only | USD and INR returned as separate rows; INR total exact | PASS | `apps/api/test/m6.test.ts` | — |
-| M6-T09 | NFR-PERF | Dashboard speed | 1,000 invoices, warm | Load | ≤ 2 s | — | NOT RUN | Left for the audit | — |
+| M6-T09 | NFR-PERF | Dashboard speed | 1,000 invoices, warm | Load | ≤ 2 s | Deployed test function, 1,000 invoices: 0.25–0.65 s per dashboard request | PASS | `test-edge/load.ts`; local guard `m6-perf.test.ts` | — |
 | M6-T10 | FR-21 | Empty state | New business | Open dashboard | Onboarding prompt | New business: activity all 0, no tasks, no daily run, 0 invoices; dashboard shows the import prompt | PASS | `apps/api/test/m6.test.ts`; `a11y.test.tsx` | — |
 | M6-T11 | NFR-LOG | Job summary | Job run | Read logs/dashboard | evaluated / drafted / blocked / failed counts | job_runs row with evaluated/drafted/escalated/skipped/failed; shown on the dashboard | PASS | `apps/api/test/m6.test.ts` | — |
 | M6-T12 | E2E | Worked example | Fixtures | Playwright S1–S4 | All steps pass at 1440 px and 375 px | — | NOT RUN | No Playwright suite yet; checked by eye in the preview at 1400 px and 375 px | — |
-| M6-T13 | Regression | M1–M5 suites + Python checks | — | Run all | All pass | — | NOT RUN | — | — |
+| M6-T13 | Regression | M1–M5 suites + Python checks | — | Run all | All pass | API 410/410, web 13/13, Python 272/272 | PASS | validation-report.md | — |

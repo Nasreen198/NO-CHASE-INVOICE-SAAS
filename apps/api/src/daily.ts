@@ -11,7 +11,7 @@
 import type { Tx } from "./db.js";
 import { ApiError } from "./errors.js";
 import { writeAudit } from "./audit.js";
-import { generateDraft } from "./reminders.js";
+import { generateDraft, unansweredReminders } from "./reminders.js";
 import { businessContext, evaluateInvoices } from "./status.js";
 
 /** Escalation threshold when the business has none set (FR-19, AC-14). Admins change it in Settings ("Escalate after"). */
@@ -23,6 +23,11 @@ export interface DailySummary {
 }
 
 export async function runDaily(tx: Tx, businessId: string, actor: string, trigger: "schedule" | "manual"): Promise<DailySummary & { run_id: string }> {
+  // One run per business at a time (audit V6-08): a second run (cron retry, "Run it now" twice) waits for nothing and
+  // reports that a run is already going; nothing is drafted twice or replaced mid-run.
+  const { rows: lock } = await tx.query<{ ok: boolean }>("select pg_try_advisory_xact_lock(hashtext('nochase_daily:' || $1::text)) as ok", [businessId]);
+  if (!lock[0]!.ok) throw new ApiError(409, "already_running", "The daily check is already running for this business. Try again in a minute.");
+  const via = trigger === "schedule" ? "Daily check (scheduled)" : "Daily check (run by a person)";
   const ctx = await businessContext(tx, businessId);
   const { rows: setting } = await tx.query<{ n: number | null }>("select escalation_after as n from public.businesses where id = $1", [businessId]);
   const escalateAfter = setting[0]?.n ?? ESCALATE_AFTER;
@@ -49,16 +54,8 @@ export async function runDaily(tx: Tx, businessId: string, actor: string, trigge
       "select 1 from public.reminders where business_id = $1 and customer_id = $2 and status in ('draft', 'blocked', 'approved', 'queued', 'failed')", [businessId, customer_id]);
     if (open.length) { s.skipped_open += 1; continue; }
 
-    // Escalation: sent reminders since the client's last reply and last payment.
-    const { rows: esc } = await tx.query<{ unanswered: number }>(
-      `with since as (
-         select greatest(
-           coalesce((select max(cr.created_at) from public.customer_responses cr where cr.business_id = $1 and cr.customer_id = $2), '-infinity'),
-           coalesce((select max(p.created_at) from public.payments p join public.invoices i on i.id = p.invoice_id
-                      where p.business_id = $1 and i.customer_id = $2 and p.kind = 'payment'), '-infinity')) as t)
-       select count(*)::int as unanswered
-         from public.deliveries d join public.reminders r on r.id = d.reminder_id and r.business_id = d.business_id, since
-        where d.business_id = $1 and r.customer_id = $2 and d.result::text = 'sent' and d.attempted_at > since.t`, [businessId, customer_id]);
+    // Escalation (D47): reminders sent since the last reply, payment or closed "call them" task.
+    const esc = [await unansweredReminders(tx, businessId, customer_id)];
     if (esc[0]!.unanswered >= escalateAfter) {
       const { rowCount } = await tx.query(
         `insert into public.followup_tasks (business_id, customer_id, kind, note, due_date)
@@ -68,7 +65,7 @@ export async function runDaily(tx: Tx, businessId: string, actor: string, trigge
       if (rowCount) {
         s.escalated += 1;
         await writeAudit(tx, { businessId, actor, entity: "customer", entityId: customer_id, action: "escalated_to_person",
-          reason: trigger === "schedule" ? "Daily job" : "Daily job (run by a person)", after: { unanswered: esc[0]!.unanswered } });
+          reason: via, after: { unanswered: esc[0]!.unanswered } });
       } else {
         s.skipped_open += 1;
       }
@@ -77,7 +74,7 @@ export async function runDaily(tx: Tx, businessId: string, actor: string, trigge
 
     try {
       await tx.query("savepoint daily_one");
-      await generateDraft(tx, businessId, actor, customer_id);
+      await generateDraft(tx, businessId, actor, customer_id, via);
       await tx.query("release savepoint daily_one");
       s.drafted += 1;
     } catch (e) {
@@ -88,6 +85,6 @@ export async function runDaily(tx: Tx, businessId: string, actor: string, trigge
 
   await tx.query("update public.job_runs set finished_at = now(), summary = $2 where id = $1", [runId, JSON.stringify(s)]);
   await writeAudit(tx, { businessId, actor, entity: "job", entityId: runId, action: "daily_job_ran",
-    reason: trigger === "schedule" ? "Daily job (scheduled)" : "Daily job (run by a person)", after: s as unknown as Record<string, unknown> });
+    reason: via, after: s as unknown as Record<string, unknown> });
   return { ...s, run_id: runId };
 }

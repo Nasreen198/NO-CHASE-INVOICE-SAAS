@@ -25,10 +25,10 @@
 | FR-14 | Approval | F3 | P0 | M5 | US-11, US-12; AC-01 | — | NOT RUN |
 | FR-15 | Final re-check | F4 | P0 | M5 | US-13; AC-04, AC-06 | — | NOT RUN |
 | FR-16 | Sending (email P0; WhatsApp on hold) | — | P0 | M5 (email); WhatsApp on hold (CHG-11) | AT-SND-01–05 | — | NOT RUN |
-| FR-17 | Response recording + paste a reply | F6 | P0 manual / P1 AI | M6 (manual), M7 (AI) | FR-17 ACs | — | NOT RUN |
-| FR-19 | Scheduling and escalation | F5 | P0 | M6 | AC-14; AT-JOB-01; AT-ESC-01 | — | NOT RUN |
-| FR-20 | Audit log | — | P0 | M6 | AT-AU group; FR-20 ACs | — | NOT RUN |
-| FR-21 | Dashboard and invoice views | — | P0 | M6 (shell from M1) | US-01; FR-21 ACs | — | NOT RUN |
+| FR-17 | Response recording + paste a reply | F6 | P0 manual / P1 AI | M6 (manual), M7 (AI) | FR-17 ACs; M6-T01 | `apps/api/test/m6.test.ts` (replies) | PASS (manual, M6); AI in M7 |
+| FR-19 | Scheduling and escalation | F5 | P0 | M6 | AC-14; AT-JOB-01; AT-ESC-01; M6-T02..T05, T11 | `apps/api/test/m6.test.ts` (daily job) | PASS (M6) |
+| FR-20 | Audit log | — | P0 | M6 | AT-AU group; FR-20 ACs; M6-T06, T07 | `apps/api/test/m6.test.ts` (audit) | PASS (API); S1–S4 browser walk-through not run |
+| FR-21 | Dashboard and invoice views | — | P0 | M6 (shell from M1) | US-01; FR-21 ACs; M6-T08..T10 | `m6.test.ts`, `m6-perf.test.ts`, `a11y.test.tsx` | See M6 validation report |
 | FR-23 | AI usage control | — | P1 | M7 | To be written (D15) | — | NOT RUN |
 | FR-24 | Employee invoice assignment | — | P1 | Not planned | — | — | Deferred |
 | FR-25 | Payment-behaviour insight | — | P1 | Not planned | — | — | Deferred |

@@ -113,6 +113,27 @@ describe("M6-T02..T05, T11 / FR-19: the daily job", () => {
     expect(fake.sent.length).toBe(0);
   });
 
+  it("D47 (a): a person can still prepare a reminder for an escalated client, with a warning (approved on its own)", async () => {
+    const r = await call(member, "POST", "/reminders/generate", { customer_id: await customerId("Esc") });
+    expect(r.statusCode, r.body).toBe(201);
+    const d = (await owner.query("select status, checks from reminders where id = $1", [r.json().id])).rows[0];
+    expect(d.checks.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^3 reminders were sent with no reply or payment/)]));
+    await owner.query("update reminders set status = 'cancelled' where id = $1", [r.json().id]);
+  });
+
+  it("D47 (b): closing the 'call them' task restarts the count: the next daily check doesn't escalate again", async () => {
+    const esc = await customerId("Esc");
+    const t = await owner.query("update followup_tasks set done_at = now() where business_id = $1 and customer_id = $2 and kind = 'needs_person' and done_at is null returning id", [biz, esc]);
+    try {
+      const s: J = (await call(admin, "POST", "/jobs/daily/run", {})).json();
+      expect(s.escalated).toBe(0);
+      expect((await owner.query("select count(*)::int n from followup_tasks where business_id = $1 and customer_id = $2 and kind = 'needs_person' and done_at is null", [biz, esc])).rows[0].n).toBe(0);
+    } finally {
+      await owner.query("update reminders set status = 'cancelled' where business_id = $1 and customer_id = $2 and status in ('draft','blocked')", [biz, esc]);
+      await owner.query("update followup_tasks set done_at = null where id = $1", [t.rows[0].id]);
+    }
+  });
+
   it("the threshold follows Settings ('Escalate after'): at 4, three unanswered reminders don't escalate", async () => {
     const esc = await customerId("Esc");
     await owner.query("update followup_tasks set done_at = now() where business_id = $1 and customer_id = $2 and done_at is null", [biz, esc]);
@@ -130,6 +151,15 @@ describe("M6-T02..T05, T11 / FR-19: the daily job", () => {
     }
   });
 
+  it("V6-08: two runs at the same moment: one runs, the other is told a run is already going", async () => {
+    const [a, b] = await Promise.all([call(admin, "POST", "/jobs/daily/run", {}), call(admin, "POST", "/jobs/daily/run", {})]);
+    const codes = [a.statusCode, b.statusCode].sort();
+    // usually 200 + 409; if the first finished before the second started, both are 200 and the second adds nothing
+    expect(codes[0]).toBe(200);
+    if (codes[1] === 409) expect([a, b].find((r) => r.statusCode === 409)!.json().code).toBe("already_running");
+    expect((await owner.query("select count(*)::int n from reminders where business_id = $1 and status in ('draft','blocked') group by customer_id order by 1 desc limit 1", [biz])).rows[0].n).toBe(1);
+  });
+
   it("an escalation task is shown and can be closed with a note", async () => {
     const tasks = (await call(viewer, "GET", "/tasks")).json().tasks as J[];
     const t = tasks.find((x) => x.kind === "needs_person")!;
@@ -138,6 +168,13 @@ describe("M6-T02..T05, T11 / FR-19: the daily job", () => {
     expect((await call(member, "POST", `/tasks/${t.id}/done`, { note: "Called them, paying Friday" })).statusCode).toBe(200);
   });
 });
+
+/** A client with two open invoices (for the multi-invoice promise check). */
+async function commitTwo() {
+  const due = (await owner.query("select (now()::date - 20)::text d")).rows[0].d as string;
+  await commit("/imports/invoices", [HEAD, `TWO-1,Twofold,AP,ap@twofold.example.com,USD,100.00,,${due},,,`, `TWO-2,Twofold,AP,ap@twofold.example.com,USD,120.00,,${due},,,`].join("\n"));
+  return { customer: await customerId("Twofold"), invoices: [await invoiceId("TWO-1"), await invoiceId("TWO-2")] };
+}
 
 describe("M6-T01 / FR-17: recording client replies", () => {
   const send = (u: U, body: Record<string, unknown>) => call(u, "POST", "/responses", body);
@@ -169,7 +206,7 @@ describe("M6-T01 / FR-17: recording client replies", () => {
   it("'opt-out' opts the billing contact out; 'question' creates a task for a person", async () => {
     const oo = await send(member, { customer_id: await customerId("Optout"), category: "opt_out", note: "Stop emailing" });
     expect(oo.statusCode, oo.body).toBe(201);
-    expect(oo.json().actions[0]).toMatchObject({ action: "contact opted out", ok: true });
+    expect(oo.json().actions[0]).toMatchObject({ action: "billing contact opted out", ok: true });
     expect((await owner.query("select opted_out from contacts where business_id = $1 and customer_id = $2 and is_billing", [biz, await customerId("Optout")])).rows[0].opted_out).toBe(true);
     await send(member, { customer_id: await customerId("Asks"), category: "question", note: "Which bank account?" });
     expect((await owner.query("select kind from followup_tasks where business_id = $1 and customer_id = $2 and done_at is null", [biz, await customerId("Asks")])).rows[0].kind).toBe("answer_reply");
@@ -184,6 +221,38 @@ describe("M6-T01 / FR-17: recording client replies", () => {
   it("an invoice of another client is refused", async () => {
     const r = await send(member, { customer_id: await customerId("Promise"), invoice_ids: [await invoiceId("CLAIMS-1")], category: "missing_po" });
     expect(r.json().code).toBe("validation_failed");
+  });
+
+  it("V6-01: a next step that is refused saves nothing: no reply, no hold, and a clear 4xx naming the invoice", async () => {
+    const old = (await owner.query("select (now()::date - 45)::text d")).rows[0].d as string;
+    const before = (await owner.query("select count(*)::int n from customer_responses where business_id = $1", [biz])).rows[0].n;
+    const r = await send(member, { customer_id: await customerId("Ready"), invoice_ids: [await invoiceId("READY-1")], category: "payment_claimed", received_on: old });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().message).toMatch(/^READY-1: .*Nothing was saved\.$/);
+    expect((await owner.query("select count(*)::int n from customer_responses where business_id = $1", [biz])).rows[0].n).toBe(before);
+    expect((await owner.query("select count(*)::int n from holds where invoice_id = $1 and released_at is null", [await invoiceId("READY-1")])).rows[0].n).toBe(0);
+  });
+
+  it("V6-02: not a real date → 400; the same reply twice in a row → 409 (nothing repeated)", async () => {
+    expect((await send(member, { customer_id: await customerId("Asks"), category: "question", received_on: "2026-02-30" })).json().code).toBe("validation_failed");
+    const body = { customer_id: await customerId("Optout"), category: "other", note: "Thanks, noted" };
+    expect((await send(member, body)).statusCode).toBe(201);
+    expect((await send(member, body)).json().code).toBe("already_recorded");
+  });
+
+  it("W6-03: a promised amount with several invoices is refused (it would be promised on each)", async () => {
+    const r = await send(member, { customer_id: await customerId("Ready"), invoice_ids: [await invoiceId("READY-1"), await invoiceId("READY-1")], category: "promise", promise_date: "2099-01-01", promise_amount: "5.00" });
+    expect(r.statusCode).toBe(400); // one distinct invoice: the date (far future) is refused instead, and nothing is saved
+    const two = await commitTwo();
+    const r2 = await send(member, { customer_id: two.customer, invoice_ids: two.invoices, category: "promise", promise_date: (await owner.query("select (now()::date + 3)::text d")).rows[0].d, promise_amount: "5.00" });
+    expect(r2.json()).toMatchObject({ code: "validation_failed", details: { field: "promise_amount" } });
+  });
+
+  it("W6-32: a second question while the first is open is added to the same task", async () => {
+    await send(member, { customer_id: await customerId("Asks"), category: "question", note: "And the PO?" });
+    const t = await owner.query("select note from followup_tasks where business_id = $1 and customer_id = $2 and kind = 'answer_reply' and done_at is null", [biz, await customerId("Asks")]);
+    expect(t.rows).toHaveLength(1);
+    expect(t.rows[0].note).toMatch(/Which bank account\?[\s\S]*And the PO\?/);
   });
 
   it("escalation counter restarts after a reply (no new task for a client who answered)", async () => {
@@ -204,6 +273,12 @@ describe("M6-T06/T07 / FR-20: audit log", () => {
     const only = (await call(viewer, "GET", "/audit?action=reply_recorded")).json().events as J[];
     expect(only.length).toBeGreaterThanOrEqual(6);
     expect(only.every((e) => e.action === "reply_recorded")).toBe(true);
+  });
+
+  it("W6-05: filter by client covers the client's invoices and reminders", async () => {
+    const ev = (await call(viewer, "GET", `/audit?customer=${await customerId("Promise")}&limit=200`)).json().events as J[];
+    expect(ev.map((e) => e.action)).toEqual(expect.arrayContaining(["reply_recorded", "promise_recorded"]));
+    expect(ev.every((e) => !JSON.stringify(e).includes("CLAIMS-1"))).toBe(true);
   });
 
   it("M6-T07: no one can change or delete audit events (api_user and authenticated)", async () => {
@@ -232,10 +307,23 @@ describe("FR-01 / D18: team page", () => {
     expect((await call(admin, "POST", `/team/${newcomer.id}/remove`, {})).statusCode).toBe(200);
   });
 
-  it("unknown email → 404; someone in another business → 409; the last Admin can't be demoted or removed", async () => {
-    expect((await call(admin, "POST", "/team", { email: "nobody-xyz@example.com", role: "member" })).json().code).toBe("not_found");
+  it("V6-11: an Admin can leave when another Admin stays; the removal is audited with the old role", async () => {
+    const email = (await owner.query("select email from auth.users where id = $1", [newcomer.id])).rows[0].email as string;
+    expect((await call(admin, "POST", "/team", { email, role: "admin" })).statusCode).toBe(201);
+    expect((await call(newcomer, "PATCH", `/team/${newcomer.id}`, { role: "admin" })).statusCode).toBe(200); // same role: no change
+    const r = await call(newcomer, "POST", `/team/${newcomer.id}/remove`, {});
+    expect(r.statusCode, r.body).toBe(200);
+    const a = await owner.query("select action, before from audit_events where business_id = $1 and entity = 'membership' and entity_id = $2 order by at", [biz, newcomer.id]);
+    expect(a.rows.map((x) => x.action).filter((x) => x !== "member_role_changed")).toEqual(["member_added", "member_removed", "member_added", "member_removed"]);
+    expect(a.rows.at(-1).before).toEqual({ role: "admin" });
+  });
+
+  it("unknown email and 'already in another business' get the same answer (V6-04); the last Admin can't be demoted or removed", async () => {
+    const unknown = await call(admin, "POST", "/team", { email: "nobody-xyz@example.com", role: "member" });
+    expect(unknown.json().code).toBe("cannot_add");
     const otherEmail = (await owner.query("select email from auth.users where id = $1", [other.id])).rows[0].email as string;
-    expect((await call(admin, "POST", "/team", { email: otherEmail, role: "member" })).json().code).toBe("already_member");
+    const taken = await call(admin, "POST", "/team", { email: otherEmail, role: "member" });
+    expect([taken.statusCode, taken.json()]).toEqual([unknown.statusCode, unknown.json()]);
     expect((await call(admin, "PATCH", `/team/${admin.id}`, { role: "member" })).json().code).toBe("last_admin");
     expect((await call(admin, "POST", `/team/${admin.id}/remove`, {})).json().code).toBe("last_admin");
   });
@@ -261,9 +349,14 @@ describe("FR-21 / D39: dashboard activity, and the staff health screen (D37 A)",
     const fresh = await createUser("m6-fresh");
     expect((await call(fresh, "POST", "/businesses", { name: "Fresh Co", time_zone: "UTC", home_currency: "EUR" })).statusCode).toBe(201);
     const a: J = (await call(fresh, "GET", "/dashboard/activity")).json();
-    expect(a).toEqual({ week: { sent: 0, blocked: 0, replies: 0 }, paid_after_reminder: { reminded: 0, paid: 0 }, open_tasks: 0, last_daily_run: null });
+    expect(a).toEqual({ week: { sent: 0, blocked: 0, replies: 0 }, paid_after_reminder: { reminded: 0, paid: 0 }, open_tasks: 0, last_daily_run: null, latest_reply: null });
     expect((await call(fresh, "GET", "/tasks")).json().tasks).toEqual([]);
     expect((await call(fresh, "GET", "/dashboard/outstanding")).json().invoice_count).toBe(0);
+  });
+
+  it("the client list has every client with its open invoices (reply form picker)", async () => {
+    const c = (await call(viewer, "GET", "/clients")).json().clients as J[];
+    expect(c.find((x) => x.name === "Ready")).toMatchObject({ email: mail("Ready"), invoices: [{ number: "READY-1" }] });
   });
 
   it("staff health: 403 for everyone not on the staff list; staff see counts only (no client names or emails)", async () => {
@@ -273,7 +366,7 @@ describe("FR-21 / D39: dashboard activity, and the staff health screen (D37 A)",
     const r = await call(staff, "GET", "/ops/health");
     expect(r.statusCode).toBe(200);
     const row = (r.json().businesses as J[]).find((b) => b.business_id === biz)!;
-    expect(row).toMatchObject({ business_name: "Orbit Digital", members: 3, open_drafts: expect.any(Number) });
+    expect(row).toMatchObject({ business_name: "Orbit Digital", members: 3, open_drafts: expect.any(Number), job_failures_7d: 0, last_daily_ok: true });
     expect(JSON.stringify(r.json())).not.toMatch(/example\.com|PROMISE-1|Promise/);
   });
 });

@@ -1,61 +1,101 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
-import { api, pgTime, ApiError, download, type AuditEvent } from "../lib/api";
+import { api, ApiError, download, pgTime, type AuditEvent, type TeamMember } from "../lib/api";
 
 const PAGE = 100;
-/** Plain words for the recorded actions (unknown ones are shown as they are, with underscores as spaces). */
+const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+/** Plain words for the recorded actions; the filter offers exactly these. */
 const ACTION: Record<string, string> = {
   created: "Created", updated: "Changed", imported: "Imported", updated_by_import: "Changed by an import",
   payments_confirmed_up_to_date: "Payments confirmed up to date", overpayment_reviewed: "Overpayment reviewed",
   hold_added: "Put on hold", hold_released: "Hold released", promise_recorded: "Promise recorded", promise_replaced: "Promise replaced",
   promise_kept: "Promise kept", dispute_opened: "Dispute opened", dispute_resolved: "Dispute resolved", opted_out: "Contact opted out",
-  billing_contact_changed: "Billing contact changed", draft_edited: "Draft edited", draft_discarded: "Draft discarded", draft_cancelled: "Draft replaced",
-  reminder_approved: "Reminder approved", send_waiting: "Waiting to send", send_blocked: "Sending stopped by a check", reminder_sent: "Email sent",
-  send_failed: "Sending failed", send_unknown: "Sending result unclear", reply_recorded: "Client reply recorded", task_done: "Task done",
-  escalated_to_person: "Handed to a person", daily_job_ran: "Daily job ran", member_added: "Team member added", member_role_changed: "Role changed",
-  member_removed: "Team member removed", cross_tenant_access_refused: "Access to another business refused",
+  billing_contact_changed: "Billing contact changed", draft_created: "Reminder draft prepared", draft_edited: "Draft edited", draft_discarded: "Draft discarded",
+  draft_cancelled: "Draft replaced", reminder_approved: "Reminder approved", send_waiting: "Waiting to send", send_blocked: "Sending stopped by a check",
+  reminder_sent: "Email sent", send_failed: "Sending failed", send_unknown: "Sending result unclear", reply_recorded: "Client reply recorded",
+  task_done: "Task done", escalated_to_person: "Handed to a person", daily_job_ran: "Daily check ran", member_added: "Team member added",
+  member_role_changed: "Role changed", member_removed: "Team member removed", cross_tenant_access_refused: "Access to another business refused",
+};
+const ENTITY: Record<string, string> = {
+  invoice: "Invoice", customer: "Client", contact: "Contact", reminder: "Reminder", hold: "Hold", promise: "Promise", dispute: "Dispute",
+  payment: "Payment", import: "Import", business: "Settings", membership: "Team", task: "Task", job: "Daily check",
 };
 const label = (a: string) => ACTION[a] ?? a.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
-const when = (at: string) => pgTime(at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
-/** A short, readable line for the "after" details (no raw JSON on screen). */
+/** Ids are left out of the details line. */
+const HIDDEN = new Set(["invoice_id", "customer_id", "contact_id", "delivery_id", "provider_message_id", "reminder_id"]);
+/** A short, readable line for the details (no raw JSON). */
 function details(v: unknown): string {
   if (!v || typeof v !== "object") return "";
   return Object.entries(v as Record<string, unknown>)
-    .filter(([, x]) => x !== null && x !== undefined && x !== "")
+    .filter(([k, x]) => x !== null && x !== undefined && x !== "" && !HIDDEN.has(k))
     .slice(0, 6)
     .map(([k, x]) => `${k.replaceAll("_", " ")}: ${Array.isArray(x) ? x.join(", ") : typeof x === "object" ? "…" : String(x)}`)
     .join(" · ");
 }
 
-/** FR-20: who did what and when. Newest first; nobody can change or delete an entry. Admins can export it as CSV. */
+interface Filters { action: string; actor: string; from: string; to: string }
+
+/**
+ * FR-20: who did what and when. Newest first; nobody can change or delete an entry. Filters: what happened, who, and
+ * dates (the business's dates); a client or invoice page can link here with ?customer= or ?entity_id=. Admins export CSV.
+ */
 export function Audit() {
   const { me } = useAuth();
   const isAdmin = me?.membership?.role === "admin";
-  const [f, setF] = useState({ action: "", from: "", to: "" });
+  const tz = me?.business?.time_zone;
+  const [params] = useSearchParams();
+  const customer = params.get("customer") ?? "";
+  const entityId = params.get("entity_id") ?? "";
+  const [f, setF] = useState<Filters>({ action: "", actor: "", from: "", to: "" });
   const [applied, setApplied] = useState(f);
   const [events, setEvents] = useState<AuditEvent[] | null>(null);
+  const [team, setTeam] = useState<TeamMember[]>([]);
   const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const qs = (o: typeof f, extra = "") => {
+  const when = (at: string) => {
+    const o: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" };
+    try { return pgTime(at).toLocaleString(undefined, { ...o, timeZone: tz }); } catch { return pgTime(at).toLocaleString(undefined, o); }
+  };
+  const qs = useCallback((o: Filters) => {
     const p = new URLSearchParams();
-    if (o.action) p.set("action", o.action.trim().replaceAll(" ", "_"));
+    if (o.action) p.set("action", o.action);
+    if (o.actor) p.set("actor", o.actor);
     if (o.from) p.set("from", o.from);
     if (o.to) p.set("to", o.to);
-    return `${p.toString()}${extra}`;
-  };
+    if (customer) p.set("customer", customer);
+    if (entityId) p.set("entity_id", entityId);
+    return p.toString();
+  }, [customer, entityId]);
   const load = useCallback(() => {
-    setError(null);
-    api<{ events: AuditEvent[] }>(`/audit?${qs(applied, `&limit=${PAGE}&offset=${offset}`)}`).then((r) => setEvents(r.events)).catch((e) => setError(e instanceof Error ? e.message : "Could not load the audit log"));
-  }, [applied, offset]);
+    setError(null); setLoading(true);
+    api<{ events: AuditEvent[] }>(`/audit?${qs(applied)}&limit=${PAGE}&offset=${offset}`)
+      .then((r) => setEvents(r.events)).catch((e) => setError(e instanceof Error ? e.message : "Could not load the audit log")).finally(() => setLoading(false));
+  }, [applied, offset, qs]);
   useEffect(load, [load]);
+  useEffect(() => { api<{ members: TeamMember[] }>("/team").then((r) => setTeam(r.members)).catch(() => setTeam([])); }, []);
   const apply = (e: FormEvent) => { e.preventDefault(); setOffset(0); setApplied(f); };
+  const filtered = !!(applied.action || applied.actor || applied.from || applied.to || customer || entityId);
 
   return (
     <Panel>
       <PanelTitle aside="Entries can't be changed or deleted">Audit log</PanelTitle>
-      <form onSubmit={apply} className="mb-3 grid gap-3 sm:grid-cols-[1.4fr_1fr_1fr_auto_auto] sm:items-end">
-        <Field label="What happened (contains)" htmlFor="au-a"><Input id="au-a" placeholder="e.g. sent, reply, hold" value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })} /></Field>
+      {customer || entityId ? <p className="mb-2 text-[12px] text-muted">Showing one {customer ? "client" : "record"} only. <Link to="/audit" className="text-accent2 underline">Show everything</Link></p> : null}
+      <form onSubmit={apply} className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1.2fr_1fr_1fr_auto_auto] lg:items-end">
+        <Field label="What happened" htmlFor="au-a">
+          <select id="au-a" className={selectClass} value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })}>
+            <option value="">Anything</option>
+            {Object.entries(ACTION).sort((a, b) => a[1].localeCompare(b[1])).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </Field>
+        <Field label="Who" htmlFor="au-w">
+          <select id="au-w" className={selectClass} value={f.actor} onChange={(e) => setF({ ...f, actor: e.target.value })}>
+            <option value="">Anyone</option>
+            {team.map((m) => <option key={m.user_id} value={m.user_id}>{m.email}</option>)}
+          </select>
+        </Field>
         <Field label="From" htmlFor="au-f"><Input id="au-f" type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></Field>
         <Field label="To" htmlFor="au-t"><Input id="au-t" type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></Field>
         <Button type="submit">Filter</Button>
@@ -65,11 +105,12 @@ export function Audit() {
           </Button>
         ) : null}
       </form>
+      <p className="mb-2 text-[11px] text-dim">Dates and times are in the business's time zone{tz ? ` (${tz.replaceAll("_", " ")})` : ""}.</p>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {!events && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
-      {events && !events.length ? <p className="text-[12.5px] text-muted">Nothing recorded{applied.action || applied.from || applied.to ? " for this filter" : " yet"}.</p> : null}
+      {events && !events.length ? <p className="text-[12.5px] text-muted">{offset > 0 ? "No older entries." : filtered ? "Nothing recorded for this filter." : "Nothing recorded yet."}</p> : null}
       {events?.length ? (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Audit log table (scrolls sideways on small screens)">
           <table className="w-full min-w-[640px] text-left text-[12.5px]">
             <caption className="sr-only">Audit log, newest first</caption>
             <thead>
@@ -79,8 +120,8 @@ export function Audit() {
               {events.map((e) => (
                 <tr key={e.id} className="border-t border-line align-top">
                   <td className="whitespace-nowrap py-2 pr-3 tabular-nums text-muted">{when(e.at)}</td>
-                  <td className="max-w-[180px] truncate py-2 pr-3" title={e.actor_label}>{e.actor_label}</td>
-                  <td className="py-2 pr-3"><b className="font-semibold">{label(e.action)}</b><span className="block text-[11px] text-dim">{e.entity}</span></td>
+                  <td className="max-w-[200px] break-all py-2 pr-3">{e.actor_label}</td>
+                  <td className="py-2 pr-3"><b className="font-semibold">{label(e.action)}</b><span className="block text-[11px] text-dim">{ENTITY[e.entity] ?? e.entity}</span></td>
                   <td className="py-2 text-muted">{[e.reason, details(e.after)].filter(Boolean).join(" · ") || "–"}</td>
                 </tr>
               ))}
@@ -89,9 +130,10 @@ export function Audit() {
         </div>
       ) : null}
       {events && (offset > 0 || events.length === PAGE) ? (
-        <div className="mt-3 flex gap-2">
-          <Button variant="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Newer</Button>
-          <Button variant="ghost" disabled={events.length < PAGE} onClick={() => setOffset(offset + PAGE)}>Older</Button>
+        <div className="mt-3 flex items-center gap-2">
+          <Button variant="ghost" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Newer</Button>
+          <Button variant="ghost" disabled={events.length < PAGE || loading} onClick={() => setOffset(offset + PAGE)}>Older</Button>
+          {loading ? <span role="status" className="text-[12px] text-muted">Loading…</span> : null}
         </div>
       ) : null}
     </Panel>

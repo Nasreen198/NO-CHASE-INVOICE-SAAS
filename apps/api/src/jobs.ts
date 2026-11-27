@@ -1,5 +1,6 @@
 import { withUser, type Db, type Tx } from "./db.js";
 import { runDaily } from "./daily.js";
+import { ApiError } from "./errors.js";
 
 /**
  * Background jobs on Supabase's pgmq queue (decision D42, replaces pg-boss / D5).
@@ -25,8 +26,15 @@ export const HANDLERS: Record<string, JobHandler> = {
     if (!ctx.businessId) throw new Error("daily job without a business");
     const { rows } = await ctx.db.query<{ actor: string | null }>("select private.daily_job_actor($1) as actor", [ctx.businessId]);
     const actor = rows[0]?.actor;
-    if (!actor) return; // a business with no Admin (shouldn't happen): nothing to do
-    await withUser(ctx.db, { sub: actor, role: "authenticated" }, (tx) => runDaily(tx, ctx.businessId!, actor, "schedule"));
+    // No Admin (shouldn't happen): fail, so it is retried and then recorded in job_failures (shown to NoChase staff).
+    if (!actor) throw new Error("daily job: the business has no Admin");
+    try {
+      await withUser(ctx.db, { sub: actor, role: "authenticated" }, (tx) => runDaily(tx, ctx.businessId!, actor, "schedule"));
+    } catch (e) {
+      // Another run for this business is going right now (e.g. "Run it now"): it does the same work, so this one is done.
+      if (e instanceof ApiError && e.code === "already_running") return;
+      throw e;
+    }
   },
 };
 

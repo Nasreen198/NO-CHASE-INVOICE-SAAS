@@ -223,11 +223,13 @@ export interface Activity {
   paid_after_reminder: { reminded: number; paid: number };
   open_tasks: number;
   last_daily_run: { started_at: string; trigger: string; summary: Partial<DailySummary> } | null;
+  /** D39/D43: the latest recorded reply, for "Open in Gmail" on the card */
+  latest_reply?: { customer_name: string; contact_email: string | null; invoice_numbers: string[] } | null;
 }
 export interface OpsRow {
   business_id: string; business_name: string; members: number; invoices: number; open_invoices: number; open_drafts: number;
   sent_7d: number; blocked_7d: number; failed_or_unknown_7d: number; failed_imports_7d: number; payments_fresh_on: string | null;
-  sending_enabled: boolean; last_daily_run: string | null; last_daily_ok: boolean | null;
+  sending_enabled: boolean; last_daily_run: string | null; last_daily_ok: boolean | null; job_failures_7d?: number;
 }
 
 /** D43: "Open in Gmail": a Gmail search for the client's emails (and the invoice numbers), in the person's own Gmail. Nothing is sent to NoChase. */

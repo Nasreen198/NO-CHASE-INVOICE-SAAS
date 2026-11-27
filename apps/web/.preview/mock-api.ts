@@ -115,6 +115,7 @@ const approvedR = { ...ready, id: "r3", customer_name: "Pinecrest Legal", status
 const sentR = { ...ready, id: "r4", customer_name: "Northwind Consulting", status: "sent", sent_at: new Date(Date.now() - 3600e3).toISOString() };
 // Milestone 6 (synthetic)
 const activity = { week: { sent: 3, blocked: 1, replies: 2 }, paid_after_reminder: { reminded: 4, paid: 1 }, open_tasks: 2,
+  latest_reply: { customer_name: "Harbor Logistics", contact_email: "ap@harbor.example.com", invoice_numbers: ["NC-1003"] },
   last_daily_run: { started_at: `${today} 01:30:04+00`, trigger: "schedule", summary: { drafted: 2, escalated: 1, skipped_open: 1, failed: 0, payments_stale: false } } };
 const tasks = { tasks: [
   { id: "t1", kind: "needs_person", note: "3 reminders sent with no reply or payment: call or email them yourself before anything else is sent.", due_date: today, created_at: today, customer_id: "c3", customer_name: "Pinecrest Legal", invoice_id: null, invoice_number: null },
@@ -133,6 +134,7 @@ const ops = { generated_at: new Date().toISOString(), businesses: [
   { business_id: "b1", business_name: "Orbit Digital (demo)", members: 3, invoices: 21, open_invoices: 15, open_drafts: 3, sent_7d: 3, blocked_7d: 1, failed_or_unknown_7d: 0, failed_imports_7d: 1, payments_fresh_on: back(5), sending_enabled: true, last_daily_run: `${today} 01:30:04+00`, last_daily_ok: true },
   { business_id: "b2", business_name: "Webverse Arena", members: 1, invoices: 8, open_invoices: 6, open_drafts: 1, sent_7d: 1, blocked_7d: 0, failed_or_unknown_7d: 1, failed_imports_7d: 0, payments_fresh_on: null, sending_enabled: false, last_daily_run: null, last_daily_ok: null }] };
 const m6 = (path: string) => path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit
+  : path === "/clients" ? { clients: [{ id: "c1", name: "Harbor Logistics", email: "ap@harbor.example.com", invoices: [{ id: "i2", number: "NC-1003" }] }, { id: "c4", name: "Northwind Consulting", email: "billing@northwind.example.com", invoices: [] }] }
   : path === "/team" ? team : path === "/ops/health" ? ops : path === "/jobs/daily/run" ? activity.last_daily_run.summary : path.startsWith("/tasks/") ? {} : null;
 export const warmUp = async () => true;
 const navCounts = { total_invoices: 21, open_invoices: 15, ready_clients: 9, drafts_open: 2, drafts_blocked: 1, payments_stale: true, payments_fresh_on: back(5) };

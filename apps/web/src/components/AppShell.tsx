@@ -126,7 +126,8 @@ export function AppShell() {
     };
     load();
     window.addEventListener("focus", load);
-    return () => { live = false; window.removeEventListener("focus", load); };
+    window.addEventListener("nochase:refresh", load); // after a daily run, a reply or a task (Activity.refreshAll)
+    return () => { live = false; window.removeEventListener("focus", load); window.removeEventListener("nochase:refresh", load); };
   }, [section]);
   return (
     <div className="grid min-h-full grid-cols-1 gap-2.5 p-2.5 md:grid-cols-[230px_minmax(0,1fr)]">
@@ -183,6 +184,9 @@ export function AppShell() {
             {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import invoices</NavLink> : null}
             {me?.membership?.role !== "viewer" ? <NavLink to="/payments" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import payments</NavLink> : null}
             <NavLink to="/replies" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Replies</NavLink>
+            <NavLink to="/audit" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Audit log</NavLink>
+            <NavLink to="/team" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Team</NavLink>
+            {me?.user.is_staff ? <NavLink to="/ops" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">NoChase health</NavLink> : null}
             <NavLink to="/settings" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
             <button onClick={signOut} className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>

@@ -4,7 +4,8 @@ import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, gmailSearchUrl, type InvoiceDetail as Detail, type ReplyAction } from "../lib/api";
-import { ReplyForm, ReplyOutcome } from "../components/ReplyForm";
+import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
+import { refreshAll } from "../components/Activity";
 import { formatMoney } from "../lib/money";
 import { PaymentForm, StatusPill, todayIn } from "./Invoices";
 
@@ -148,17 +149,17 @@ export function InvoiceDetail() {
           <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3">
             {canWrite && !replying ? <Button variant="accent" className="px-2.5 py-1.5 text-xs" onClick={() => { setReplying(true); setReplied(null); }}>Record a client reply</Button> : null}
             {gmailSearchUrl(d.contact?.email ?? null, [d.invoice_number]) ? (
-              <a href={gmailSearchUrl(d.contact?.email ?? null, [d.invoice_number])!} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-accent2 underline">
+              <a href={gmailSearchUrl(d.contact?.email ?? null, [d.invoice_number])!} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 text-[12px] text-accent2 underline">
                 Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only">(opens in a new tab)</span>
               </a>
             ) : null}
           </div>
-          {replied ? <p role="status" className="mt-2 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok"><ReplyOutcome actions={replied} /></p> : null}
+          <ReplyNotice actions={replied} />
         </Panel>
       </div>
       {replying ? (
         <ReplyForm customerId={d.customer_id} customerName={d.customer_name} invoices={[{ id: d.id, number: d.invoice_number }]} preselect={[d.id]}
-          onCancel={() => setReplying(false)} onDone={(r) => { setReplying(false); setReplied(r.actions); void load(); }} />
+          onCancel={() => setReplying(false)} onDone={(r) => { setReplying(false); setReplied(r.actions); void load(); refreshAll(); }} />
       ) : null}
 
       <Panel>
@@ -277,7 +278,7 @@ export function InvoiceDetail() {
       </Panel>
 
       <Panel>
-        <PanelTitle>History</PanelTitle>
+        <PanelTitle aside={<span className="flex gap-3"><Link to={`/audit?entity_id=${d.id}`} className="text-accent2 underline">Audit log: this invoice</Link><Link to={`/audit?customer=${d.customer_id}`} className="text-accent2 underline">this client</Link></span>}>History</PanelTitle>
         <ol className="flex flex-col gap-2 text-[12.5px]">
           {d.timeline.map((t, i) => (
             <li key={i} className="grid gap-0.5 border-l-2 border-line pl-3 sm:grid-cols-[150px_1fr] sm:gap-3">

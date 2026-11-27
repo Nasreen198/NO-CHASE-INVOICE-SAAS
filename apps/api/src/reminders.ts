@@ -151,7 +151,36 @@ export async function insertDraft(tx: Tx, businessId: string, actor: string, can
 }
 
 /** POST /reminders/generate: one draft for the client (replacing an open one). */
-export async function generateDraft(tx: Tx, businessId: string, actor: string, customerId: string): Promise<string> {
+/**
+ * Escalation count (FR-19, D47): reminders sent to the client, counted by the business's date, after the latest of
+ *   - the day the client last replied (any recorded reply),
+ *   - the day of the client's last payment that wasn't bounced (money still received on that invoice), and
+ *   - the day a person closed the last "call or email them yourself" task (closing it restarts the count; D47 b).
+ * threshold: the business's "Escalate after" setting (default 3).
+ */
+export async function unansweredReminders(tx: Tx, businessId: string, customerId: string): Promise<{ unanswered: number; threshold: number }> {
+  const { rows } = await tx.query<{ unanswered: number; threshold: number | null }>(
+    `with b as (select time_zone, escalation_after from public.businesses where id = $1),
+     since as (
+       select greatest(
+         coalesce((select max(cr.received_on) from public.customer_responses cr where cr.business_id = $1 and cr.customer_id = $2), '-infinity'::date),
+         coalesce((select max(p.paid_on) from public.payments p
+                     join public.invoices i on i.id = p.invoice_id and i.business_id = p.business_id
+                     join public.invoice_balances ib on ib.invoice_id = i.id
+                    where p.business_id = $1 and i.customer_id = $2 and p.kind = 'payment' and ib.paid_minor > ib.reversed_minor), '-infinity'::date),
+         coalesce((select max((t.done_at at time zone (select time_zone from b))::date) from public.followup_tasks t
+                    where t.business_id = $1 and t.customer_id = $2 and t.kind = 'needs_person' and t.done_at is not null), '-infinity'::date)) as d)
+     select (select count(*)::int
+               from public.deliveries d join public.reminders r on r.id = d.reminder_id and r.business_id = d.business_id, since
+              where d.business_id = $1 and r.customer_id = $2 and d.result::text = 'sent'
+                and (d.attempted_at at time zone (select time_zone from b))::date > since.d) as unanswered,
+            (select escalation_after from b) as threshold`,
+    [businessId, customerId]);
+  return { unanswered: rows[0]!.unanswered, threshold: rows[0]!.threshold ?? 3 };
+}
+
+/** via: who asked, for the audit reason (e.g. "Daily check (scheduled)"); a person's own action leaves it empty. */
+export async function generateDraft(tx: Tx, businessId: string, actor: string, customerId: string, via?: string): Promise<string> {
   await tx.query("select 1 from public.customers where id = $1 and business_id = $2 for update", [customerId, businessId]);
   // One open reminder per client: an approved, waiting or failed one must be sent or discarded first (V5-05).
   const { rows: waiting } = await tx.query<{ id: string }>(
@@ -159,10 +188,18 @@ export async function generateDraft(tx: Tx, businessId: string, actor: string, c
   if (waiting[0]) throw new ApiError(409, "reminder_waiting", "This client already has an approved reminder waiting. Send it or discard it first.", { reminder_id: waiting[0].id });
   const cand = await buildCandidate(tx, businessId, customerId);
   if (!cand.ok) throw new ApiError(409, "nothing_to_draft", cand.reason);
+  // D47 (a): a person may still prepare a reminder after the client was handed to a person, but with a warning
+  // (a draft with a warning is approved on its own, never in bulk).
+  if (!via) {
+    const esc = await unansweredReminders(tx, businessId, customerId);
+    if (esc.unanswered >= esc.threshold) {
+      cand.warnings.push(`${esc.unanswered} reminders were sent with no reply or payment, so someone was asked to call or email this client. Check that has happened before sending another reminder.`);
+    }
+  }
   const { rows: open } = await tx.query<{ id: string }>(
     "select id from public.reminders where business_id = $1 and customer_id = $2 and status in ('draft', 'blocked')", [businessId, customerId]);
-  for (const o of open) await cancelDraft(tx, businessId, actor, o.id, "Replaced by a new draft");
-  return insertDraft(tx, businessId, actor, cand, "draft_created");
+  for (const o of open) await cancelDraft(tx, businessId, actor, o.id, via ? `Replaced by a new draft (${via})` : "Replaced by a new draft");
+  return insertDraft(tx, businessId, actor, cand, "draft_created", via);
 }
 
 /** Read-only: would this draft still be made the same way today? (GET routes never write; audit V4-08.) */

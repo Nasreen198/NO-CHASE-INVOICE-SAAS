@@ -35,6 +35,15 @@ function Gate() {
       </main>
     );
   }
+  // NoChase staff who belong to no business still reach the health screen (they never need a business of their own).
+  if (!me.membership && me.user.is_staff) {
+    return (
+      <Routes>
+        <Route path="ops" element={<main className="p-2.5"><Ops /></main>} />
+        <Route path="*" element={<Navigate to="/ops" replace />} />
+      </Routes>
+    );
+  }
   if (!me.membership) return <Onboarding />;
   return (
     <Routes>
