@@ -75,7 +75,7 @@ export function poolFor(url: string, max = 3): pg.Pool {
 export const runId = randomUUID().slice(0, 8);
 
 /** Creates a confirmed user through the Auth admin API and returns a real access token (ES256, JWKS). */
-export async function createUser(label: string): Promise<{ id: string; email: string; token: string }> {
+export async function createUser(label: string): Promise<{ id: string; email: string; token: string; password: string }> {
   const st = localStack();
   const email = `${label}-${runId}@example.com`;
   const password = `pw-${randomUUID()}`;
@@ -98,7 +98,7 @@ export async function createUser(label: string): Promise<{ id: string; email: st
   });
   if (!login.ok) throw new Error(`login failed: ${login.status} ${await login.text()}`);
   const { access_token } = (await login.json()) as { access_token: string };
-  return { id, email, token: access_token };
+  return { id, email, token: access_token, password }; // password: test-only, for the browser tests (e2e)
 }
 
 /** Owner connection (bypasses RLS) for seeding and inspection only. */

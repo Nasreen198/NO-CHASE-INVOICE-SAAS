@@ -263,7 +263,7 @@ describe("roles, tenants and Needs you today", () => {
 describe("M3-T11: 'today' follows the business time zone", () => {
   it("a business at UTC+14 and one at UTC-11 see different days around midnight UTC", async () => {
     const r = await owner.query(`select (now() at time zone 'Pacific/Kiritimati')::date - (now() at time zone 'Pacific/Pago_Pago')::date as diff`);
-    expect(r.rows[0].diff).toBe(1); // 25 hours apart: always a different date
+    expect([1, 2]).toContain(r.rows[0].diff); // 25 hours apart: 1 day apart, or 2 during 10:00-11:00 UTC; always a different date
     await owner.query("update businesses set time_zone = 'Pacific/Kiritimati' where id = $1", [biz]);
     const k = (await call(viewer, "GET", "/needs-you-today")).json().today;
     await owner.query("update businesses set time_zone = 'Pacific/Pago_Pago' where id = $1", [biz]);
