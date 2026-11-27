@@ -41,3 +41,6 @@ supabase/signing_keys.json
 
 # Edge Function copy of apps/api/src (scripts/prepare-edge.mjs)
 supabase/functions/api/_app/
+
+# manual database backups (may contain contact emails)
+backups/
