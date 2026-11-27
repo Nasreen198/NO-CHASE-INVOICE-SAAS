@@ -370,3 +370,33 @@ describe("FR-21 / D39: dashboard activity, and the staff health screen (D37 A)",
     expect(JSON.stringify(r.json())).not.toMatch(/example\.com|PROMISE-1|Promise/);
   });
 });
+
+describe("V6-08-R: the daily check works in batches (Edge CPU limit)", () => {
+  it("a run larger than one batch saves each batch, queues the next, and finishes once with the totals", async () => {
+    // fresh work: every ready client without an open draft gets one again
+    await owner.query("update reminders set status = 'cancelled' where business_id = $1 and status in ('draft','blocked')", [biz]);
+    process.env.DAILY_BATCH = "3";
+    try {
+      const first: J = (await call(admin, "POST", "/jobs/daily/run", {})).json();
+      expect(first.continuing).toBe(true);
+      expect(first.drafted + first.escalated + first.skipped_open + first.skipped_other + first.failed).toBe(3);
+      const runId = first.run_id as string;
+      for (let i = 0; i < 20; i++) {
+        const r = await owner.query("select finished_at from job_runs where id = $1", [runId]);
+        if (r.rows[0].finished_at) break;
+        await runJobs(db, { max: 5 }); // one daily batch per call (the worker stops after a daily batch)
+      }
+      const run = (await owner.query("select finished_at, summary from job_runs where id = $1", [runId])).rows[0];
+      expect(run.finished_at).not.toBeNull();
+      const s = run.summary;
+      expect(s.continuing).toBe(false);
+      expect(s.drafted + s.escalated + s.skipped_open + s.skipped_other + s.failed).toBe(s.ready_clients);
+      expect((await owner.query("select count(*)::int n from audit_events where business_id = $1 and action = 'daily_job_ran' and entity_id = $2", [biz, runId])).rows[0].n).toBe(1);
+      // still one open draft per client at most, and nothing sent
+      expect((await owner.query("select coalesce(max(n), 0)::int m from (select count(*) n from reminders where business_id = $1 and status in ('draft','blocked') group by customer_id) x", [biz])).rows[0].m).toBe(1);
+      expect(fake.sent.length).toBe(0);
+    } finally {
+      delete process.env.DAILY_BATCH;
+    }
+  });
+});

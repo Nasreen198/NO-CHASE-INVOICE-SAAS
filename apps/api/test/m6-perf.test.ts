@@ -44,7 +44,11 @@ beforeAll(async () => {
   const pp = await post("/imports/payments", { csv: pays.join("\n") });
   expect((await post(`/imports/${pp.json().batch_id}/commit`, {})).statusCode).toBe(200);
   // the daily job, so the activity card and tasks have something to read
-  expect((await post("/jobs/daily/run", {})).statusCode).toBe(200);
+  const cpu0 = process.cpuUsage(); const t0 = performance.now();
+  const run = await post("/jobs/daily/run", {});
+  const cpu = process.cpuUsage(cpu0);
+  console.log("daily check at 1,000 invoices:", run.statusCode, JSON.stringify(run.json()), "cpu ms", Math.round((cpu.user + cpu.system) / 1000), "wall ms", Math.round(performance.now() - t0));
+  expect(run.statusCode).toBe(200);
 });
 
 afterAll(async () => {

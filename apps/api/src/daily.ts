@@ -1,12 +1,19 @@
 /**
- * The daily job (FR-19): keeps everything moving WITHOUT EVER SENDING.
+ * The daily check (FR-19): keeps everything moving WITHOUT EVER SENDING.
  *   - re-evaluates every open invoice (rules engine);
  *   - for each client with invoices ready to chase and no open reminder: prepares one draft (a person approves and sends);
  *   - after N sent reminders (Settings, "Escalate after"; default 3) with no reply and no payment since: creates a "needs a person" task instead of a 4th draft;
  *   - records what it did (job_runs, audit).
  * Idempotent: a second run the same day finds the open drafts and open tasks and adds nothing.
- * Runs inside the caller's transaction (RLS applies): a person's session ("Run daily job now") or, on schedule,
- * the business's earliest Admin (private.daily_job_actor).
+ *
+ * Works in BATCHES of clients (rollout fix V6-08-R): a draft costs about 60 ms of CPU, and an Edge Function request may
+ * use 2 s, so one long run failed at 1,000 invoices (error 546). Each call handles up to DAILY_BATCH clients (in
+ * customer-id order, after the previous batch's last one), saves, and queues the next batch on the job queue
+ * (private.daily_continue, inside this transaction: the next batch is queued only if this one is saved). The run's
+ * job_runs row adds up the counts; the run is "finished" (and audited once) after the last batch.
+ *
+ * Runs inside the caller's transaction (RLS applies): a person's session ("Run it now": first batch straight away, the
+ * rest in the background) or, on schedule, the business's earliest Admin (private.daily_job_actor).
  */
 import type { Tx } from "./db.js";
 import { ApiError } from "./errors.js";
@@ -16,58 +23,77 @@ import { businessContext, evaluateInvoices } from "./status.js";
 
 /** Escalation threshold when the business has none set (FR-19, AC-14). Admins change it in Settings ("Escalate after"). */
 export const ESCALATE_AFTER = 3;
+/** Clients per batch: about 0.6 s of CPU at ~60 ms per draft, well inside the Edge limit of 2 s. */
+export const DAILY_BATCH = 10;
+const batchSize = () => {
+  const n = Number(process.env.DAILY_BATCH ?? DAILY_BATCH); // tests use a small batch to exercise the continuation
+  return Number.isInteger(n) && n >= 1 && n <= 50 ? n : DAILY_BATCH;
+};
 
 export interface DailySummary {
   today: string; evaluated: number; ready_clients: number; drafted: number; escalated: number;
   skipped_open: number; skipped_other: number; failed: number; payments_stale: boolean;
+  /** true while later batches are still to run (in the background) */
+  continuing: boolean;
 }
+type Counts = Pick<DailySummary, "drafted" | "escalated" | "skipped_open" | "skipped_other" | "failed">;
 
-export async function runDaily(tx: Tx, businessId: string, actor: string, trigger: "schedule" | "manual"): Promise<DailySummary & { run_id: string }> {
-  // One run per business at a time (audit V6-08): a second run (cron retry, "Run it now" twice) waits for nothing and
-  // reports that a run is already going; nothing is drafted twice or replaced mid-run.
+export async function runDaily(tx: Tx, businessId: string, actor: string, trigger: "schedule" | "manual",
+  cont?: { runId: string; after: string }): Promise<DailySummary & { run_id: string }> {
+  // One batch per business at a time (audit V6-08): a second one (cron retry, "Run it now" twice) is told a run is going.
   const { rows: lock } = await tx.query<{ ok: boolean }>("select pg_try_advisory_xact_lock(hashtext('nochase_daily:' || $1::text)) as ok", [businessId]);
   if (!lock[0]!.ok) throw new ApiError(409, "already_running", "The daily check is already running for this business. Try again in a minute.");
   const via = trigger === "schedule" ? "Daily check (scheduled)" : "Daily check (run by a person)";
   const ctx = await businessContext(tx, businessId);
   const { rows: setting } = await tx.query<{ n: number | null }>("select escalation_after as n from public.businesses where id = $1", [businessId]);
   const escalateAfter = setting[0]?.n ?? ESCALATE_AFTER;
-  const { rows: run } = await tx.query<{ id: string }>(
-    "insert into public.job_runs (business_id, kind, trigger, run_on, started_by) values ($1, 'daily', $2, $3, $4) returning id",
-    [businessId, trigger, ctx.today, actor]);
-  const runId = run[0]!.id;
+
+  let runId: string;
+  let prev: Partial<DailySummary> = {};
+  if (cont) {
+    const { rows } = await tx.query<{ summary: Partial<DailySummary> }>(
+      "select summary from public.job_runs where id = $1 and business_id = $2 and finished_at is null for update", [cont.runId, businessId]);
+    if (!rows[0]) return { ...(await lastSummary(tx, cont.runId)), run_id: cont.runId }; // already finished: nothing to do
+    runId = cont.runId;
+    prev = rows[0].summary;
+  } else {
+    const { rows } = await tx.query<{ id: string }>(
+      "insert into public.job_runs (business_id, kind, trigger, run_on, started_by) values ($1, 'daily', $2, $3, $4) returning id",
+      [businessId, trigger, ctx.today, actor]);
+    runId = rows[0]!.id;
+  }
 
   const ev = await evaluateInvoices(tx, businessId, null, ctx);
-  const s: DailySummary = { today: ctx.today, evaluated: ev.size, ready_clients: 0, drafted: 0, escalated: 0, skipped_open: 0, skipped_other: 0, failed: 0,
-    payments_stale: !ctx.paymentsFreshOn };
   const readyIds = [...ev.entries()].filter(([, e]) => e.chase.allowed).map(([id]) => id);
-  if (!readyIds.length) {
-    // Nothing ready. Most often: payment data is stale (G9), or nothing is overdue past the grace days.
-    s.payments_stale = [...ev.values()].some((e) => e.chase.reason === "Payment data stale");
-  }
-  const { rows: clients } = await tx.query<{ customer_id: string }>(
+  // Nothing ready is most often stale payment data (G9), or nothing overdue past the grace days.
+  const paymentsStale = !ctx.paymentsFreshOn || (!readyIds.length && [...ev.values()].some((e) => e.chase.reason === "Payment data stale"));
+  const { rows: all } = await tx.query<{ customer_id: string }>(
     "select distinct customer_id from public.invoices where business_id = $1 and id = any($2::uuid[]) order by customer_id", [businessId, readyIds]);
-  s.ready_clients = clients.length;
+  const after = cont?.after ?? null;
+  const pending = after ? all.filter((c) => c.customer_id > after) : all;
+  const batch = pending.slice(0, batchSize());
+  const more = pending.length > batch.length;
 
-  for (const { customer_id } of clients) {
+  const n: Counts = { drafted: 0, escalated: 0, skipped_open: 0, skipped_other: 0, failed: 0 };
+  for (const { customer_id } of batch) {
     // One open reminder per client (V5-05): leave it for the person.
     const { rows: open } = await tx.query(
       "select 1 from public.reminders where business_id = $1 and customer_id = $2 and status in ('draft', 'blocked', 'approved', 'queued', 'failed')", [businessId, customer_id]);
-    if (open.length) { s.skipped_open += 1; continue; }
+    if (open.length) { n.skipped_open += 1; continue; }
 
     // Escalation (D47): reminders sent since the last reply, payment or closed "call them" task.
-    const esc = [await unansweredReminders(tx, businessId, customer_id)];
-    if (esc[0]!.unanswered >= escalateAfter) {
+    const esc = await unansweredReminders(tx, businessId, customer_id);
+    if (esc.unanswered >= escalateAfter) {
       const { rowCount } = await tx.query(
         `insert into public.followup_tasks (business_id, customer_id, kind, note, due_date)
          values ($1, $2, 'needs_person', $3, $4)
          on conflict (business_id, customer_id, kind) where done_at is null and customer_id is not null do nothing`,
-        [businessId, customer_id, `${esc[0]!.unanswered} reminders sent with no reply or payment: call or email them yourself before anything else is sent.`, ctx.today]);
+        [businessId, customer_id, `${esc.unanswered} reminders sent with no reply or payment: call or email them yourself before anything else is sent.`, ctx.today]);
       if (rowCount) {
-        s.escalated += 1;
-        await writeAudit(tx, { businessId, actor, entity: "customer", entityId: customer_id, action: "escalated_to_person",
-          reason: via, after: { unanswered: esc[0]!.unanswered } });
+        n.escalated += 1;
+        await writeAudit(tx, { businessId, actor, entity: "customer", entityId: customer_id, action: "escalated_to_person", reason: via, after: { unanswered: esc.unanswered } });
       } else {
-        s.skipped_open += 1;
+        n.skipped_open += 1;
       }
       continue;
     }
@@ -76,15 +102,30 @@ export async function runDaily(tx: Tx, businessId: string, actor: string, trigge
       await tx.query("savepoint daily_one");
       await generateDraft(tx, businessId, actor, customer_id, via);
       await tx.query("release savepoint daily_one");
-      s.drafted += 1;
+      n.drafted += 1;
     } catch (e) {
       await tx.query("rollback to savepoint daily_one");
-      if (e instanceof ApiError && e.statusCode === 409) s.skipped_other += 1; else s.failed += 1;
+      if (e instanceof ApiError && e.statusCode === 409) n.skipped_other += 1; else n.failed += 1;
     }
   }
 
-  await tx.query("update public.job_runs set finished_at = now(), summary = $2 where id = $1", [runId, JSON.stringify(s)]);
-  await writeAudit(tx, { businessId, actor, entity: "job", entityId: runId, action: "daily_job_ran",
-    reason: via, after: s as unknown as Record<string, unknown> });
+  const add = (k: keyof Counts) => (prev[k] ?? 0) + n[k];
+  const s: DailySummary = {
+    today: prev.today ?? ctx.today, evaluated: prev.evaluated ?? ev.size, ready_clients: prev.ready_clients ?? all.length,
+    drafted: add("drafted"), escalated: add("escalated"), skipped_open: add("skipped_open"), skipped_other: add("skipped_other"), failed: add("failed"),
+    payments_stale: prev.payments_stale ?? paymentsStale, continuing: more,
+  };
+  if (more) {
+    await tx.query("update public.job_runs set summary = $2 where id = $1", [runId, JSON.stringify(s)]);
+    await tx.query("select private.daily_continue($1, $2)", [runId, batch.at(-1)!.customer_id]);
+  } else {
+    await tx.query("update public.job_runs set finished_at = now(), summary = $2 where id = $1", [runId, JSON.stringify(s)]);
+    await writeAudit(tx, { businessId, actor, entity: "job", entityId: runId, action: "daily_job_ran", reason: via, after: s as unknown as Record<string, unknown> });
+  }
   return { ...s, run_id: runId };
+}
+
+async function lastSummary(tx: Tx, runId: string): Promise<DailySummary> {
+  const { rows } = await tx.query<{ summary: DailySummary }>("select summary from public.job_runs where id = $1", [runId]);
+  return { ...(rows[0]?.summary ?? ({} as DailySummary)), continuing: false };
 }

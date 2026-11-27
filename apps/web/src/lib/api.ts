@@ -211,6 +211,8 @@ export interface Task {
 export interface DailySummary {
   today: string; evaluated: number; ready_clients: number; drafted: number; escalated: number;
   skipped_open: number; skipped_other: number; failed: number; payments_stale: boolean;
+  /** later batches still running in the background */
+  continuing?: boolean;
 }
 export interface DailyRun { id: string; trigger: "schedule" | "manual"; run_on: string; started_at: string; finished_at: string | null; summary: Partial<DailySummary> }
 export interface AuditEvent {

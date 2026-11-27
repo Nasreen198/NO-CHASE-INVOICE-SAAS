@@ -24,6 +24,7 @@ export function summaryLine(s: Partial<DailySummary>): string {
     s.skipped_open ? `${plural(s.skipped_open, "client")} already had a reminder waiting` : null,
     s.failed ? `${s.failed} couldn't be prepared` : null,
     s.payments_stale ? "payments aren't up to date, so nothing was ready to chase" : null,
+    s.continuing ? `still working through ${s.ready_clients ?? "the"} clients in the background (about a minute per 10)` : null,
   ];
   return parts.filter(Boolean).join(" · ");
 }

@@ -35,6 +35,7 @@ const pays = ["invoice_number,amount,currency,paid_on,reference"];
 for (let i = 0; i < N; i += 5) { const k = cur[(i % 400) % cur.length]!; pays.push(`L-${i},${k === "JPY" ? "100" : k === "KWD" ? "1.000" : "10.00"},${k},${day(i % 80)},P-${i}`); }
 const pp = await timed(`POST /imports/payments (${pays.length - 1} rows)`, "/imports/payments", "POST", { csv: pays.join("\n") });
 await timed("POST /imports/:id/commit (payments)", `/imports/${pp.batch_id}/commit`, "POST", {});
-for (const path of ["/dashboard/outstanding", "/dashboard/overview", "/nav-counts", "/needs-you-today", "/priority", "/invoices?limit=100"]) await timed(`GET ${path}`, path);
+await timed("POST /jobs/daily/run", "/jobs/daily/run", "POST", {});
+for (const path of ["/dashboard/outstanding", "/dashboard/overview", "/nav-counts", "/needs-you-today", "/priority", "/invoices?limit=100", "/dashboard/activity", "/tasks", "/clients", "/audit?limit=100"]) await timed(`GET ${path}`, path);
 console.log(worst && worst < 1000 ? `PASS  worst CPU ${Math.round(worst)} ms (< 1000 ms; Supabase limit 2000 ms)` : `FAIL  worst CPU ${worst} ms`);
 Deno.exit(worst && worst < 1000 ? 0 : 1);

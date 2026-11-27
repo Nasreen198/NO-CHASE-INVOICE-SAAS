@@ -29,7 +29,12 @@ export const HANDLERS: Record<string, JobHandler> = {
     // No Admin (shouldn't happen): fail, so it is retried and then recorded in job_failures (shown to NoChase staff).
     if (!actor) throw new Error("daily job: the business has no Admin");
     try {
-      await withUser(ctx.db, { sub: actor, role: "authenticated" }, (tx) => runDaily(tx, ctx.businessId!, actor, "schedule"));
+      // A later batch of a run (queued by the previous batch) carries run_id and after; its trigger stays the run's own.
+      const runId = typeof _payload.run_id === "string" ? _payload.run_id : null;
+      const after = typeof _payload.after === "string" ? _payload.after : null;
+      const trigger = _payload.trigger === "manual" ? "manual" : "schedule";
+      await withUser(ctx.db, { sub: actor, role: "authenticated" }, (tx) =>
+        runDaily(tx, ctx.businessId!, actor, trigger, runId && after ? { runId, after } : undefined));
     } catch (e) {
       // Another run for this business is going right now (e.g. "Run it now"): it does the same work, so this one is done.
       if (e instanceof ApiError && e.code === "already_running") return;
@@ -81,6 +86,8 @@ export async function runJobs(db: Db, opts: { max?: number; visibilitySeconds?: 
       await q(db, "select private.job_done($1::bigint)", [job.msg_id]);
       out.done += 1;
       log(`job ${job.name} ${job.msg_id} done`);
+      // A daily-check batch uses most of a request's CPU allowance: one per request; the next tick takes the next one.
+      if (job.name === "daily") break;
     } catch (err) {
       // Only the error's first line is kept: handlers must not put customer data in error messages (V4b-05).
       const msg = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.slice(0, 300);
