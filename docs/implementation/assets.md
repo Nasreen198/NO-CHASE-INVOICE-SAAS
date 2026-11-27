@@ -12,7 +12,7 @@ Everything here is provided by you (or Razeen). **No substitutes will be created
 | AS-06 | Synthetic data | Golden tests and demo | `fixtures/sample-invoices.csv` (exists); `fixtures/demo/` sample import files (added 2026-11-23 at Nasreen's request) | Import, rules | M2 | No (exists) | Existing |
 | AS-07 | Reminder template wording | Drafts must use your wording | Plain text for: first, follow-up, partial, broken promise, PO request; placeholders for facts only | Drafts | M4 | Yes | You. Wording written 2026-11-23 (`apps/api/src/templates.ts`, from the PRD §20.4 example and policies P1–P10). **Approved by Nasreen on 2026-11-23** |
 | AS-08 | Resend account + API key; the account's own email as the test inbox | Email sending | Key entered by you | Sending | M5 | Yes | You |
-| AS-09 | *(on hold, CHG-11)* Twilio trial + sandbox code + tester phones who joined | WhatsApp demo | E.164 numbers; testers send `join <code>` | WhatsApp | M7 | Only for WhatsApp | You |
+| AS-09 | Meta developer account + app with WhatsApp, its **free test number**, up to 5 **verified tester phones**, the access token, app secret and a verify token you invent (secrets typed only into Supabase secrets) | WhatsApp demo (D50) | E.164 numbers; each tester confirms a code from Meta | WhatsApp | M7 | Only for WhatsApp | You |
 | AS-10 | OpenRouter key + chosen free model | AI suggestions | Key entered by you; model id | AI | M7 | Only for AI | You |
 | AS-11 | Demo disclaimer / privacy notice text | Login page and footer | Short text | Login | M7 | No | You / Razeen |
 | AS-12 | Business sender name and reply-to email for the demo business | Email headers | Name + email | Sending | M5 | Yes | You |
