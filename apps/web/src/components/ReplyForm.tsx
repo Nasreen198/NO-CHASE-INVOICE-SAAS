@@ -3,6 +3,7 @@ import { Button, ErrorNote, Field, Input } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, REPLY_LABEL, type ReplyAction, type ReplyCategory } from "../lib/api";
 import { todayIn } from "../pages/Invoices";
+import { AiReplySuggest, type ReplySuggestion } from "./AiHelp";
 
 const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
 const DISPUTE_REASONS: Array<[string, string]> = [
@@ -72,6 +73,13 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
   return (
     <form onSubmit={submit} className="grid gap-3 rounded-xl bg-card p-3 sm:grid-cols-2" aria-labelledby="rf-title">
       <h3 id="rf-title" className="text-[13px] font-semibold sm:col-span-2">Record a reply from {customerName}</h3>
+      <AiReplySuggest onSuggest={(s: ReplySuggestion) => {
+        if (s.category) { setCategory(s.category); setError(null); }
+        setF((x) => ({ ...x,
+          ...(s.promise_date ? { promise_date: s.promise_date } : {}), ...(s.promise_amount ? { promise_amount: s.promise_amount } : {}),
+          ...(s.until ? { until: s.until } : {}), ...(s.dispute_reason ? { dispute_reason: s.dispute_reason } : {}),
+          ...(s.summary && !x.note ? { note: s.summary } : {}) }));
+      }} />
       <Field label="What did the client say?" htmlFor="rf-cat">
         <select autoFocus id="rf-cat" required className={selectClass} value={category} onChange={(e) => { setCategory(e.target.value as ReplyCategory); setError(null); }}>
           <option value="">Pick one…</option>

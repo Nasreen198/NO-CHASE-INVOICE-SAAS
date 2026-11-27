@@ -96,7 +96,7 @@ export function InvoiceDetail() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-[20px] font-semibold tracking-tight">{d.invoice_number}</h2>
-            <p className="text-[12.5px] text-muted">{d.customer_name}{d.po_number ? ` · PO ${d.po_number}` : ""}</p>
+            <p className="text-[12.5px] text-muted"><Link to={`/clients/${d.customer_id}`} className="underline hover:text-ink">{d.customer_name}</Link>{d.po_number ? ` · PO ${d.po_number}` : ""}</p>
           </div>
           <StatusPill i={d} />
         </div>

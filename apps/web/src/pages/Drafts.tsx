@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
+import { AiWording } from "../components/AiHelp";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, type Draft } from "../lib/api";
@@ -233,6 +234,8 @@ export function DraftReview() {
               className="w-full rounded-lg border border-field bg-card px-3 py-2 font-mono text-[12.5px] leading-relaxed text-ink focus:border-accent2 disabled:opacity-70" />
           </Field>
         </div>
+        {/* FR-12 P1: AI wording; only fills the box, the person saves */}
+        {open && canWrite && (d.status === "draft" || d.status === "blocked") ? <AiWording reminderId={d.id} onUse={(b) => { setBody(b); setNotice(null); }} /> : null}
         <div className="mt-3 rounded-xl bg-card p-3 text-[12.5px]" aria-live="polite">
           <p className="mb-1 font-semibold">Checks</p>
           {d.checks?.ok ? <p className="text-ok">Every amount, date and invoice matches your records; no forbidden wording or links.</p> : (
