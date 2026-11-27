@@ -65,7 +65,7 @@ export function ActivityRow() {
   const note = (v: string) => (a ? v : error ?? "Loading…");
   const p = a?.paid_after_reminder;
   const latest = a?.latest_reply ?? null;
-  const gmail = latest ? gmailSearchUrl(latest.contact_email, latest.invoice_numbers) : null;
+  const gmail = latest ? gmailSearchUrl(latest.contact_email, latest.invoice_numbers, me?.business?.reply_to_email) : null;
   return (
     <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
       <Card title="Reminders sent (last 7 days)" value={a ? String(a.week.sent) : "–"}

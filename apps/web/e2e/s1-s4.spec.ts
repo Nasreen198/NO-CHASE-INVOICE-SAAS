@@ -50,8 +50,8 @@ test("S1–S4: import, remind (approve, sending off), record a reply, daily chec
   await page.getByRole("button", { name: "Approve this text" }).click();
   await expect(page.getByText(/Approved/).first()).toBeVisible();
   await page.getByRole("button", { name: "Send now" }).click();
-  // refused by a safety check: the kill switch (off for a new business) or the test-inbox allowlist; nothing is sent
-  await expect(page.getByText(/Sending is switched off|Live sending not enabled/).first()).toBeVisible();
+  // refused by a safety check: no reply-to address yet (new business), the test-inbox allowlist or the kill switch; nothing is sent
+  await expect(page.getByText(/No reply-to email is set|Sending is switched off|Live sending not enabled/).first()).toBeVisible();
 
   // ---------------- S3: record the reply (a promise) from the client page
   await page.goto("/clients");

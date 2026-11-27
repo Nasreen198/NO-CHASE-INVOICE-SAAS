@@ -17,3 +17,14 @@ describe("money display (exact, own currency)", () => {
     expect(formatMoney("9007199254740993", "USD", 2, "en-US")).toMatch(/90,071,992,547,409\.93/);
   });
 });
+
+describe("Open in Gmail link (D43, M7 gap #3)", async () => {
+  const { gmailSearchUrl } = await import("./api");
+  it("opens the business mailbox (reply-to) when known, else the first account", () => {
+    const withBox = gmailSearchUrl("ap@acme.example.com", ["NC-1"], "accounts@orbit.example.com")!;
+    expect(withBox.startsWith("https://mail.google.com/mail/?authuser=accounts%40orbit.example.com#search/")).toBe(true);
+    expect(decodeURIComponent(withBox.split("#search/")[1]!)).toBe('{from:ap@acme.example.com to:ap@acme.example.com "NC-1"}');
+    expect(gmailSearchUrl("ap@acme.example.com", [], null)).toMatch(/^https:\/\/mail\.google\.com\/mail\/u\/0\/#search\//);
+    expect(gmailSearchUrl(null, [])).toBeNull();
+  });
+});

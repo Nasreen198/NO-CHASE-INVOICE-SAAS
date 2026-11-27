@@ -24,7 +24,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     });
   } catch {
     // Network failure (server asleep, restarting or offline): say so in plain words.
-    throw new ApiError(0, "network", "Can't reach the NoChase server right now. It may be waking up; try again in a moment.");
+    throw new ApiError(0, "network", "Can't reach the NoChase server right now. Check your internet connection and try again in a moment.");
   }
   const json = await res.json().catch(() => null);
   if (!res.ok) {
@@ -33,7 +33,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   return json as T;
 }
 
-/** Wakes the free backend while the user signs in (REQ-OPS-001). Resolves to true when it answers. */
+/** Checks the API answers while the user signs in (REQ-OPS-001). Resolves to true when it answers. */
 export async function warmUp(timeoutMs = 90_000): Promise<boolean> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -51,7 +51,7 @@ export interface Me {
   /** is_staff: on the NoChase staff list (D37 A): may open the counts-only health screen. */
   user: { id: string; email: string | null; is_staff?: boolean };
   membership: { role: "admin" | "member" | "viewer" } | null;
-  business: { id: string; name: string; time_zone: string; home_currency: string } | null;
+  business: { id: string; name: string; time_zone: string; home_currency: string; reply_to_email?: string | null } | null;
 }
 
 export interface Settings {
@@ -234,13 +234,18 @@ export interface OpsRow {
   sending_enabled: boolean; last_daily_run: string | null; last_daily_ok: boolean | null; job_failures_7d?: number;
 }
 
-/** D43: "Open in Gmail": a Gmail search for the client's emails (and the invoice numbers), in the person's own Gmail. Nothing is sent to NoChase. */
-export function gmailSearchUrl(email: string | null, invoiceNumbers: string[] = []): string | null {
+/**
+ * D43: "Open in Gmail": a Gmail search for the client's emails (and the invoice numbers), in the person's own Gmail.
+ * mailbox: the business's reply-to address. With several Google accounts in the browser, Gmail opens that one
+ * (authuser) instead of the first signed-in account. Nothing is sent to NoChase.
+ */
+export function gmailSearchUrl(email: string | null, invoiceNumbers: string[] = [], mailbox?: string | null): string | null {
   // Gmail's {a b c} means "any of these": emails to or from the client, or mentioning one of the invoice numbers.
   const terms = [...(email ? [`from:${email}`, `to:${email}`] : []), ...invoiceNumbers.map((n) => `"${n.replace(/"/g, "")}"`)];
   if (!terms.length) return null;
   const q = terms.length === 1 ? terms[0]! : `{${terms.join(" ")}}`;
-  return `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(q)}`;
+  const account = mailbox?.trim() ? `?authuser=${encodeURIComponent(mailbox.trim())}` : "u/0/";
+  return `https://mail.google.com/mail/${account}#search/${encodeURIComponent(q)}`;
 }
 
 /** Postgres timestamps come as "2026-11-27 01:30:04.12+00"; browsers need "T" and a "+00:00" offset. */

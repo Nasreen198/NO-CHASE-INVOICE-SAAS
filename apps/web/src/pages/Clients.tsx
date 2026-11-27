@@ -133,7 +133,7 @@ export function ClientDetail() {
   if (!d) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading client…</p></Panel>;
   const billing = d.contacts.find((c) => c.is_billing) ?? null;
   const open = d.invoices.filter((i) => i.lifecycle === "open");
-  const gmail = gmailSearchUrl(billing?.email ?? null, open.map((i) => i.invoice_number));
+  const gmail = gmailSearchUrl(billing?.email ?? null, open.map((i) => i.invoice_number), me?.business?.reply_to_email);
 
   return (
     <div className="flex flex-col gap-2.5">

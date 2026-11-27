@@ -229,7 +229,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return m;
   }
 
-  // ---- health (no auth, no database; called by the login page to wake the free server) ----
+  // ---- health (no auth, no database; the login page checks the API answers) ----
   app.get("/health", { config: { rateLimit: false } }, async () => ({ status: "ok", service: "nochase-api", time: new Date().toISOString() }));
 
   // ---- who am I ----
@@ -238,7 +238,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const { rows: st } = await tx.query<{ ok: boolean }>("select private.is_staff() as ok");
       const me = { id: user.id, email: user.email ?? null, is_staff: !!st[0]?.ok };
       if (!m) return { user: me, membership: null, business: null };
-      const { rows } = await tx.query("select id, name, time_zone, home_currency from public.businesses where id = $1", [m.businessId]);
+      // reply_to_email: "Open in Gmail" opens that account; sending is refused while it is empty (M7)
+      const { rows } = await tx.query("select id, name, time_zone, home_currency, reply_to_email from public.businesses where id = $1", [m.businessId]);
       return { user: me, membership: { role: m.role }, business: rows[0] ?? null };
     }),
   );

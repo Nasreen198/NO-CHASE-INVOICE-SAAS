@@ -184,6 +184,15 @@ describe("M7-T15 / FR-12: AI friendlier wording", () => {
     expect((await call(member, "POST", `/reminders/${draftId}/reword`, {})).statusCode).toBe(422);
   });
 
+  it("M7 gap #1: without a reply-to address, sending is refused (the client's reply would be lost); nothing is sent", async () => {
+    expect((await owner.query("select reply_to_email from businesses where id = $1", [biz])).rows[0].reply_to_email).toBeNull();
+    const ap = await call(admin, "POST", `/reminders/${draftId}/approve`, {});
+    expect(ap.statusCode, ap.body).toBe(200);
+    const r = await call(admin, "POST", `/reminders/${draftId}/send`, {});
+    expect(r.json()).toMatchObject({ status: "queued", message: expect.stringMatching(/^No reply-to email is set/) });
+    expect((await owner.query("select count(*)::int n from deliveries where reminder_id = $1", [draftId])).rows[0].n).toBe(0);
+  });
+
   it("Viewer 403; another business's draft 404", async () => {
     expect((await call(viewer, "POST", `/reminders/${draftId}/reword`, {})).statusCode).toBe(403);
     expect((await call(other, "POST", `/reminders/${draftId}/reword`, {})).statusCode).toBe(404);

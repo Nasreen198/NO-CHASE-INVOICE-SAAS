@@ -80,7 +80,7 @@
 | AI rules without a database (`m7-unit.test.ts`: redaction, injection, fact locking) | 7/7 |
 | Clients and AI (`m7.test.ts`: per-currency totals, search, roles, 404; redaction sent, nothing changed; cap 10 and 45; AI off, down, manual still works; wording locked, refused on changes, nothing saved) | 11/11 |
 | Browser S1–S4 in Edge, 1440 and 375 px | 2/2 |
-| Web unit and accessibility (incl. both Clients pages) | 14/14 |
+| Web unit and accessibility (incl. both Clients pages, Gmail link) | 15/15 |
 | Backup of test (20 tables, ~198,000 rows) and restore check | PASS |
 | Backup of demo (20 tables, 298 rows) | Taken |
 | Web build, Deno check of the function | Clean |
@@ -94,7 +94,11 @@ Raised 2026-11-27 while explaining "Open in Gmail":
 4. **Colleagues' replies:** replies from people other than the billing contact are found only if they mention the invoice number.
 5. **Non-Gmail mailboxes** aren't covered by the button.
 
-Fixes for #1 and #3 are proposed for M7. **"Connect Gmail (read-only)"** (free in Google's testing mode) is proposed as the next step for #2, #4 and #5.
+**Fixed in M7 (Nasreen, 2026-11-27: "yes fix them"):**
+- **#1:** sending is refused, and nothing is sent, until a reply-to address is set. The message says where to add it. Tests: M7 test, and the browser test S2.
+- **#3:** "Open in Gmail" opens the business mailbox (the reply-to address) through Gmail's `authuser`. Test: web unit test.
+
+Also fixed: the sign-in page said "Waking the server… (the free plan can take up to a minute)", from the old Render hosting. It now says "Connecting to NoChase…" / "Connected" / "NoChase isn't answering right now…". **"Connect Gmail (read-only)"** (free in Google's testing mode) is proposed as the next step for #2, #4 and #5.
 
 ## Not done in Milestone 7
 - **WhatsApp (part B):** deferred (see above). The contacts table already has the phone and opt-in fields.
