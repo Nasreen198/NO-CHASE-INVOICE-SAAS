@@ -6,6 +6,7 @@
   - WhatsApp is back.
   - A Clients page is added.
   - Both are built together with the original M7 work, in **one milestone with three parts (A, B, C)**, with one audit and one Green Gate at the end.
+- **Part B (WhatsApp) deferred (Nasreen, 2026-11-27):** "build everything except for WhatsApp for now". The Kapso sandbox (D50) needs Razeen's OK and a free-credit check; a free "click to chat" button (no account, sent from the person's own WhatsApp) was offered as an alternative. M7 now builds **A and C**; B gets its own step later.
 - **Free only:** no paid plan, paid number or paid AI. Going live with real clients would need a real WhatsApp number and Meta's per-message fees. That is a later decision, not part of M7.
 
 ## Goal

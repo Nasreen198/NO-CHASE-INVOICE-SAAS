@@ -14,6 +14,8 @@ import { registerM4 } from "./routes-m4.js";
 import { registerDashboard } from "./routes-dash.js";
 import { registerM5 } from "./routes-m5.js";
 import { registerM6 } from "./routes-m6.js";
+import { registerM7 } from "./routes-m7.js";
+import type { AiConfig } from "./ai.js";
 import type { EmailConfig } from "./email.js";
 import { recheckAllDrafts } from "./reminders.js";
 import { enqueueJob, runJobs } from "./jobs.js";
@@ -48,6 +50,8 @@ export interface AppDeps {
    * (sends stay queued with "Email sending is not set up yet").
    */
   email?: EmailConfig;
+  /** M7: AI help (OpenRouter); off when not configured */
+  ai?: AiConfig;
   /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
   stripPrefix?: RegExp;
 }
@@ -362,6 +366,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM5(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 } });
   // ---- Milestone 6: replies, daily job, tasks, audit log, team, dashboard activity, staff health ----
   registerM6(app, { asUser, requireRole });
+  registerM7(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } });
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>

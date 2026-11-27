@@ -4,6 +4,7 @@ import { loadConfig } from "./config.js";
 import { createPool } from "./db.js";
 import { runJobs } from "./jobs.js";
 import { emailConfigFromEnv } from "./email.js";
+import { aiConfigFromEnv } from "./ai.js";
 
 const config = loadConfig();
 const db = createPool(config.databaseUrl);
@@ -18,6 +19,7 @@ const app = await buildApp({
   clientIpHeader: config.clientIpHeader,
   jobsSecret: process.env.JOBS_SECRET || undefined,
   email: emailConfigFromEnv((k) => process.env[k]),
+  ai: aiConfigFromEnv((k) => process.env[k]), // OPENROUTER_API_KEY, OPENROUTER_MODEL
 });
 
 // D17 guard: the API's own database login must not be able to bypass row-level security.
