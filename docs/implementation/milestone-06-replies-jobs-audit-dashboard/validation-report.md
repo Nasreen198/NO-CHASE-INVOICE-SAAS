@@ -247,3 +247,17 @@ API and database review (F#) → V6-01..12; web review (W6-01..33).
 2. Nasreen deploys the function.
 3. Read-only checks on the live site.
 4. Merge to `main`.
+
+## Rollout (2026-11-27, with Nasreen's go)
+| Step | Result |
+|---|---|
+| 1. Migrations 1900 + 2000 on demo | Applied; test = demo (migrations and policies identical) |
+| 2. Test function deployed (Nasreen) | Smoke checks all pass. **Found:** "Run it now" at 1,000 invoices failed with **546** (Edge CPU limit): about 60 ms of CPU per draft, 400 clients ready |
+| 3. Fix V6-08-R | The daily check works in **batches of 10 clients**, each saved on its own and queuing the next (migration 2100, `private.daily_continue`); the worker runs one daily batch per request. Tests: M6 33/33, M4 + M5 + M6 118/118, M1 81/81, web 13/13, Deno check clean. Commit `ac369db` |
+| 4. Test function redeployed (Nasreen) | "Run it now" at 1,000 invoices: **200 in 1.8 s** (first 10 of 400 clients); the background batches ran on schedule (40/400 after 2.5 min, 0 failures). Dashboard requests 0.2–0.8 s; new M6 requests 0.22 s |
+| 5. Migration 2100 on demo | Applied; test = demo |
+| 6. Demo function deployed (Nasreen) | Health 200; all new pages 401 without sign-in or with a forged token; `/jobs/run` 401 without its secret. Demo schedules: `nochase-daily` 01:30 UTC, tick every minute, cleanup 03:17; no job failures; nothing queued |
+| 7. Merge to main | `c452642`; Cloudflare Pages publishes the M6 screens |
+| 8. Staff list | Nasreen's sign-in added to `private.staff` on demo (her choice; the email is not stored in the repository) |
+
+Note: V6-08-R moves from "Remaining" to fixed. A run of 400 ready clients takes about 30 minutes in the background, which is fine for an overnight check.
