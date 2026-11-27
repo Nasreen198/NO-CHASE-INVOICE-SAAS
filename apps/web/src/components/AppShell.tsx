@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { Moon, Sun, CheckSquare, ListOrdered, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
+import { Activity, Moon, Sun, CheckSquare, UserCog, ListOrdered, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
@@ -77,8 +77,8 @@ const NAV: NavItem[] = [
   { to: "/priority", label: "Priority", icon: ListOrdered, ready: true },
   { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: true },
   { to: "/clients", label: "Clients", icon: Users, ready: false },
-  { to: "/replies", label: "Replies", icon: MessageSquare, ready: false },
-  { to: "/audit", label: "Audit log", icon: ClipboardList, ready: false },
+  { to: "/replies", label: "Replies", icon: MessageSquare, ready: true },
+  { to: "/audit", label: "Audit log", icon: ClipboardList, ready: true },
 ];
 
 function Item({ item, badge }: { item: NavItem; badge: Badge | null }) {
@@ -126,7 +126,8 @@ export function AppShell() {
     };
     load();
     window.addEventListener("focus", load);
-    return () => { live = false; window.removeEventListener("focus", load); };
+    window.addEventListener("nochase:refresh", load); // after a daily run, a reply or a task (Activity.refreshAll)
+    return () => { live = false; window.removeEventListener("focus", load); window.removeEventListener("nochase:refresh", load); };
   }, [section]);
   return (
     <div className="grid min-h-full grid-cols-1 gap-2.5 p-2.5 md:grid-cols-[230px_minmax(0,1fr)]">
@@ -147,6 +148,14 @@ export function AppShell() {
             <b className="mb-0.5 block text-xs text-ink">Demo mode</b>
             Test inboxes and sandbox phones only. Synthetic data.
           </div>
+          {me?.user.is_staff ? (
+            <NavLink to="/ops" className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}>
+              <Activity size={16} /> NoChase health
+            </NavLink>
+          ) : null}
+          <NavLink to="/team" className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}>
+            <UserCog size={16} /> Team
+          </NavLink>
           <NavLink
             to="/settings"
             className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}
@@ -174,6 +183,10 @@ export function AppShell() {
             <NavLink to="/invoices" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Invoices</NavLink>
             {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import invoices</NavLink> : null}
             {me?.membership?.role !== "viewer" ? <NavLink to="/payments" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import payments</NavLink> : null}
+            <NavLink to="/replies" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Replies</NavLink>
+            <NavLink to="/audit" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Audit log</NavLink>
+            <NavLink to="/team" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Team</NavLink>
+            {me?.user.is_staff ? <NavLink to="/ops" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">NoChase health</NavLink> : null}
             <NavLink to="/settings" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
             <button onClick={signOut} className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>

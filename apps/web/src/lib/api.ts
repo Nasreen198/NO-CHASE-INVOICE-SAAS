@@ -48,7 +48,8 @@ export async function warmUp(timeoutMs = 90_000): Promise<boolean> {
 }
 
 export interface Me {
-  user: { id: string; email: string | null };
+  /** is_staff: on the NoChase staff list (D37 A): may open the counts-only health screen. */
+  user: { id: string; email: string | null; is_staff?: boolean };
   membership: { role: "admin" | "member" | "viewer" } | null;
   business: { id: string; name: string; time_zone: string; home_currency: string } | null;
 }
@@ -86,6 +87,8 @@ export type Lifecycle = "draft" | "open" | "settled" | "void";
 export interface InvoiceListItem {
   id: string;
   invoice_number: string;
+  /** M6: the client, for grouping (e.g. the reply form's client picker) */
+  customer_id?: string;
   customer_name: string;
   contact_email: string | null;
   currency: string;
@@ -189,3 +192,56 @@ export interface Draft {
   /** read-only: why today's facts would give a different draft (null = still current) */
   facts_changed?: string | null;
 }
+
+/** Milestone 6: replies, tasks, the daily job, audit log, team, activity, staff health. */
+export type ReplyCategory = "payment_claimed" | "promise" | "more_time" | "dispute" | "missing_po" | "opt_out" | "question" | "other";
+export const REPLY_LABEL: Record<ReplyCategory, string> = {
+  payment_claimed: "Says they paid", promise: "Promised to pay", more_time: "Asked for more time", dispute: "Disputes the invoice",
+  missing_po: "Needs a PO number", opt_out: "Asked to stop reminders", question: "Asked a question", other: "Something else",
+};
+export interface ReplyAction { invoice_id?: string; action: string; ok: boolean; message?: string }
+export interface ClientReply {
+  id: string; customer_id: string; customer_name: string; category: ReplyCategory; received_on: string; note: string | null;
+  actions: ReplyAction[]; created_at: string; contact_email: string | null; invoice_numbers: string[];
+}
+export interface Task {
+  id: string; kind: "needs_person" | "answer_reply" | string; note: string | null; due_date: string | null; created_at: string;
+  customer_id: string | null; customer_name: string | null; invoice_id: string | null; invoice_number: string | null;
+}
+export interface DailySummary {
+  today: string; evaluated: number; ready_clients: number; drafted: number; escalated: number;
+  skipped_open: number; skipped_other: number; failed: number; payments_stale: boolean;
+  /** later batches still running in the background */
+  continuing?: boolean;
+}
+export interface DailyRun { id: string; trigger: "schedule" | "manual"; run_on: string; started_at: string; finished_at: string | null; summary: Partial<DailySummary> }
+export interface AuditEvent {
+  id: string; at: string; actor: string | null; actor_label: string; entity: string; entity_id: string | null; action: string;
+  reason: string | null; before: unknown; after: unknown;
+}
+export interface TeamMember { user_id: string; email: string; role: "admin" | "member" | "viewer"; created_at: string }
+export interface Activity {
+  week: { sent: number; blocked: number; replies: number };
+  paid_after_reminder: { reminded: number; paid: number };
+  open_tasks: number;
+  last_daily_run: { started_at: string; trigger: string; summary: Partial<DailySummary> } | null;
+  /** D39/D43: the latest recorded reply, for "Open in Gmail" on the card */
+  latest_reply?: { customer_name: string; contact_email: string | null; invoice_numbers: string[] } | null;
+}
+export interface OpsRow {
+  business_id: string; business_name: string; members: number; invoices: number; open_invoices: number; open_drafts: number;
+  sent_7d: number; blocked_7d: number; failed_or_unknown_7d: number; failed_imports_7d: number; payments_fresh_on: string | null;
+  sending_enabled: boolean; last_daily_run: string | null; last_daily_ok: boolean | null; job_failures_7d?: number;
+}
+
+/** D43: "Open in Gmail": a Gmail search for the client's emails (and the invoice numbers), in the person's own Gmail. Nothing is sent to NoChase. */
+export function gmailSearchUrl(email: string | null, invoiceNumbers: string[] = []): string | null {
+  // Gmail's {a b c} means "any of these": emails to or from the client, or mentioning one of the invoice numbers.
+  const terms = [...(email ? [`from:${email}`, `to:${email}`] : []), ...invoiceNumbers.map((n) => `"${n.replace(/"/g, "")}"`)];
+  if (!terms.length) return null;
+  const q = terms.length === 1 ? terms[0]! : `{${terms.join(" ")}}`;
+  return `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(q)}`;
+}
+
+/** Postgres timestamps come as "2026-11-27 01:30:04.12+00"; browsers need "T" and a "+00:00" offset. */
+export const pgTime = (s: string): Date => new Date(s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00"));

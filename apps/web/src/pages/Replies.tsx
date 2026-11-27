@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { ExternalLink } from "lucide-react";
+import { Button, ErrorNote, Field, Panel, PanelTitle, Pill } from "../components/ui";
+import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
+import { refreshAll } from "../components/Activity";
+import { useAuth } from "../auth/AuthProvider";
+import { api, gmailSearchUrl, REPLY_LABEL, type ClientReply, type ReplyAction, type ReplyCategory } from "../lib/api";
+
+const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const LIMIT = 100;
+/** Pill tone: a warning where chasing stops for a reason to look at; neutral otherwise (nothing here is "done"). */
+const TONE: Partial<Record<ReplyCategory, "warn" | "neutral">> = { dispute: "warn", opt_out: "warn" };
+
+interface Client { id: string; name: string; email: string | null; invoices: Array<{ id: string; number: string }> }
+
+function GmailLink({ email, numbers, who }: { email: string | null; numbers: string[]; who: string }) {
+  const url = gmailSearchUrl(email, numbers);
+  if (!url) return null;
+  return (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-accent2 underline">
+      Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only"> ({who}; opens in a new tab)</span>
+    </a>
+  );
+}
+
+/**
+ * FR-17 / D12 / D43: client replies. Replies arrive in the business's own mailbox (Reply-To); a person reads them there
+ * ("Open in Gmail") and records here what the client said. NoChase then takes the next step (hold, promise, dispute,
+ * opt-out, or a task for a person) and stops chasing where it should.
+ */
+export function Replies() {
+  const { me } = useAuth();
+  const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
+  const [replies, setReplies] = useState<ClientReply[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [clients, setClients] = useState<Client[] | null>(null);
+  const [clientsError, setClientsError] = useState<string | null>(null);
+  const [clientId, setClientId] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [notice, setNotice] = useState<ReplyAction[] | null>(null);
+
+  const load = useCallback(() => {
+    api<{ responses: ClientReply[] }>(`/responses?limit=${LIMIT}`).then((r) => setReplies(r.responses)).catch((e) => setError(e instanceof Error ? e.message : "Could not load replies"));
+  }, []);
+  useEffect(load, [load]);
+  const loadClients = useCallback(() => {
+    setClientsError(null);
+    api<{ clients: Client[] }>("/clients").then((r) => setClients(r.clients)).catch((e) => setClientsError(e instanceof Error ? e.message : "Could not load clients"));
+  }, []);
+  useEffect(() => { if (recording && !clients) loadClients(); }, [recording, clients, loadClients]);
+  const client = useMemo(() => clients?.find((c) => c.id === clientId) ?? null, [clients, clientId]);
+  const close = () => { setRecording(false); setClientId(""); };
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Panel>
+        <PanelTitle>Client replies</PanelTitle>
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <p className="max-w-3xl text-[12.5px] text-muted">
+            Clients reply to your own mailbox (the reply-to address in Settings). Read the reply there, then record here what they said: NoChase
+            takes the next step and won't chase where it shouldn't. NoChase never reads your mailbox.
+          </p>
+          {canWrite && !recording ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => { setRecording(true); setNotice(null); }}>Record a reply</Button> : null}
+        </div>
+        <ReplyNotice actions={notice} />
+        {error ? <div className="mb-3"><ErrorNote>{error}</ErrorNote></div> : null}
+        {recording ? (
+          <div className="mb-3 mt-2 grid gap-3">
+            <div className="flex max-w-xl flex-wrap items-end gap-3">
+              <div className="min-w-[220px] flex-1">
+                <Field label="Which client replied?" htmlFor="rp-client">
+                  <select autoFocus id="rp-client" className={selectClass} value={clientId} onChange={(e) => setClientId(e.target.value)} disabled={!clients}>
+                    <option value="">{clients ? "Pick a client…" : clientsError ? "Couldn't load clients" : "Loading clients…"}</option>
+                    {clients?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </Field>
+              </div>
+              {/* Read their emails first (D43) */}
+              {client ? <div className="pb-2"><GmailLink email={client.email} numbers={client.invoices.map((i) => i.number)} who={client.name} /></div> : null}
+            </div>
+            {clientsError ? (
+              <div className="flex flex-wrap items-center gap-3"><ErrorNote>{clientsError}</ErrorNote><Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={loadClients}>Try again</Button></div>
+            ) : null}
+            {clients && !clients.length ? <p className="text-[12px] text-muted">No clients yet. Import invoices first.</p> : null}
+            {client ? (
+              <ReplyForm key={client.id} customerId={client.id} customerName={client.name} invoices={client.invoices} onCancel={close}
+                onDone={(r) => { setNotice(r.actions); close(); load(); setClients(null); refreshAll(); }} />
+            ) : (
+              <div><Button variant="ghost" onClick={close}>Cancel</Button></div>
+            )}
+          </div>
+        ) : null}
+
+        {!replies && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
+        {replies && !replies.length ? <p className="text-[12.5px] text-muted">No replies recorded yet.</p> : null}
+        {replies?.length ? (
+          <ul className="divide-y divide-line text-[13px]">
+            {replies.map((r) => (
+              <li key={r.id} className="grid gap-1 py-2.5 sm:grid-cols-[1fr_auto] sm:items-start">
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2">
+                    <b>{r.customer_name}</b>
+                    <Pill tone={TONE[r.category] ?? "neutral"}>{REPLY_LABEL[r.category] ?? r.category}</Pill>
+                    <span className="text-[12px] text-dim">{day(r.received_on)}</span>
+                  </p>
+                  {r.invoice_numbers.length ? <p className="text-[12px] text-muted">{r.invoice_numbers.join(", ")}</p> : null}
+                  {r.note ? <p className="mt-0.5 text-[12.5px]">{r.note}</p> : null}
+                  {r.actions.length ? <p className="mt-0.5 text-[12px] text-muted">{[...new Set(r.actions.filter((a) => a.ok).map((a) => a.action))].join(" · ")}</p> : null}
+                </div>
+                <GmailLink email={r.contact_email} numbers={r.invoice_numbers} who={r.customer_name} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {replies && replies.length >= LIMIT ? <p className="mt-2 text-[11.5px] text-muted">Showing the latest {LIMIT} replies. Older ones are in the <Link to="/audit" className="underline">Audit log</Link>.</p> : null}
+        <p className="mt-3 text-[11px] text-dim">"Open in Gmail" searches your own Gmail for emails to or from the client (or mentioning the invoices). It opens the first Google account signed in on this browser. You can also record a reply from an invoice on the <Link to="/invoices" className="underline">Invoices</Link> page.</p>
+      </Panel>
+    </div>
+  );
+}

@@ -13,6 +13,7 @@ import { registerM3 } from "./routes-m3.js";
 import { registerM4 } from "./routes-m4.js";
 import { registerDashboard } from "./routes-dash.js";
 import { registerM5 } from "./routes-m5.js";
+import { registerM6 } from "./routes-m6.js";
 import type { EmailConfig } from "./email.js";
 import { recheckAllDrafts } from "./reminders.js";
 import { enqueueJob, runJobs } from "./jobs.js";
@@ -230,7 +231,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---- who am I ----
   app.get("/me", async (req) =>
     asUser(req, async (tx, user, m) => {
-      const me = { id: user.id, email: user.email ?? null };
+      const { rows: st } = await tx.query<{ ok: boolean }>("select private.is_staff() as ok");
+      const me = { id: user.id, email: user.email ?? null, is_staff: !!st[0]?.ok };
       if (!m) return { user: me, membership: null, business: null };
       const { rows } = await tx.query("select id, name, time_zone, home_currency from public.businesses where id = $1", [m.businessId]);
       return { user: me, membership: { role: m.role }, business: rows[0] ?? null };
@@ -358,6 +360,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---- Milestone 5: approval, final re-check, email sending ----
   registerM5(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 } });
+  // ---- Milestone 6: replies, daily job, tasks, audit log, team, dashboard activity, staff health ----
+  registerM6(app, { asUser, requireRole });
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>

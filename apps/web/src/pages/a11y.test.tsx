@@ -78,6 +78,13 @@ const detail = {
   timeline: [{ at: "2026-11-20T10:00:00", text: "Imported", by: null, reason: null }, { at: "2026-11-21T09:00:00", text: "Dispute opened: rate/hours", by: null, reason: null }],
 };
 
+// Milestone 6 screens (synthetic)
+const activity = { week: { sent: 3, blocked: 1, replies: 2 }, paid_after_reminder: { reminded: 4, paid: 1 }, open_tasks: 1,
+  last_daily_run: { started_at: "2026-11-27 01:30:04+00", trigger: "schedule", summary: { drafted: 2, escalated: 1, skipped_open: 0, failed: 0, payments_stale: false } } };
+const tasks = { tasks: [{ id: "t1", kind: "needs_person", note: "3 reminders sent with no reply or payment", due_date: "2026-11-27", created_at: "2026-11-27", customer_id: "c9", customer_name: "Nova Partners", invoice_id: null, invoice_number: null }] };
+const replies = { responses: [{ id: "r1", customer_id: "c9", customer_name: "Nova Partners", category: "promise", received_on: "2026-11-26", note: "Half on Friday", actions: [{ action: "promise recorded", ok: true }], created_at: "2026-11-26", contact_email: "ap@kite.example.com", invoice_numbers: ["KS-1"] }] };
+const audit = { events: [{ id: "1", at: "2026-11-27 09:00:00+00", actor: "u1", actor_label: "admin@example.com", entity: "customer", entity_id: "c1", action: "reply_recorded", reason: null, before: null, after: { category: "promise" } }] };
+const team = { members: [{ user_id: "u1", email: "admin@example.com", role: "admin", created_at: "2026-11-01" }, { user_id: "u2", email: "ops@example.com", role: "member", created_at: "2026-11-02" }] };
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
@@ -86,6 +93,7 @@ vi.mock("../lib/api", async (orig) => ({
   warmUp: vi.fn(async () => true),
   api: vi.fn(async (path: string) => (path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
+    : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
     : path === "/reminders" ? { open: [draft], recent: [] } : path.startsWith("/reminders/") ? draft : me)),
 }));
 
@@ -99,6 +107,9 @@ const { Import } = await import("./Import");
 const { InvoiceDetail } = await import("./InvoiceDetail");
 const { Priority } = await import("./Priority");
 const { Drafts, DraftReview } = await import("./Drafts");
+const { Replies } = await import("./Replies");
+const { Audit } = await import("./Audit");
+const { Team } = await import("./Team");
 
 async function violations(container: HTMLElement) {
   const r = await axe.run(container, {
@@ -186,5 +197,14 @@ describe("M1-T13 accessibility (axe-core)", () => {
     );
     await findByText("Invoices in this reminder");
     expect(await violations(container)).toEqual([]);
+  });
+
+  it("M6 screens (replies, audit log, team) have no violations", async () => {
+    for (const [page, text] of [[<Replies />, "Half on Friday"], [<Audit />, "Client reply recorded"], [<Team />, "ops@example.com"]] as const) {
+      const { container, findByText, unmount } = render(inShell(page));
+      await findByText(text);
+      expect(await violations(container)).toEqual([]);
+      unmount();
+    }
   });
 });

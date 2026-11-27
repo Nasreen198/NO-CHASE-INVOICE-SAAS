@@ -1,5 +1,6 @@
-import type { Db } from "./db.js";
-import type { Tx } from "./db.js";
+import { withUser, type Db, type Tx } from "./db.js";
+import { runDaily } from "./daily.js";
+import { ApiError } from "./errors.js";
 
 /**
  * Background jobs on Supabase's pgmq queue (decision D42, replaces pg-boss / D5).
@@ -13,12 +14,33 @@ import type { Tx } from "./db.js";
  * - Who runs it: pg_cron calls POST /jobs/run every minute (Supabase); in local development `server.ts` polls.
  * The worker uses the API's own restricted login (nochase_api), which may only call those job functions.
  */
-export interface JobContext { msgId: string; attempt: number; businessId: string | null }
+export interface JobContext { msgId: string; attempt: number; businessId: string | null; db: Db }
 export type JobHandler = (payload: Record<string, unknown>, ctx: JobContext) => Promise<void>;
 
 export const HANDLERS: Record<string, JobHandler> = {
   // Proves the queue end to end (M1-T11). Real jobs arrive in M5 (sending) and M6 (daily run).
   noop: async () => undefined,
+  // FR-19: the daily job for one business, acting as its earliest Admin so row-level security applies as for a person.
+  // It prepares drafts and escalation tasks only; it never sends (AT-JOB-01).
+  daily: async (_payload, ctx) => {
+    if (!ctx.businessId) throw new Error("daily job without a business");
+    const { rows } = await ctx.db.query<{ actor: string | null }>("select private.daily_job_actor($1) as actor", [ctx.businessId]);
+    const actor = rows[0]?.actor;
+    // No Admin (shouldn't happen): fail, so it is retried and then recorded in job_failures (shown to NoChase staff).
+    if (!actor) throw new Error("daily job: the business has no Admin");
+    try {
+      // A later batch of a run (queued by the previous batch) carries run_id and after; its trigger stays the run's own.
+      const runId = typeof _payload.run_id === "string" ? _payload.run_id : null;
+      const after = typeof _payload.after === "string" ? _payload.after : null;
+      const trigger = _payload.trigger === "manual" ? "manual" : "schedule";
+      await withUser(ctx.db, { sub: actor, role: "authenticated" }, (tx) =>
+        runDaily(tx, ctx.businessId!, actor, trigger, runId && after ? { runId, after } : undefined));
+    } catch (e) {
+      // Another run for this business is going right now (e.g. "Run it now"): it does the same work, so this one is done.
+      if (e instanceof ApiError && e.code === "already_running") return;
+      throw e;
+    }
+  },
 };
 
 export async function enqueueJob(tx: Tx, name: string, payload: Record<string, unknown> = {}): Promise<string> {
@@ -60,10 +82,12 @@ export async function runJobs(db: Db, opts: { max?: number; visibilitySeconds?: 
     try {
       const h = handlers[job.name];
       if (!h) throw new Error(`No handler for job type "${job.name}"`);
-      await h(job.payload, { msgId: job.msg_id, attempt: job.read_ct, businessId });
+      await h(job.payload, { msgId: job.msg_id, attempt: job.read_ct, businessId, db });
       await q(db, "select private.job_done($1::bigint)", [job.msg_id]);
       out.done += 1;
       log(`job ${job.name} ${job.msg_id} done`);
+      // A daily-check batch uses most of a request's CPU allowance: one per request; the next tick takes the next one.
+      if (job.name === "daily") break;
     } catch (err) {
       // Only the error's first line is kept: handlers must not put customer data in error messages (V4b-05).
       const msg = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.slice(0, 300);

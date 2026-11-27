@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { Panel, PanelTitle } from "../components/ui";
+import { ActivityRow, TaskList, useRefresh } from "../components/Activity";
 import { Donut, Rings, ShareRing, Spark, Wave, type WavePoint } from "../components/charts";
 import { useAuth } from "../auth/AuthProvider";
 import { api, type PriorityClientRow } from "../lib/api";
@@ -72,7 +73,7 @@ export function Dashboard() {
   const [group, setGroup] = useState<StatusGroup | null>(null);
   const [allNeeds, setAllNeeds] = useState(false);
 
-  useEffect(() => {
+  const loadAll = useCallback(() => {
     const fail = (k: string) => (e: unknown) => setErrors((x) => ({ ...x, [k]: err(e, "Could not load this") }));
     api<Outstanding>("/dashboard/outstanding").then(setData).catch(fail("outstanding"));
     api<Overview>("/dashboard/overview").then(setOverview).catch(fail("overview"));
@@ -80,6 +81,9 @@ export function Dashboard() {
     api<NeedsYou>("/needs-you-today").then(setNeeds).catch(fail("needs"));
     api<{ clients: PriorityClientRow[] }>("/priority").then((r) => setPriority(r.clients)).catch(fail("priority"));
   }, []);
+  useEffect(loadAll, [loadAll]);
+  // After "Run it now" or a closed task, the figures, Needs you today and Priority reload too.
+  useRefresh(loadAll);
 
   // Currencies that have something to show: owed or received. Home currency first, then A–Z.
   const figList = [...new Set([home, ...(data?.currencies.map((c) => c.currency) ?? []), ...(overview?.received.map((r) => r.currency) ?? [])])]
@@ -152,6 +156,9 @@ export function Dashboard() {
           note={overview ? (overview.overdue_invoices ? `across ${overview.overdue_invoices} overdue invoice${overview.overdue_invoices === 1 ? "" : "s"}` : "Nothing is overdue") : errors.overview ?? "Loading…"} />
       </div>
 
+      {/* this week, and the daily job (D39 / FR-19) */}
+      <ActivityRow />
+
       <div className="grid gap-2.5 lg:grid-cols-[1fr_1fr_1.15fr]">
         {/* needs you today */}
         <section className="rounded-[var(--radius-panel)] bg-need p-4 shadow-[inset_0_0_0_1px_var(--color-need-line)]">
@@ -182,8 +189,10 @@ export function Dashboard() {
           ) : !needs ? (
             <p role="status" className="mt-2 text-[12px] text-muted">Loading…</p>
           ) : (
-            <p className="mt-2 text-[12px] text-muted">{hasInvoices ? "Nothing needs you today." : "No invoices yet. Use Import invoices in the menu to get started."}</p>
+            <p className="mt-2 text-[12px] text-muted">{hasInvoices ? "No invoice needs you today." : "No invoices yet. Use Import invoices in the menu to get started."}</p>
           )}
+          {/* tasks for a person: escalations and client questions (FR-19, FR-17) */}
+          <TaskList />
         </section>
 
         {/* where the invoices stand */}
