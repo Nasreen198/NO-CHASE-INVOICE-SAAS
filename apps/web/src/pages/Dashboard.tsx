@@ -365,7 +365,7 @@ export function Dashboard() {
         {/* money coming in */}
         <Panel className="lg:col-span-3">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xs font-medium text-muted">Money coming in ({recConv ? `≈ ${home}` : recCurrency})</h2>
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />Money coming in ({recConv ? `≈ ${home}` : recCurrency})</h2>
             <label className="flex items-center gap-3 rounded-[10px] bg-card px-3 py-1.5 text-xs text-muted">
               <span className="whitespace-nowrap">Show the last <b className="inline-block min-w-[52px] text-ink">{days} days</b></span>
               <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-32 accent-[var(--color-c4)] sm:w-44" aria-label="Number of days to show (also sets the Received figure)" />
@@ -409,7 +409,7 @@ function Kpi({ title, value, note, side, valueClass, extra }: { title: string; v
   return (
     <Panel className="flex items-end justify-between gap-2.5 px-4 py-3.5">
       <div className="min-w-0">
-        <p className="text-[11px] text-dim">{title}</p>
+        <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink"><span aria-hidden className="h-3 w-1 shrink-0 rounded-full bg-accent" />{title}</p>
         <p className={cn("mt-1 whitespace-nowrap font-semibold tracking-tight", value.length > 13 ? "text-[17px]" : value.length > 10 ? "text-[19px]" : "text-[22px]", valueClass)} title={value}>{value}</p>
         <p className="mt-0.5 text-[11px] text-muted">{note}</p>
         {extra}

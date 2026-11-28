@@ -30,8 +30,8 @@
   --color-c4: #d9731a;
   --color-c5: #b3261e;
   --color-track: #edebe4;
-  --color-need: #fdf7e7;
-  --color-need-line: #eedca9;
+  --color-need: #fbeec6;       /* Needs you today: a deeper gold tint */
+  --color-need-line: #e3c56a;
   --color-on-rank: #14213d;
   /* sidebar */
   --color-side: #14213d;
@@ -68,8 +68,8 @@
   --color-c4: #e3863a;
   --color-c5: #f2836f;
   --color-track: #1f2a45;
-  --color-need: #1d1a10;
-  --color-need-line: #4a3c16;
+  --color-need: #2c2410;
+  --color-need-line: #64501a;
   --color-on-rank: #ffffff;
   --color-side: #080d1c;
   --color-side2: #131b33;
