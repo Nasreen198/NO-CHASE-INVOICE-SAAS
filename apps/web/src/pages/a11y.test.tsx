@@ -3,7 +3,7 @@
  * jsdom cannot measure colour contrast, so contrast is checked separately against the design tokens
  * (see milestone-01 validation report).
  */
-import { render } from "@testing-library/react";
+import { within, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -112,7 +112,7 @@ vi.mock("../lib/api", async (orig) => ({
 const { Login } = await import("./Login");
 const { Onboarding } = await import("./Onboarding");
 const { Dashboard } = await import("./Dashboard");
-const { Settings } = await import("./Settings");
+const { SettingsArea } = await import("./Settings");
 const { AppShell } = await import("../components/AppShell");
 const { Invoices } = await import("./Invoices");
 const { Import } = await import("./Import");
@@ -164,12 +164,47 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(await violations(container)).toEqual([]);
   });
 
-  it("settings page inside the app shell has no violations", async () => {
-    const { container, findByLabelText } = render(inShell(<Settings />));
-    await findByLabelText("Promise grace (days)");
+  // M8 (D59): the Settings area, one section at a time.
+  const atSettings = (section: string) => (
+    <MemoryRouter initialEntries={[`/settings/${section}`]}>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="settings/:section" element={<SettingsArea />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>
+  );
+  it("settings: business section inside the app shell has no violations", async () => {
+    const { container, findByLabelText } = render(atSettings("business"));
+    await findByLabelText("Home currency");
     // The page has ~700 dropdown options (all time zones and currencies), so one scan takes a few seconds.
     expect(await violations(container)).toEqual([]);
   }, 30_000);
+
+  it("settings: reminder rules, sending, appearance and integrations have no violations", async () => {
+    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Gmail and Outlook"]] as const) {
+      const { container, findAllByText, unmount } = render(atSettings(section));
+      await findAllByText(text);
+      expect(await violations(container), section).toEqual([]);
+      unmount();
+    }
+  }, 30_000);
+
+  it("M8-T08: the side menu folds to icons, keeps every name for screen readers, and is remembered", async () => {
+    localStorage.removeItem("nochase-nav-folded");
+    const first = render(inShell(<p>page</p>));
+    const q = within(first.container);
+    (await q.findByRole("button", { name: "Fold the menu to icons" })).click();
+    await q.findByRole("button", { name: "Show the menu with labels" });
+    expect(localStorage.getItem("nochase-nav-folded")).toBe("1");
+    const nav = q.getByRole("complementary", { name: "Main navigation" });
+    for (const name of ["Dashboard", "Invoices", "Priority", "Approvals", "Clients", "Replies"]) expect(within(nav).getByRole("link", { name: new RegExp(`^${name}`) })).toBeTruthy();
+    first.unmount();
+    const again = render(inShell(<p>page</p>));
+    await within(again.container).findByRole("button", { name: "Show the menu with labels" });
+    again.unmount();
+    localStorage.removeItem("nochase-nav-folded");
+  });
 
   it("invoices page (with rows) inside the app shell has no violations", async () => {
     const { container, findByText } = render(inShell(<Invoices />));

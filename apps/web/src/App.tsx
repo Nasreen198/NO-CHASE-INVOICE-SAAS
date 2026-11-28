@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { AppShell } from "./components/AppShell";
 import { ErrorNote, Panel } from "./components/ui";
@@ -10,10 +10,8 @@ import { Priority } from "./pages/Priority";
 import { DraftReview, Drafts } from "./pages/Drafts";
 import { Login } from "./pages/Login";
 import { Onboarding } from "./pages/Onboarding";
-import { Settings } from "./pages/Settings";
+import { SettingsArea } from "./pages/Settings";
 import { Replies } from "./pages/Replies";
-import { Audit } from "./pages/Audit";
-import { Team } from "./pages/Team";
 import { Ops } from "./pages/Ops";
 import { ClientDetail, Clients } from "./pages/Clients";
 
@@ -60,10 +58,12 @@ function Gate() {
         <Route path="clients" element={<Clients />} />
         <Route path="clients/:id" element={<ClientDetail />} />
         <Route path="replies" element={<Replies />} />
-        <Route path="audit" element={<Audit />} />
-        <Route path="team" element={<Team />} />
-        {me.user.is_staff ? <Route path="ops" element={<Ops />} /> : null}
-        <Route path="settings" element={<Settings />} />
+        {/* Team, Audit log and NoChase health moved into Settings (D59); old links still work, filters kept. */}
+        <Route path="audit" element={<MovedTo path="/settings/audit" />} />
+        <Route path="team" element={<MovedTo path="/settings/team" />} />
+        {me.user.is_staff ? <Route path="ops" element={<MovedTo path="/settings/health" />} /> : null}
+        <Route path="settings" element={<Navigate to="/settings/business" replace />} />
+        <Route path="settings/:section" element={<SettingsArea />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
@@ -91,4 +91,10 @@ export function App() {
       </AuthProvider>
     </BrowserRouter>
   );
+}
+
+/** Redirect to a page's new address, keeping its search filters (e.g. /audit?customer=…). */
+function MovedTo({ path }: { path: string }) {
+  const { search } = useLocation();
+  return <Navigate to={`${path}${search}`} replace />;
 }

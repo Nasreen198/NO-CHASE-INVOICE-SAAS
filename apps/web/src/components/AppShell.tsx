@@ -1,11 +1,12 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { Activity, Moon, Sun, CheckSquare, UserCog, ListOrdered, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
+import { Moon, Sun, CheckSquare, ListOrdered, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Upload, Users } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
 import { cn } from "../lib/cn";
 import { applyTheme, storedTheme, type Theme } from "../lib/theme";
+import { NAV_EVENT, navFolded, setNavFolded } from "../lib/nav";
 import { Logo } from "./Logo";
 
 /** How each role is shown in the header. */
@@ -78,33 +79,37 @@ const NAV: NavItem[] = [
   { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: true },
   { to: "/clients", label: "Clients", icon: Users, ready: true },
   { to: "/replies", label: "Replies", icon: MessageSquare, ready: true },
-  { to: "/audit", label: "Audit log", icon: ClipboardList, ready: true },
 ];
+// Team, Audit log and NoChase health live inside Settings (D59).
 
-function Item({ item, badge }: { item: NavItem; badge: Badge | null }) {
+/** One sidebar link (midnight-blue sidebar, D58). Folded: icon only, the label is the tooltip and the accessible name. */
+function Item({ item, badge, folded, end = true }: { item: NavItem; badge: Badge | null; folded: boolean; end?: boolean }) {
   const Icon = item.icon;
-  if (!item.ready) {
-    return (
-      <span className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-dim" aria-disabled="true">
-        <Icon size={16} /> {item.label}
-        <span className="ml-auto rounded bg-card px-1.5 text-[10px] text-dim">Soon</span>
-      </span>
-    );
-  }
   return (
     <NavLink
       to={item.to}
-      end
+      end={end}
+      title={folded ? item.label : undefined}
       className={({ isActive }) =>
-        cn("flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")
+        cn("relative flex items-center gap-2.5 whitespace-nowrap rounded-lg py-2 text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink",
+          folded ? "justify-center px-0" : "px-2.5",
+          isActive && "bg-side-on font-semibold text-side-gold hover:text-side-gold")
       }
     >
-      <Icon size={16} className="shrink-0" /> {item.label}
+      <Icon size={folded ? 18 : 16} className="shrink-0" />
+      <span className={folded ? "sr-only" : undefined}>{item.label}</span>
       {badge ? (
-        <>
-          <span aria-hidden className={cn("ml-auto rounded-full px-[7px] text-[11px] tabular-nums", badge.hot ? "bg-c1 font-bold text-on-rank" : "bg-card2 text-muted")}>{badge.text}</span>
-          <span className="sr-only">({badge.words})</span>
-        </>
+        folded ? (
+          <>
+            <span aria-hidden className={cn("absolute right-2 top-1.5 h-2 w-2 rounded-full", badge.hot ? "bg-accent" : "bg-side-muted")} />
+            <span className="sr-only">({badge.words})</span>
+          </>
+        ) : (
+          <>
+            <span aria-hidden className={cn("ml-auto rounded-full px-[7px] text-[11px] tabular-nums", badge.hot ? "bg-accent font-bold text-on-accent" : "bg-side-on text-side-muted")}>{badge.text}</span>
+            <span className="sr-only">({badge.words})</span>
+          </>
+        )
       ) : null}
     </NavLink>
   );
@@ -114,6 +119,12 @@ export function AppShell() {
   const { me, signOut } = useAuth();
   const { pathname } = useLocation();
   const [counts, setCounts] = useState<NavCounts | null>(null);
+  const [folded, setFolded] = useState(() => navFolded());
+  useEffect(() => {
+    const on = (e: Event) => setFolded(Boolean((e as CustomEvent<boolean>).detail));
+    window.addEventListener(NAV_EVENT, on);
+    return () => window.removeEventListener(NAV_EVENT, on);
+  }, []);
   // Refreshed when the section changes (e.g. after an import you move to Invoices) and when the tab gets focus,
   // not on every invoice opened; skipped on phones, where the sidebar is hidden (audit V8-05). A failure just hides the numbers.
   const section = pathname.split("/")[1] ?? "";
@@ -130,40 +141,38 @@ export function AppShell() {
     return () => { live = false; window.removeEventListener("focus", load); window.removeEventListener("nochase:refresh", load); };
   }, [section]);
   return (
-    <div className="grid min-h-full grid-cols-1 gap-2.5 p-2.5 md:grid-cols-[230px_minmax(0,1fr)]">
-      <aside className="hidden flex-col gap-1 rounded-[var(--radius-panel)] bg-panel px-4 py-5 md:flex" aria-label="Main navigation">
-        <div className="mb-6 px-1"><Logo /></div>
-        <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} badge={badgeFor(n.to, counts)} />)}</nav>
-        {/* Imports: their own highlighted section after the menu, one kind per page (viewers can't import). */}
+    <div className={cn("grid min-h-full grid-cols-1 gap-2.5 p-2.5", folded ? "md:grid-cols-[68px_minmax(0,1fr)]" : "md:grid-cols-[232px_minmax(0,1fr)]")}>
+      {/* Fixed while the page scrolls (D58); scrolls on its own if the window is short. */}
+      <aside className={cn("sticky top-2.5 hidden h-[calc(100vh-20px)] flex-col gap-1 overflow-y-auto rounded-[var(--radius-panel)] bg-side py-4 text-side-ink md:flex", folded ? "px-2" : "px-3")} aria-label="Main navigation">
+        <div className={cn("mb-5 flex items-center gap-2", folded ? "flex-col" : "justify-between px-1")}>
+          <Logo onDark markOnly={folded} />
+          <button type="button" onClick={() => setNavFolded(!folded)} aria-expanded={!folded}
+            aria-label={folded ? "Show the menu with labels" : "Fold the menu to icons"} title={folded ? "Show labels" : "Fold to icons"}
+            className="grid h-8 w-8 place-items-center rounded-lg text-side-muted hover:bg-side2 hover:text-side-ink">
+            {folded ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
+        </div>
+        <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} folded={folded} badge={badgeFor(n.to, counts)} />)}</nav>
+        {/* Imports: their own section after the menu, one kind per page (viewers can't import). */}
         {me?.membership?.role !== "viewer" ? (
-          <section aria-labelledby="nav-import" className="-mx-2 mt-4 rounded-xl bg-need px-1 py-2 shadow-[inset_0_0_0_1px_var(--color-need-line)]">
-            <h2 id="nav-import" className="px-2 pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-accent2">Import</h2>
+          <section aria-labelledby="nav-import" className={cn("mt-4 rounded-xl border border-side-line py-2", folded ? "px-0" : "-mx-1 px-1")}>
+            <h2 id="nav-import" className={cn("pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-side-gold", folded ? "sr-only" : "px-2")}>Import</h2>
             <nav className="flex flex-col gap-0.5" aria-label="Import">
-              {IMPORTS.map((n) => <Item key={n.to} item={n} badge={badgeFor(n.to, counts)} />)}
+              {IMPORTS.map((n) => <Item key={n.to} item={n} folded={folded} badge={badgeFor(n.to, counts)} />)}
             </nav>
           </section>
         ) : null}
-        <div className="mt-auto flex flex-col gap-0.5">
-          <div className="mb-2.5 rounded-xl bg-card p-3 text-[11px] text-muted">
-            <b className="mb-0.5 block text-xs text-ink">Demo mode</b>
-            Test inboxes and sandbox phones only. Synthetic data.
-          </div>
-          {me?.user.is_staff ? (
-            <NavLink to="/ops" className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}>
-              <Activity size={16} /> NoChase health
-            </NavLink>
+        <div className="mt-auto flex flex-col gap-0.5 pt-4">
+          {!folded ? (
+            <div className="mb-2.5 rounded-xl bg-side2 p-3 text-[11px] text-side-muted">
+              <b className="mb-0.5 block text-xs text-side-ink">Demo mode</b>
+              Test inboxes and sandbox phones only. Synthetic data.
+            </div>
           ) : null}
-          <NavLink to="/team" className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}>
-            <UserCog size={16} /> Team
-          </NavLink>
-          <NavLink
-            to="/settings"
-            className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}
-          >
-            <Settings size={16} /> Settings
-          </NavLink>
-          <button onClick={signOut} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted hover:text-ink">
-            <LogOut size={16} /> Log out
+          <Item item={{ to: "/settings", label: "Settings", icon: Settings, ready: true }} folded={folded} badge={null} end={false} />
+          <button onClick={signOut} title={folded ? "Log out" : undefined}
+            className={cn("flex items-center gap-2.5 rounded-lg py-2 text-left text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink", folded ? "justify-center" : "px-2.5")}>
+            <LogOut size={folded ? 18 : 16} /> <span className={folded ? "sr-only" : undefined}>Log out</span>
           </button>
         </div>
       </aside>
@@ -185,14 +194,11 @@ export function AppShell() {
             {me?.membership?.role !== "viewer" ? <NavLink to="/payments" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import payments</NavLink> : null}
             <NavLink to="/clients" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Clients</NavLink>
             <NavLink to="/replies" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Replies</NavLink>
-            <NavLink to="/audit" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Audit log</NavLink>
-            <NavLink to="/team" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Team</NavLink>
-            {me?.user.is_staff ? <NavLink to="/ops" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">NoChase health</NavLink> : null}
             <NavLink to="/settings" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
             <button onClick={signOut} className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
           </nav>
           <ThemeSwitch />
-          <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-c1 font-bold text-on-rank md:grid" aria-hidden title={me?.user.email ?? undefined}>
+          <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-ink font-bold text-panel md:grid" aria-hidden title={me?.user.email ?? undefined}>
             {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}
           </div>
         </header>

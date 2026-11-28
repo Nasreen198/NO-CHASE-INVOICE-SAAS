@@ -3,6 +3,6 @@ try {
   if (localStorage.getItem("nochase-theme") === "dark") {
     document.documentElement.dataset.theme = "dark";
     var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute("content", "#0b0b0c");
+    if (m) m.setAttribute("content", "#0b1020");
   }
 } catch (e) { /* private window: stay light */ }
