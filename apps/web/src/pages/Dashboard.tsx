@@ -159,7 +159,7 @@ export function Dashboard() {
           <CurrencyChips list={figList} value={cur} onChange={setFigCur} label="Currency for the key figures and money coming in" />
         </div>
       ) : null}
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2.5 min-[520px]:grid-cols-2 lg:grid-cols-4">
         <Kpi title={`Outstanding (${conv ? `in ${home}` : cur})`} value={data ? `${approx}${fmt(homeTotal, cur, figExp)}` : "–"}
           note={!data ? errors.outstanding ?? "Loading…" : conv ? `${conv.invoices} invoice${conv.invoices === 1 ? "" : "s"}${ownTotals.length > 1 ? ` in ${ownTotals.length} currencies` : ""}`
             : `${homeRow?.invoices ?? 0} invoice${homeRow?.invoices === 1 ? "" : "s"}${others ? ` · ${others} other currenc${others === 1 ? "y" : "ies"} (switch above)` : ""}`}
@@ -366,9 +366,9 @@ export function Dashboard() {
         <Panel className="lg:col-span-3">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
             <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />Money coming in ({recConv ? `≈ ${home}` : recCurrency})</h2>
-            <label className="flex items-center gap-3 rounded-[10px] bg-card px-3 py-1.5 text-xs text-muted">
+            <label className="flex min-w-0 max-w-full items-center gap-3 rounded-[10px] bg-card px-3 py-1.5 text-xs text-muted">
               <span className="whitespace-nowrap">Show the last <b className="inline-block min-w-[52px] text-ink">{days} days</b></span>
-              <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-32 accent-[var(--color-c4)] sm:w-44" aria-label="Number of days to show (also sets the Received figure)" />
+              <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-24 min-w-0 flex-1 accent-[var(--color-accent)] sm:w-44 sm:flex-none" aria-label="Number of days to show (also sets the Received figure)" />
             </label>
           </div>
           {errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load payments: {errors.overview}</p> : null}

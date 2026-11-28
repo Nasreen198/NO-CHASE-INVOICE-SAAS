@@ -67,7 +67,7 @@ export function ActivityRow() {
   const latest = a?.latest_reply ?? null;
   const gmail = latest ? gmailSearchUrl(latest.contact_email, latest.invoice_numbers, me?.business?.reply_to_email) : null;
   return (
-    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+    <div className="grid grid-cols-1 gap-2.5 min-[520px]:grid-cols-2 lg:grid-cols-4">
       <Card title="Reminders sent (last 7 days)" value={a ? String(a.week.sent) : "–"}
         note={note(a ? (a.week.blocked ? `${a.week.blocked} more stopped by the final check` : "emails sent after approval") : "")} />
       <Card title="Paid after a reminder" value={p ? (p.reminded ? `${p.paid} of ${p.reminded}` : "–") : "–"}

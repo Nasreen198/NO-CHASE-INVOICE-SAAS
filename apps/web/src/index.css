@@ -94,3 +94,10 @@ body {
   transition: background-color .2s, color .2s;
 }
 :focus-visible { outline: 2px solid var(--color-accent2); outline-offset: 2px; } /* 3:1+ on every background (WCAG 1.4.11) */
+
+/* A grid with no column setting gets one column that may shrink below its content's width, so a wide chart or long
+   word can't push the page sideways on a phone (the side menu now stays visible on phones too). Grids that set their
+   own columns (grid-cols-*) win, because utilities come after the base layer. */
+@layer base {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}

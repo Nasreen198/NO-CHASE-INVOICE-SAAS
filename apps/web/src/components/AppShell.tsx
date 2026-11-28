@@ -120,19 +120,37 @@ export function AppShell() {
   const { pathname } = useLocation();
   const [counts, setCounts] = useState<NavCounts | null>(null);
   const [folded, setFolded] = useState(() => navFolded());
+  // Phones (< 768 px): the same side menu, folded to icons by default (Nasreen, 2026-11-29: "the navigation should be
+  // side as laptop one… foldable"). Unfolding there slides the full menu over the page; a link, a tap outside or Esc
+  // folds it again. That choice isn't remembered: the saved setting is for tablets and laptops.
+  const [narrow, setNarrow] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 767px)").matches);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     const on = (e: Event) => setFolded(Boolean((e as CustomEvent<boolean>).detail));
     window.addEventListener(NAV_EVENT, on);
-    return () => window.removeEventListener(NAV_EVENT, on);
+    if (typeof window.matchMedia !== "function") return () => window.removeEventListener(NAV_EVENT, on);
+    const mq = window.matchMedia("(max-width: 767px)");
+    const onMq = () => { setNarrow(mq.matches); setOpen(false); };
+    mq.addEventListener?.("change", onMq);
+    return () => { window.removeEventListener(NAV_EVENT, on); mq.removeEventListener?.("change", onMq); };
   }, []);
+  useEffect(() => { setOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
+  const iconsOnly = narrow ? !open : folded;
+  const overlay = narrow && open;
+  const toggle = () => (narrow ? setOpen(!open) : setNavFolded(!folded));
+
   // Refreshed when the section changes (e.g. after an import you move to Invoices) and when the tab gets focus,
-  // not on every invoice opened; skipped on phones, where the sidebar is hidden (audit V8-05). A failure just hides the numbers.
+  // not on every invoice opened. A failure just hides the numbers.
   const section = pathname.split("/")[1] ?? "";
   useEffect(() => {
     let live = true;
-    const wide = () => typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 768px)").matches;
     const load = () => {
-      if (!wide()) return;
       api<NavCounts>("/nav-counts").then((c) => { if (live) setCounts(c); }).catch(() => { if (live) setCounts(null); });
     };
     load();
@@ -141,62 +159,55 @@ export function AppShell() {
     return () => { live = false; window.removeEventListener("focus", load); window.removeEventListener("nochase:refresh", load); };
   }, [section]);
   return (
-    <div className={cn("grid min-h-full grid-cols-1 gap-2.5 p-2.5", folded ? "md:grid-cols-[68px_minmax(0,1fr)]" : "md:grid-cols-[232px_minmax(0,1fr)]")}>
+    <div className={cn("grid min-h-full gap-2.5 p-2.5", narrow ? "grid-cols-[56px_minmax(0,1fr)]" : folded ? "grid-cols-[68px_minmax(0,1fr)]" : "grid-cols-[232px_minmax(0,1fr)]")}>
+      {/* Phones: keeps the folded menu's place in the layout while the full menu slides over the page. */}
+      {overlay ? <div aria-hidden /> : null}
+      {overlay ? <button type="button" aria-label="Close the menu" onClick={() => setOpen(false)} className="fixed inset-0 z-30 cursor-default bg-black/40" /> : null}
       {/* Fixed while the page scrolls (D58); scrolls on its own if the window is short. */}
-      <aside className={cn("sticky top-2.5 hidden h-[calc(100vh-20px)] flex-col gap-1 overflow-y-auto rounded-[var(--radius-panel)] bg-side py-4 text-side-ink md:flex", folded ? "px-2" : "px-3")} aria-label="Main navigation">
-        <div className={cn("mb-5 flex items-center gap-2", folded ? "flex-col" : "justify-between px-1")}>
-          <Logo onDark markOnly={folded} />
-          <button type="button" onClick={() => setNavFolded(!folded)} aria-expanded={!folded}
-            aria-label={folded ? "Show the menu with labels" : "Fold the menu to icons"} title={folded ? "Show labels" : "Fold to icons"}
+      <aside className={cn("flex flex-col gap-1 overflow-y-auto rounded-[var(--radius-panel)] bg-side py-4 text-side-ink",
+        overlay ? "fixed left-2.5 top-2.5 z-40 h-[calc(100vh-20px)] w-[248px] px-3 shadow-2xl" : "sticky top-2.5 h-[calc(100vh-20px)]",
+        !overlay && (iconsOnly ? (narrow ? "px-1.5" : "px-2") : "px-3"))} aria-label="Main navigation">
+        <div className={cn("mb-5 flex items-center gap-2", iconsOnly ? "flex-col" : "justify-between px-1")}>
+          <Logo onDark markOnly={iconsOnly} size={narrow && iconsOnly ? 28 : 30} />
+          <button type="button" onClick={toggle} aria-expanded={!iconsOnly}
+            aria-label={iconsOnly ? "Show the menu with labels" : "Fold the menu to icons"} title={iconsOnly ? "Show labels" : "Fold to icons"}
             className="grid h-8 w-8 place-items-center rounded-lg text-side-muted hover:bg-side2 hover:text-side-ink">
-            {folded ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            {iconsOnly ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
           </button>
         </div>
-        <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} folded={folded} badge={badgeFor(n.to, counts)} />)}</nav>
+        <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} folded={iconsOnly} badge={badgeFor(n.to, counts)} />)}</nav>
         {/* Imports: their own section after the menu, one kind per page (viewers can't import). */}
         {me?.membership?.role !== "viewer" ? (
-          <section aria-labelledby="nav-import" className={cn("mt-4 rounded-xl border border-side-line py-2", folded ? "px-0" : "-mx-1 px-1")}>
-            <h2 id="nav-import" className={cn("pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-side-gold", folded ? "sr-only" : "px-2")}>Import</h2>
+          <section aria-labelledby="nav-import" className={cn("mt-4 rounded-xl border border-side-line py-2", iconsOnly ? "px-0" : "-mx-1 px-1")}>
+            <h2 id="nav-import" className={cn("pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-side-gold", iconsOnly ? "sr-only" : "px-2")}>Import</h2>
             <nav className="flex flex-col gap-0.5" aria-label="Import">
-              {IMPORTS.map((n) => <Item key={n.to} item={n} folded={folded} badge={badgeFor(n.to, counts)} />)}
+              {IMPORTS.map((n) => <Item key={n.to} item={n} folded={iconsOnly} badge={badgeFor(n.to, counts)} />)}
             </nav>
           </section>
         ) : null}
         <div className="mt-auto flex flex-col gap-0.5 pt-4">
-          {!folded ? (
+          {!iconsOnly ? (
             <div className="mb-2.5 rounded-xl bg-side2 p-3 text-[11px] text-side-muted">
               <b className="mb-0.5 block text-xs text-side-ink">Demo mode</b>
               Test inboxes and sandbox phones only. Synthetic data.
             </div>
           ) : null}
-          <Item item={{ to: "/settings", label: "Settings", icon: Settings, ready: true }} folded={folded} badge={null} end={false} />
-          <button onClick={signOut} title={folded ? "Log out" : undefined}
-            className={cn("flex items-center gap-2.5 rounded-lg py-2 text-left text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink", folded ? "justify-center" : "px-2.5")}>
-            <LogOut size={folded ? 18 : 16} /> <span className={folded ? "sr-only" : undefined}>Log out</span>
+          <Item item={{ to: "/settings", label: "Settings", icon: Settings, ready: true }} folded={iconsOnly} badge={null} end={false} />
+          <button onClick={signOut} title={iconsOnly ? "Log out" : undefined}
+            className={cn("flex items-center gap-2.5 rounded-lg py-2 text-left text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink", iconsOnly ? "justify-center" : "px-2.5")}>
+            <LogOut size={iconsOnly ? 18 : 16} /> <span className={iconsOnly ? "sr-only" : undefined}>Log out</span>
           </button>
         </div>
       </aside>
       {/* Capped at 1600 px so fields and cards stay readable on very wide screens (audit P4). */}
       <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-[60%] flex-1">
             <h1 className="truncate text-[17px] font-semibold">{greeting(me?.business?.time_zone)}</h1>
             <p className="truncate text-xs text-muted">
-              {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" · ")}
+              {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" \u00b7 ")}
             </p>
           </div>
-          {/* Phones: the menu gets its own full-width row under the title, with 36 px tall buttons. */}
-          {/* Wraps onto a second row on narrow phones so every item (incl. Log out) stays visible. */}
-          <nav className="flex w-full flex-wrap gap-2 md:hidden" aria-label="Mobile navigation">
-            <NavLink to="/" end className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Dashboard</NavLink>
-            <NavLink to="/invoices" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Invoices</NavLink>
-            {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import invoices</NavLink> : null}
-            {me?.membership?.role !== "viewer" ? <NavLink to="/payments" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import payments</NavLink> : null}
-            <NavLink to="/clients" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Clients</NavLink>
-            <NavLink to="/replies" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Replies</NavLink>
-            <NavLink to="/settings" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
-            <button onClick={signOut} className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
-          </nav>
           <ThemeSwitch />
           <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-ink font-bold text-panel md:grid" aria-hidden title={me?.user.email ?? undefined}>
             {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}
