@@ -245,3 +245,14 @@ Every issue marked **Fixed** above. Database fixes are in `20261127002300_m7_aud
 3. Read-only checks on the live site.
 4. Merge to `main`.
 5. Confirm the demo business has a **reply-to email**, otherwise sending is refused.
+
+## Rollout (2026-11-28)
+Parts A and C are live. Part B (WhatsApp) stays deferred.
+1. **Backup of demo** before any change: 331 rows; restore check PASS (39 links).
+2. **Migrations 2200 and 2300 applied to demo** after the full suite passed on test (438/438). Demo and test now have identical migrations and the same 56 policies; the browser can't write to `ai_calls`.
+3. **Function deployed by Nasreen:** test, then demo. Test checked as a synthetic user: business created, `/me` returns the reply-to field, `/clients/overview` 200, `/responses/suggest` 503 `ai_off` (no AI key yet, as expected).
+4. **Demo read-only checks:** health 200; new routes ask for sign-in; `ai_take_slot` and `ai_call_result` present; job queue empty; last daily check (01:30 UTC) succeeded; the demo business **has a reply-to email** set.
+5. **Merged to `main`** (2eb6142). Cloudflare Pages served the new build about a minute later (new sign-in text live).
+6. **Test project cleaned:** `scripts/cleanup-test-data.mjs` removed 572 old test businesses and 1,044 test sign-ins in total.
+
+Still open: WhatsApp (D50, Razeen's OK), the AI key (AS-10) and its free-route check (V7-09), D48's invite option, and D54 (Razeen's feature list, next to plan).
