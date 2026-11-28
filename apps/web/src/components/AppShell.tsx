@@ -5,7 +5,7 @@ import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
 import { cn } from "../lib/cn";
-import { applyTheme, storedTheme, type Theme } from "../lib/theme";
+import { applyTheme, storedTheme, THEME_EVENT, type Theme } from "../lib/theme";
 import { NAV_EVENT, navFolded, setNavFolded } from "../lib/nav";
 import { Logo } from "./Logo";
 
@@ -28,12 +28,48 @@ function today(timeZone: string | undefined) {
 }
 
 /** Light/dark switch (design v7). Light is the default; the choice is remembered in this browser. */
-export function ThemeSwitch() {
+function useTheme(): [Theme, (t: Theme) => void] {
   const [theme, setTheme] = useState<Theme>(() => storedTheme());
   useEffect(() => { applyTheme(theme, false); }, [theme]);
-  const pick = (t: Theme) => { setTheme(t); applyTheme(t); };
+  useEffect(() => {
+    const on = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
+    window.addEventListener(THEME_EVENT, on);
+    return () => window.removeEventListener(THEME_EVENT, on);
+  }, []);
+  return [theme, (t: Theme) => { setTheme(t); applyTheme(t); }];
+}
+
+/** Light/dark in the side menu (Nasreen, 2026-11-29). Folded: one button that switches to the other theme. */
+function SideThemeSwitch({ iconsOnly }: { iconsOnly: boolean }) {
+  const [theme, pick] = useTheme();
+  if (iconsOnly) {
+    const next = theme === "light" ? "dark" : "light";
+    return (
+      <button type="button" onClick={() => pick(next)} title={next === "dark" ? "Dark theme" : "Light theme"}
+        aria-label={next === "dark" ? "Switch to the dark theme" : "Switch to the light theme"}
+        className="flex justify-center rounded-lg py-2 text-side-muted hover:bg-side2 hover:text-side-ink">
+        {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+      </button>
+    );
+  }
   return (
-    <div className="ml-auto flex rounded-[10px] bg-card p-[3px]" role="group" aria-label="Colour theme">
+    <div className="mb-1 flex rounded-[10px] bg-side2 p-[3px]" role="group" aria-label="Colour theme">
+      {(["light", "dark"] as const).map((t) => (
+        <button key={t} type="button" aria-pressed={theme === t} onClick={() => pick(t)}
+          className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs text-side-muted hover:text-side-ink",
+            theme === t && "bg-side-on font-semibold text-side-gold hover:text-side-gold")}>
+          {t === "light" ? <Sun size={13} /> : <Moon size={13} />} {t === "light" ? "Light" : "Dark"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ThemeSwitch() {
+  const [theme, pickTheme] = useTheme();
+  const pick = pickTheme;
+  return (
+    <div className="flex rounded-[10px] bg-card p-[3px]" role="group" aria-label="Colour theme">
       {(["light", "dark"] as const).map((t) => (
         <button
           key={t}
@@ -192,6 +228,7 @@ export function AppShell() {
               Test inboxes and sandbox phones only. Synthetic data.
             </div>
           ) : null}
+          <SideThemeSwitch iconsOnly={iconsOnly} />
           <Item item={{ to: "/settings", label: "Settings", icon: Settings, ready: true }} folded={iconsOnly} badge={null} end={false} />
           <button onClick={signOut} title={iconsOnly ? "Log out" : undefined}
             className={cn("flex items-center gap-2.5 rounded-lg py-2 text-left text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink", iconsOnly ? "justify-center" : "px-2.5")}>
@@ -202,13 +239,12 @@ export function AppShell() {
       {/* Capped at 1600 px so fields and cards stay readable on very wide screens (audit P4). */}
       <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
-          <div className="min-w-[60%] flex-1">
+          <div className="min-w-0 flex-1">
             <h1 className="truncate text-[17px] font-semibold">{greeting(me?.business?.time_zone)}</h1>
             <p className="truncate text-xs text-muted">
               {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" \u00b7 ")}
             </p>
           </div>
-          <ThemeSwitch />
           <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-ink font-bold text-panel md:grid" aria-hidden title={me?.user.email ?? undefined}>
             {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}
           </div>

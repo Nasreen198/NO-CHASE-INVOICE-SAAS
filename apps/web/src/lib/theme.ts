@@ -10,8 +10,12 @@ export function storedTheme(): Theme {
   }
 }
 
+export const THEME_EVENT = "nochase:theme";
+
 export function applyTheme(t: Theme, remember = true) {
+  const changed = document.documentElement.dataset.theme !== t;
   document.documentElement.dataset.theme = t;
+  if (changed) window.dispatchEvent(new CustomEvent(THEME_EVENT, { detail: t }));
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "dark" ? "#0b1020" : "#f6f5f0");
   if (remember) {
     try { localStorage.setItem(KEY, t); } catch { /* private window: still works for this visit */ }
