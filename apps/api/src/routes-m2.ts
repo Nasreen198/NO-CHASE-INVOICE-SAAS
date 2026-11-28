@@ -4,6 +4,8 @@
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Tx } from "./db.js";
+import { homeConversion } from "./fx-home.js";
+import { FX_SOURCE_URL } from "./fx.js";
 import { ApiError } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { csvCell } from "./csv.js";
@@ -253,7 +255,7 @@ export function registerM2(app: FastifyInstance, h: M2Helpers) {
     }),
   );
 
-  // ---- dashboard: outstanding by age, per currency (never summed across currencies, no FX) ----
+  // ---- dashboard: outstanding by age, per currency; plus a display-only conversion into the home currency (M8) ----
   // Open invoices with a positive balance; age = days past due in the business's time zone (due today = not due).
   app.get("/dashboard/outstanding", async (req) =>
     asUser(req, async (tx, _user, m) => {
@@ -295,7 +297,29 @@ export function registerM2(app: FastifyInstance, h: M2Helpers) {
           buckets: Object.fromEntries(Object.entries(c.buckets).map(([k, v]) => [k, { total_minor: v.total.toString(), invoices: v.invoices }])),
         }));
       const { rows: count } = await tx.query<{ n: number }>("select count(*)::int as n from public.invoices where business_id = $1", [mm.businessId]);
-      return { today: biz[0]!.today, home_currency: home, invoice_count: count[0]!.n, currencies: list };
+      // M8 (CHG-20): the same figures converted into the home currency, for display only (each bucket converted on its
+      // own, the total is the sum of the converted buckets so they always add up). Without usable rates: null + reason.
+      const conv = await homeConversion(tx, home, biz[0]!.today);
+      let converted: Record<string, unknown>;
+      if (!conv.ok) converted = { available: false, reason: conv.reason, rates_as_of: conv.day };
+      else {
+        const buckets = Object.fromEntries(BUCKETS.map((k) => [k, 0n])) as Record<string, bigint>;
+        const notConverted: string[] = [];
+        let invoices = 0;
+        for (const c of byCur.values()) {
+          const parts = BUCKETS.map((k) => conv.to(c.buckets[k]!.total, c.currency, c.exponent));
+          if (parts.some((x) => x === null)) { notConverted.push(c.currency); continue; }
+          BUCKETS.forEach((k, i) => { buckets[k]! += parts[i]!; });
+          invoices += c.invoices;
+        }
+        converted = {
+          available: true, home_currency: home, exponent: conv.exponent, rates_as_of: conv.day, source: conv.source, source_url: FX_SOURCE_URL,
+          total_minor: Object.values(buckets).reduce((a, b) => a + b, 0n).toString(), invoices,
+          buckets: Object.fromEntries(Object.entries(buckets).map(([k, v]) => [k, v.toString()])),
+          not_converted: notConverted.sort(),
+        };
+      }
+      return { today: biz[0]!.today, home_currency: home, invoice_count: count[0]!.n, currencies: list, converted };
     }),
   );
 

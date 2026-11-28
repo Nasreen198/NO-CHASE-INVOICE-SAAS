@@ -3,12 +3,14 @@
  * - invoice counts by status group (counts, so currencies never mix);
  * - average days late across overdue open invoices;
  * - money received per day for the last 90 days, per currency (payments minus reversals; credit notes are not money).
- * Amounts stay in minor units per currency and are never summed across currencies or converted.
+ * Amounts stay in minor units per currency; `received_converted` adds a display-only conversion into the home currency (M8, CHG-20).
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Tx } from "./db.js";
 import { businessContext, evaluateInvoices } from "./status.js";
 import { addDays, daysBetween } from "./rules.js";
+import { homeConversion } from "./fx-home.js";
+import { FX_SOURCE_URL } from "./fx.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -102,9 +104,29 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
         .sort((a, b) => (a.currency === home ? -1 : b.currency === home ? 1 : a.currency.localeCompare(b.currency)))
         .map((c) => ({ ...c, total_minor: c.total_minor.toString() }));
 
+      // M8 (CHG-20): money received per day converted into the home currency (display only).
+      const conv = await homeConversion(tx, home, ctx.today);
+      let received_converted: Record<string, unknown>;
+      if (!conv.ok) received_converted = { available: false, reason: conv.reason, rates_as_of: conv.day };
+      else {
+        const perDay = new Map<string, bigint>();
+        const notConverted = new Set<string>();
+        for (const r of rows) {
+          const v = conv.to(BigInt(r.amount), r.currency, r.exponent);
+          if (v === null) { notConverted.add(r.currency); continue; }
+          perDay.set(r.paid_on, (perDay.get(r.paid_on) ?? 0n) + v);
+        }
+        const days = [...perDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, v]) => ({ date, amount_minor: v.toString() }));
+        received_converted = {
+          available: true, home_currency: home, exponent: conv.exponent, rates_as_of: conv.day, source: conv.source, source_url: FX_SOURCE_URL,
+          total_minor: [...perDay.values()].reduce((a, b) => a + b, 0n).toString(), days, not_converted: [...notConverted].sort(),
+        };
+      }
+
       return {
         today: ctx.today,
         home_currency: home,
+        received_converted,
         status_counts: counts,
         status_items,
         avg_days_late: lateN ? Math.round(lateSum / lateN) : null,
