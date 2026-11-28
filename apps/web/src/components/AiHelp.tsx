@@ -5,19 +5,20 @@ import { api, ApiError, type ReplyCategory } from "../lib/api";
 
 /** What the AI suggests for a pasted reply (FR-17 P1). Every field may be empty; the person decides. */
 export interface ReplySuggestion {
-  category: ReplyCategory | null; quote: string | null; promise_date: string | null; promise_amount: string | null;
+  category: ReplyCategory | null; possible_opt_out?: boolean; quote: string | null; promise_date: string | null; promise_amount: string | null;
   until: string | null; dispute_reason: string | null; summary: string | null;
 }
 
 /** AI messages that mean "do it by hand" are shown as information, not as an error. */
-const AI_INFO = new Set(["ai_off", "ai_limit", "ai_unavailable", "ai_changed_facts"]);
+const AI_INFO = new Set(["ai_off", "ai_limit", "ai_unavailable", "ai_changed_facts", "rate_limited"]);
 const note = (e: unknown, fallback: string) => (e instanceof ApiError ? { info: AI_INFO.has(e.code), text: e.message } : { info: false, text: fallback });
 
 /**
  * "Paste the client's reply" + "Suggest with AI" (FR-17 P1). Contact details and long numbers are removed before
  * anything leaves NoChase; the suggestion only fills the form below, and the person saves it.
  */
-export function AiReplySuggest({ onSuggest }: { onSuggest: (s: ReplySuggestion) => void }) {
+/** customerId: lets the AI see this client's open balances and today's date (no names), to work out "half" or "the 20th". */
+export function AiReplySuggest({ onSuggest, customerId }: { onSuggest: (s: ReplySuggestion) => void; customerId?: string }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ info: boolean; text: string } | null>(null);
@@ -26,12 +27,15 @@ export function AiReplySuggest({ onSuggest }: { onSuggest: (s: ReplySuggestion) 
   async function suggest() {
     setBusy(true); setMsg(null); setQuote(null);
     try {
-      const r = await api<{ suggestion: ReplySuggestion }>("/responses/suggest", { method: "POST", body: { text } });
+      const r = await api<{ suggestion: ReplySuggestion }>("/responses/suggest", { method: "POST", body: customerId ? { text, customer_id: customerId } : { text } });
       onSuggest(r.suggestion);
       setQuote(r.suggestion.quote);
-      setMsg(r.suggestion.category
-        ? { info: true, text: "Suggestion filled in below. Check it before saving." }
-        : { info: true, text: "The AI wasn't sure. Choose the details yourself." });
+      setMsg(r.suggestion.possible_opt_out
+        // stopping reminders is final for this contact, so it is never chosen for the person
+        ? { info: true, text: "The AI thinks the client asked to stop reminders. If that's right, choose \"Asked to stop reminders\" yourself." }
+        : r.suggestion.category
+          ? { info: true, text: "Suggestion filled in below (it replaces earlier suggested details). Check it before saving." }
+          : { info: true, text: "The AI wasn't sure. Choose the details yourself." });
     } catch (e) {
       setMsg(note(e, "AI help didn't work. Choose the details yourself."));
     } finally {
@@ -42,7 +46,7 @@ export function AiReplySuggest({ onSuggest }: { onSuggest: (s: ReplySuggestion) 
   return (
     <div className="rounded-lg bg-panel p-3 sm:col-span-2">
       <label htmlFor="ai-reply" className="text-xs font-medium text-muted">Paste the client's reply (optional, for an AI suggestion)</label>
-      <textarea id="ai-reply" rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
+      <textarea autoFocus id="ai-reply" rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
         className="mt-1.5 w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2"
         placeholder="e.g. Thanks for the reminder, we will pay half by 5 December." />
       <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -64,7 +68,13 @@ export function AiReplySuggest({ onSuggest }: { onSuggest: (s: ReplySuggestion) 
  * can only change the words around them; the result is fact-checked. "Use this wording" only fills the message box:
  * the person still presses "Save and re-check".
  */
-export function AiWording({ reminderId, onUse }: { reminderId: string; onUse: (body: string) => void }) {
+export function AiWording({ reminderId, onUse, dirty = false, onStale }: {
+  reminderId: string; onUse: (body: string) => void;
+  /** unsaved edits in the message box: the AI works from the SAVED text, so save first (audit W1) */
+  dirty?: boolean;
+  /** the draft changed elsewhere (409 not_editable): reload it */
+  onStale?: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [proposal, setProposal] = useState<{ body: string; ok: boolean; problems: string[] } | null>(null);
   const [msg, setMsg] = useState<{ info: boolean; text: string } | null>(null);
@@ -75,6 +85,7 @@ export function AiWording({ reminderId, onUse }: { reminderId: string; onUse: (b
       const r = await api<{ body: string; checks: { ok: boolean; problems: string[] } }>(`/reminders/${reminderId}/reword`, { method: "POST", body: {} });
       setProposal({ body: r.body, ok: r.checks.ok, problems: r.checks.problems });
     } catch (e) {
+      if (e instanceof ApiError && e.code === "not_editable") onStale?.();
       setMsg(note(e, "AI help didn't work. Your wording stays as it is."));
     } finally {
       setBusy(false);
@@ -84,13 +95,19 @@ export function AiWording({ reminderId, onUse }: { reminderId: string; onUse: (b
   return (
     <div className="mt-3 rounded-xl bg-card p-3 text-[12.5px]">
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => void suggest()}>
+        <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={busy || dirty} onClick={() => void suggest()}>
           <Sparkles size={13} aria-hidden /> {busy ? "Writing…" : "Suggest friendlier wording (AI)"}
         </Button>
-        <span className="text-[11px] text-dim">Names, amounts, dates and invoice numbers are locked: the AI can't change them.</span>
+        <span className="text-[11px] text-dim">
+          {dirty ? "Save your changes first: the AI works from the saved text." : "Names, amounts, dates and invoice numbers are locked: the AI can't change them."}
+        </span>
       </div>
+      {/* only a short status is announced; the suggested email itself is not read out (audit W12) */}
       <div aria-live="polite">
         {msg ? <p className={msg.info ? "mt-2 text-muted" : "mt-2 font-semibold text-accent2"}>{msg.text}</p> : null}
+        {proposal ? <p className="sr-only">Suggested wording ready below.</p> : null}
+      </div>
+      <div>
         {proposal ? (
           <div className="mt-3">
             <p className="mb-1 font-semibold">Suggested wording</p>

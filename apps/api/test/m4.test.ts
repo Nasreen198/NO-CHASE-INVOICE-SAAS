@@ -271,7 +271,9 @@ describe("Milestone 4 audit fixes (V4-xx)", () => {
     // "Payments are up to date" is a write: it re-checks open drafts.
     await call(member, "POST", "/payments/up-to-date", {});
     expect((await call(member, "GET", `/reminders/${d.id}`)).json().facts_changed).toBeNull();
-  });
+    // 60 s: the local API makes ~75 round trips to the remote test database here (re-checking every open draft);
+    // at ~210 ms each from this PC that is ~16 s on its own. On Edge, next to the database, it takes well under a second.
+  }, 60_000);
 
   it("V4-10: a contact shared with another client asks for confirmation", async () => {
     const d = (await generate(member, "Share One Co")).json();

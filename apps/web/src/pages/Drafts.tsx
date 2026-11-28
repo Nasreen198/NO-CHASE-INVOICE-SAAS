@@ -235,7 +235,7 @@ export function DraftReview() {
           </Field>
         </div>
         {/* FR-12 P1: AI wording; only fills the box, the person saves */}
-        {open && canWrite && (d.status === "draft" || d.status === "blocked") ? <AiWording reminderId={d.id} onUse={(b) => { setBody(b); setNotice(null); }} /> : null}
+        {open && canWrite && (d.status === "draft" || d.status === "blocked") ? <AiWording key={d.id} reminderId={d.id} dirty={dirty} onStale={() => void load()} onUse={(b) => { setBody(b); setNotice(null); }} /> : null}
         <div className="mt-3 rounded-xl bg-card p-3 text-[12.5px]" aria-live="polite">
           <p className="mb-1 font-semibold">Checks</p>
           {d.checks?.ok ? <p className="text-ok">Every amount, date and invoice matches your records; no forbidden wording or links.</p> : (

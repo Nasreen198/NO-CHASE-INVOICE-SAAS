@@ -195,15 +195,17 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     return { kind: "conflict", code: "facts_changed", message: "The facts changed after approval (for example a payment). A new draft was prepared: review and approve it.", newDraftId: newId };
   }
 
-  // 2b. A reply-to address is required: without it, the client's reply would go to the sending service's address and
-  //     nobody would see it (M7 gap #1). Stays approved, nothing sent.
+  // 3. Test inboxes only: the backend allowlist (REQ-SAFE-001, AT-F9-02).
+  if (!cfg.allowlist.includes(r.recipient.toLowerCase())) return block("Live sending not enabled: only test inboxes can receive emails in the demo");
+
+  // 3b. A reply-to address is required: without it, the client's reply would go to the sending service's address and
+  //     nobody would see it (M7 gap #1). Stays approved, nothing sent. After the allowlist, so a recipient who may
+  //     never receive email is "blocked" first (audit M7-15).
   const { rows: rt } = await tx.query<{ reply_to_email: string | null }>("select reply_to_email from public.businesses where id = $1", [businessId]);
   if (!rt[0]?.reply_to_email?.trim()) {
     return wait("No reply-to email is set (Settings → Reply-to email), so the client's reply would be lost. Nothing was sent: add it, then press Send again.");
   }
 
-  // 3. Test inboxes only: the backend allowlist (REQ-SAFE-001, AT-F9-02).
-  if (!cfg.allowlist.includes(r.recipient.toLowerCase())) return block("Live sending not enabled: only test inboxes can receive emails in the demo");
 
   // 4. Kill switch (FR-22 AC2): stays queued, nothing sent.
   const { rows: biz } = await tx.query<{ name: string; reply_to_email: string | null; sending_enabled: boolean }>(
@@ -239,7 +241,7 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
   await tx.query("update public.reminders set status = 'queued', block_reason = 'Sending…', updated_at = now() where id = $1", [id]);
   return {
     kind: "send", deliveryId, invoiceIds: invIds,
-    email: { fromName: biz[0]!.name, replyTo: biz[0]!.reply_to_email, to: r.recipient, subject: r.subject, text: r.body, idempotencyKey: key },
+    email: { fromName: biz[0]!.name, replyTo: biz[0]!.reply_to_email?.trim() || null, to: r.recipient, subject: r.subject, text: r.body, idempotencyKey: key },
   };
 }
 

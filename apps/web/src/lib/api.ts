@@ -241,7 +241,7 @@ export interface OpsRow {
  */
 export function gmailSearchUrl(email: string | null, invoiceNumbers: string[] = [], mailbox?: string | null): string | null {
   // Gmail's {a b c} means "any of these": emails to or from the client, or mentioning one of the invoice numbers.
-  const terms = [...(email ? [`from:${email}`, `to:${email}`] : []), ...invoiceNumbers.map((n) => `"${n.replace(/"/g, "")}"`)];
+  const terms = [...(email ? [`from:${email}`, `to:${email}`] : []), ...invoiceNumbers.slice(0, 10).map((n) => `"${n.replace(/"/g, "")}"`)]; // at most 10 invoice numbers (audit W17)
   if (!terms.length) return null;
   const q = terms.length === 1 ? terms[0]! : `{${terms.join(" ")}}`;
   const account = mailbox?.trim() ? `?authuser=${encodeURIComponent(mailbox.trim())}` : "u/0/";

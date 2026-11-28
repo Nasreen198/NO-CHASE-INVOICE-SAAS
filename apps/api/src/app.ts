@@ -128,7 +128,11 @@ async function loadMembership(tx: Tx): Promise<Membership | null> {
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: process.env.NODE_ENV === "test" ? false : { level: process.env.LOG_LEVEL ?? "info" },
+    // Request logs keep the path only: query strings (e.g. a client search ?q=<name>) are never logged (audit M7-17).
+    logger: process.env.NODE_ENV === "test" ? false : {
+      level: process.env.LOG_LEVEL ?? "info",
+      serializers: { req: (r: { method?: string; url?: string; id?: string }) => ({ method: r.method, url: (r.url ?? "").split("?")[0], id: r.id }) },
+    },
     trustProxy: false,
     bodyLimit: 64 * 1024,
     ...(deps.stripPrefix ? { rewriteUrl: (req: { url?: string }) => { const u = (req.url ?? "/").replace(deps.stripPrefix!, ""); return u.startsWith("/") ? u : `/${u}`; } } : {}),

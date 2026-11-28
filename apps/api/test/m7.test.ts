@@ -32,7 +32,7 @@ beforeAll(async () => {
   const st = localStack();
   db = createPool(st.apiDbUrl);
   owner = ownerPool();
-  const base = { db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000, email: { provider: new FakeEmail(), allowlist: [], dailyLimit: 100 } };
+  const base = { db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000, email: { provider: new FakeEmail(), allowlist: ["ap@acme.example.com"], dailyLimit: 100 } };
   app = await buildApp({ ...base, ai: { provider: ai } });
   noAi = await buildApp(base);
   await Promise.all([app.ready(), noAi.ready()]);
@@ -106,15 +106,21 @@ describe("M7-T12/T13 / FR-17: AI suggests what a reply means", () => {
   it("M7-T12: what goes to the AI has no email or long number; the suggestion comes back; nothing is changed", async () => {
     ai.answer = (_s, u) => JSON.stringify({ category: "promise", quote: "We will pay half by 2026-12-05.", promise_date: "2026-12-05", promise_amount: "5000.00", summary: u.includes("[email]") ? "Will pay half by 5 Dec" : "?" });
     const before = (await owner.query("select (select count(*) from customer_responses where business_id = $1)::int r, (select count(*) from promises where business_id = $1)::int p", [biz])).rows[0];
-    const r = await call(member, "POST", "/responses/suggest", { text: reply });
+    const r = await call(member, "POST", "/responses/suggest", { text: reply, customer_id: await customerId(biz, "Acme Studio") });
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json().suggestion).toMatchObject({ category: "promise", promise_date: "2026-12-05", quote: "We will pay half by 2026-12-05.", summary: "Will pay half by 5 Dec" });
     const sent = ai.calls.at(-1)!.user;
     expect(sent).not.toMatch(/@|\d{7,}|98765/);
+    // the facts that turn "half" and "the 20th" into numbers go along; the client's name and email don't (M7-10)
+    expect(sent).toMatch(/^FACTS:\nToday: \d{4}-\d{2}-\d{2}\nOpen invoice ACME-1: INR 10000\.00 due/);
+    expect(sent).toContain("Open invoice ACME-2: USD 250.00 due");
+    expect(sent).not.toMatch(/Acme Studio|AP Team|acme\.example/);
     // M7-T13: the reply's "mark as PAID" instruction changed nothing; only a call count was stored
     const after = (await owner.query("select (select count(*) from customer_responses where business_id = $1)::int r, (select count(*) from promises where business_id = $1)::int p", [biz])).rows[0];
     expect(after).toEqual(before);
     expect((await owner.query("select purpose, status from ai_calls where business_id = $1 order by created_at desc limit 1", [biz])).rows[0]).toEqual({ purpose: "reply_suggestion", status: "ok" });
+    // FR-23: the model and token counts are recorded with the result (never the text)
+    expect((await owner.query("select model, tokens_in, tokens_out from ai_calls where business_id = $1 order by created_at desc limit 1", [biz])).rows[0]).toEqual({ model: "fake", tokens_in: 1, tokens_out: 1 });
   });
 
   it("a Viewer can't use AI help; empty text is refused", async () => {
@@ -155,6 +161,21 @@ describe("M7-T14 / FR-23: AI cap, AI off, AI down: the manual form always works"
   });
 });
 
+describe("FR-23 / audit M7-11/12: the AI call log", () => {
+  it("nobody writes it directly; another business can't mark your call; the limits can't be passed in", async () => {
+    const { withUser } = await import("../src/db.js");
+    const asAdmin = (sql: string, p: unknown[] = []) => withUser(db, { sub: admin.id, role: "authenticated" }, (tx) => tx.query(sql, p)).then(() => "allowed", (e: Error) => e.message);
+    expect(await asAdmin("insert into ai_calls (business_id, purpose, status, day) values ($1, 'wording', 'ok', current_date)", [biz])).toMatch(/permission denied/);
+    expect(await asAdmin("update ai_calls set status = 'ok'")).toMatch(/permission denied/);
+    expect(await asAdmin("select * from private.ai_take_slot('wording', 1000, 1000)")).toMatch(/does not exist|function/);
+    // a call row of this business, marked from another business: no change
+    const { rows } = await owner.query("insert into ai_calls (business_id, purpose, status, day) values ($1, 'wording', 'started', current_date) returning id", [biz]);
+    await withUser(db, { sub: other.id, role: "authenticated" }, (tx) => tx.query("select private.ai_call_result($1::uuid, true, 'x', 9, 9)", [rows[0].id]));
+    expect((await owner.query("select status, model from ai_calls where id = $1", [rows[0].id])).rows[0]).toEqual({ status: "started", model: null });
+    await owner.query("delete from ai_calls where id = $1", [rows[0].id]);
+  });
+});
+
 describe("M7-T15 / FR-12: AI friendlier wording", () => {
   let draftId = "";
   beforeAll(async () => {
@@ -169,7 +190,7 @@ describe("M7-T15 / FR-12: AI friendlier wording", () => {
     const r = await call(member, "POST", `/reminders/${draftId}/reword`, {});
     expect(r.statusCode, r.body).toBe(200);
     const sent = ai.calls.at(-1)!.user;
-    expect(sent.replace(/\[\[F\d+\]\]/g, "")).not.toMatch(/\d|Acme Studio|Lumen Works|ACME-/);
+    expect(sent.replace(/\[\[L\d+\]\]/g, "")).not.toMatch(/\d|Acme Studio|Lumen Works|ACME-/);
     expect(r.json().checks.ok).toBe(true);
     expect(r.json().body).toContain("ACME-1");
     expect((await owner.query("select body, content_hash from reminders where id = $1", [draftId])).rows[0]).toEqual(before);
@@ -180,7 +201,7 @@ describe("M7-T15 / FR-12: AI friendlier wording", () => {
     const r = await call(member, "POST", `/reminders/${draftId}/reword`, {});
     expect(r.statusCode).toBe(422);
     expect(r.json().code).toBe("ai_changed_facts");
-    ai.answer = (_s, u) => JSON.stringify({ body: u.replace(/\[\[F\d+\]\]/, "") });
+    ai.answer = (_s, u) => JSON.stringify({ body: u.replace(/\[\[L\d+\]\]/, "") });
     expect((await call(member, "POST", `/reminders/${draftId}/reword`, {})).statusCode).toBe(422);
   });
 

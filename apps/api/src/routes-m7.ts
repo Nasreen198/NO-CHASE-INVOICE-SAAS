@@ -10,7 +10,8 @@ import { notFoundLogged } from "./routes-m2.js";
 import { businessContext, evaluateInvoices, evaluationJson } from "./status.js";
 import { checkDraft } from "./reminders.js";
 import type { FactsSnapshot } from "./templates.js";
-import { lockFacts, parseReword, parseSuggestion, redact, REWORD_SYSTEM, SUGGEST_SYSTEM, unlockFacts, type AiConfig } from "./ai.js";
+import { lockLines, parseReword, parseSuggestion, redact, replyBlock, REWORD_SYSTEM, SUGGEST_SYSTEM, unlockLines, type AiAnswer, type AiConfig } from "./ai.js";
+import { toDecimal } from "./money.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -26,12 +27,18 @@ const qp = (req: FastifyRequest) => Object.fromEntries(Object.entries(req.query 
   .map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])) as Record<string, string | undefined>;
 
 /** What each client owes, per currency, from open invoices with a positive balance (exact minor units). */
-const OWED_SQL = `
+/**
+ * What clients owe, per currency, from open invoices with a positive balance (exact minor units). "today" (the
+ * business's date) is worked out once, not per invoice row (audit M7-08). customerFilter: "" for all clients, or a
+ * condition on the second parameter for one client.
+ */
+const owedSql = (customerFilter: string) => `
+  with today as (select (now() at time zone time_zone)::date as d from public.businesses where id = $1)
   select i.customer_id, i.currency::text as currency, i.currency_exponent as exponent,
          sum(b.balance_minor)::text as balance_minor, count(*)::int as invoices,
-         max(greatest((select (now() at time zone bz.time_zone)::date from public.businesses bz where bz.id = i.business_id) - i.due_date, 0))::int as max_days_late
-    from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
-   where i.business_id = $1 and i.lifecycle = 'open' and b.balance_minor > 0
+         max(greatest(t.d - i.due_date, 0))::int as max_days_late
+    from public.invoices i join public.invoice_balances b on b.invoice_id = i.id, today t
+   where i.business_id = $1 and i.lifecycle = 'open' and b.balance_minor > 0 ${customerFilter}
    group by i.customer_id, i.currency, i.currency_exponent`;
 
 export function registerM7(app: FastifyInstance, h: M7Helpers) {
@@ -54,8 +61,10 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
     }
     return r.call_id!;
   };
-  const markCall = (req: FastifyRequest, id: string, ok: boolean) =>
-    asUser(req, (tx) => tx.query("select private.ai_call_result($1::uuid, $2)", [id, ok])).catch(() => undefined);
+  /** Records how the call went, with the model and token counts (FR-23); never any text. */
+  const markCall = (req: FastifyRequest, id: string, ok: boolean, a?: AiAnswer) =>
+    asUser(req, (tx) => tx.query("select private.ai_call_result($1::uuid, $2, $3, $4, $5)",
+      [id, ok, a?.model ?? null, a?.tokensIn ?? null, a?.tokensOut ?? null])).catch(() => undefined);
 
   // =============================================================== Clients list (D51)
   app.get("/clients/overview", async (req) =>
@@ -66,25 +75,39 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
       const offset = Math.max(Number.parseInt(q.offset ?? "0", 10) || 0, 0);
       const search = q.q?.trim() ? `%${q.q.trim().slice(0, 100).replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
       const { rows } = await tx.query(
-        `with owed as (${OWED_SQL}),
-              base as (
-                select c.id, c.name from public.customers c
-                 where c.business_id = $1 and ($2::text is null or c.name ilike $2))
-         select b.id, b.name,
-                k.email, coalesce(k.opted_out, false) as opted_out,
-                coalesce((select json_agg(json_build_object('currency', o.currency, 'exponent', o.exponent, 'balance_minor', o.balance_minor, 'invoices', o.invoices) order by o.currency)
-                            from owed o where o.customer_id = b.id), '[]'::json) as owed,
-                coalesce((select sum(o.invoices) from owed o where o.customer_id = b.id), 0)::int as open_invoices,
-                coalesce((select max(o.max_days_late) from owed o where o.customer_id = b.id), 0)::int as max_days_late,
-                (select max(d.attempted_at)::text from public.deliveries d join public.reminders r on r.id = d.reminder_id and r.business_id = d.business_id
-                  where d.business_id = $1 and r.customer_id = b.id and d.result::text = 'sent') as last_reminder_at,
-                (select max(cr.received_on)::text from public.customer_responses cr where cr.business_id = $1 and cr.customer_id = b.id) as last_reply_on,
-                (select count(*)::int from public.followup_tasks t where t.business_id = $1 and t.customer_id = b.id and t.done_at is null) as open_tasks,
-                (select r.status::text from public.reminders r where r.business_id = $1 and r.customer_id = b.id
-                    and r.status in ('draft', 'blocked', 'approved', 'queued', 'failed') order by r.created_at desc limit 1) as open_reminder
-           from base b
-           left join public.contacts k on k.customer_id = b.id and k.business_id = $1 and k.is_billing
-          order by max_days_late desc, lower(b.name), b.id
+        // Every figure is worked out once per business and joined (no per-client sub-queries; audit M7-08).
+        `with owed_cur as (${owedSql("")}),
+              owed as (
+                select customer_id,
+                       json_agg(json_build_object('currency', currency, 'exponent', exponent, 'balance_minor', balance_minor, 'invoices', invoices) order by currency) as owed,
+                       sum(invoices)::int as open_invoices, max(max_days_late)::int as max_days_late
+                  from owed_cur group by customer_id),
+              last_sent as (
+                select distinct on (r.customer_id) r.customer_id, d.attempted_at, r.channel::text as channel
+                  from public.deliveries d join public.reminders r on r.id = d.reminder_id and r.business_id = d.business_id
+                 where d.business_id = $1 and d.result::text = 'sent'
+                 order by r.customer_id, d.attempted_at desc),
+              last_reply as (
+                select customer_id, max(received_on) as received_on from public.customer_responses where business_id = $1 group by customer_id),
+              tasks as (
+                select customer_id, count(*)::int as n from public.followup_tasks where business_id = $1 and done_at is null group by customer_id),
+              open_rem as (
+                select distinct on (customer_id) customer_id, status::text as status from public.reminders
+                 where business_id = $1 and status in ('draft', 'blocked', 'approved', 'queued', 'failed')
+                 order by customer_id, created_at desc)
+         select c.id, c.name, k.email, coalesce(k.opted_out, false) as opted_out,
+                coalesce(o.owed, '[]'::json) as owed, coalesce(o.open_invoices, 0) as open_invoices, coalesce(o.max_days_late, 0) as max_days_late,
+                ls.attempted_at::text as last_reminder_at, ls.channel as last_reminder_channel,
+                lr.received_on::text as last_reply_on, coalesce(t.n, 0) as open_tasks, orm.status as open_reminder
+           from public.customers c
+           left join public.contacts k on k.customer_id = c.id and k.business_id = c.business_id and k.is_billing
+           left join owed o on o.customer_id = c.id
+           left join last_sent ls on ls.customer_id = c.id
+           left join last_reply lr on lr.customer_id = c.id
+           left join tasks t on t.customer_id = c.id
+           left join open_rem orm on orm.customer_id = c.id
+          where c.business_id = $1 and ($2::text is null or c.name ilike $2)
+          order by coalesce(o.max_days_late, 0) desc, lower(c.name), c.id
           limit $3 offset $4`,
         [mm.businessId, search, limit, offset]);
       const { rows: n } = await tx.query<{ n: number }>(
@@ -116,7 +139,7 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
           order by (i.lifecycle = 'open') desc, i.due_date nulls last, i.invoice_number limit 500`, [mm.businessId, id]);
       const ev = await evaluateInvoices(tx, mm.businessId, inv.map((r) => r.id), ctx);
       const invoices = inv.map((r) => ({ ...r, ...evaluationJson(ev.get(r.id)!) }));
-      const { rows: owed } = await tx.query(`select currency, exponent, balance_minor, invoices, max_days_late from (${OWED_SQL}) o where o.customer_id = $2 order by currency`, [mm.businessId, id]);
+      const { rows: owed } = await tx.query(`select currency, exponent, balance_minor, invoices, max_days_late from (${owedSql("and i.customer_id = $2")}) o order by currency`, [mm.businessId, id]);
       const { rows: reminders } = await tx.query(
         `select r.id, r.status::text, r.channel::text, r.subject, r.recipient, r.created_at::text, r.sent_at::text, r.block_reason,
                 (select coalesce(array_agg(i.invoice_number order by i.invoice_number), '{}') from public.reminder_invoices ri
@@ -139,32 +162,48 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
   // =============================================================== AI: what does this reply mean? (FR-17 P1)
   // Suggests only. Nothing is stored except the call count; the person confirms through POST /responses.
   app.post("/responses/suggest", AI_WRITE, async (req) => {
-    const text = await asUser(req, async (_tx, _user, m) => {
-      requireRole(m, ["admin", "member"]);
+    const { text, facts } = await asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
       const b = (req.body ?? {}) as Record<string, unknown>;
       if (typeof b !== "object" || Array.isArray(b)) throw bad("The request body must be a JSON object.");
-      for (const k of Object.keys(b)) if (k !== "text") throw bad(`Unknown field: ${k}.`, k);
+      for (const k of Object.keys(b)) if (k !== "text" && k !== "customer_id") throw bad(`Unknown field: ${k}.`, k);
       const t = typeof b.text === "string" ? b.text.trim() : "";
       if (t.length < 3 || t.length > 4000) throw bad("Paste the client's reply (3 to 4,000 characters).", "text");
-      return t;
+      // Facts for "the 20th" and "half" (FR-17 AC1, audit M7-10): today's date and the client's open invoices
+      // (number, currency, balance). No names, emails or other client data.
+      const ctx = await businessContext(tx, mm.businessId);
+      const lines = [`Today: ${ctx.today}`];
+      if (b.customer_id !== undefined) {
+        const cid = typeof b.customer_id === "string" && UUID.test(b.customer_id) ? b.customer_id : null;
+        if (!cid) throw bad("Client: please check this value.", "customer_id");
+        const { rows: c } = await tx.query("select 1 from public.customers where id = $1 and business_id = $2", [cid, mm.businessId]);
+        if (!c[0]) await notFoundLogged(tx, "customer_business", cid, mm.businessId, user.id);
+        const { rows: inv } = await tx.query<{ invoice_number: string; currency: string; currency_exponent: number; balance_minor: string; due_date: string | null }>(
+          `select i.invoice_number, i.currency::text as currency, i.currency_exponent, b.balance_minor::text, i.due_date::text
+             from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+            where i.business_id = $1 and i.customer_id = $2 and i.lifecycle = 'open' and b.balance_minor > 0
+            order by i.due_date nulls last limit 20`, [mm.businessId, cid]);
+        for (const i of inv) lines.push(`Open invoice ${i.invoice_number}: ${i.currency} ${toDecimal(i.balance_minor, i.currency_exponent)} due${i.due_date ? ` (was due ${i.due_date})` : ""}`);
+      }
+      return { text: t, facts: lines.join("\n") };
     });
     if (!ai.provider) throw aiOff();
     const safe = redact(text);
     const callId = await takeSlot(req, "reply_suggestion");
-    let raw: string;
+    let answer: AiAnswer;
     try {
-      raw = await ai.provider.complete(SUGGEST_SYSTEM, `<reply>\n${safe.replace(/<\/?reply>/gi, "")}\n</reply>`);
+      answer = await ai.provider.complete(SUGGEST_SYSTEM, replyBlock(safe, facts));
     } catch {
       await markCall(req, callId, false);
       throw aiDown();
     }
-    const suggestion = parseSuggestion(raw, safe);
-    await markCall(req, callId, suggestion.category !== null);
+    const suggestion = parseSuggestion(answer.text, safe);
+    await markCall(req, callId, suggestion.category !== null || suggestion.possible_opt_out, answer);
     return { suggestion, redacted_text: safe };
   });
 
   // =============================================================== AI: friendlier wording for a draft (FR-12 P1)
-  // Every fact is locked before the text leaves; the result is fact-checked. Nothing is saved: the person uses it
+  // Every line with a fact is locked whole before the text leaves; the result is fact-checked. Nothing is saved: the person uses it
   // with "Use this wording", which goes through the normal edit (PATCH /reminders/:id) and its checks.
   app.post("/reminders/:id/reword", AI_WRITE, async (req) => {
     const d = await asUser(req, async (tx, user, m) => {
@@ -182,23 +221,23 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
     });
     if (!ai.provider) throw aiOff();
     const names = [d.customer_name, d.business_name, d.facts_snapshot.recipient?.name ?? "", d.facts_snapshot.customer?.name ?? ""];
-    const locked = lockFacts(d.body, names);
+    const locked = lockLines(d.body, names);
     const callId = await takeSlot(req, "wording");
-    let raw: string;
+    let answer: AiAnswer;
     try {
-      raw = await ai.provider.complete(REWORD_SYSTEM, locked.text);
+      answer = await ai.provider.complete(REWORD_SYSTEM, locked.text);
     } catch {
       await markCall(req, callId, false);
       throw aiDown();
     }
-    const rewritten = parseReword(raw);
-    const body = rewritten ? unlockFacts(rewritten, locked.text, locked.tokens) : null;
+    const rewritten = parseReword(answer.text);
+    const body = rewritten ? unlockLines(rewritten, locked) : null;
     if (!body) {
-      await markCall(req, callId, false);
-      throw new ApiError(422, "ai_changed_facts", "The AI's wording changed or added a fact, so it wasn't used. The original wording stays.");
+      await markCall(req, callId, false, answer);
+      throw new ApiError(422, "ai_changed_facts", "The AI's wording moved or changed a line with a fact, or added a number, deadline, fee or threat, so it wasn't used. The original wording stays.");
     }
     const checks = await asUser(req, (tx) => checkDraft(tx, d.businessId, d.facts_snapshot, d.subject, body));
-    await markCall(req, callId, checks.ok);
+    await markCall(req, callId, checks.ok, answer);
     return { body, checks };
   });
 

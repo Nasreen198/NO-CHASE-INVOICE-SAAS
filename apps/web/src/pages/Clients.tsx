@@ -14,9 +14,20 @@ interface ClientRow {
   id: string; name: string; email: string | null; opted_out: boolean; owed: Owed[]; open_invoices: number; max_days_late: number;
   last_reminder_at: string | null; last_reply_on: string | null; open_tasks: number; open_reminder: string | null;
 }
+/** A moment (timestamp) shown as a date in the business's time zone (audit W4). */
+function useWhen() {
+  const { me } = useAuth();
+  const tz = me?.business?.time_zone;
+  return (at: string | null) => {
+    if (!at) return "–";
+    const o: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
+    try { return pgTime(at).toLocaleDateString(undefined, { ...o, timeZone: tz }); } catch { return pgTime(at).toLocaleDateString(undefined, o); }
+  };
+}
+/** A date-only field (due date, reply received on) shown as it is. */
 const day = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "–");
 const owedText = (o: Owed[]) => (o.length ? o.map((x) => formatMoney(x.balance_minor, x.currency, x.exponent)).join(" · ") : "Nothing owed");
-const REMINDER_STATE: Record<string, string> = { draft: "Draft waiting", blocked: "Draft needs fixing", approved: "Approved", queued: "Sending", failed: "Sending failed" };
+const REMINDER_STATE: Record<string, string> = { draft: "Draft waiting", blocked: "Draft needs fixing", approved: "Approved", queued: "Waiting to send", failed: "Sending failed" };
 const PAGE = 100;
 
 /** D51: every client, most overdue first. Amounts per currency (never added together). */
@@ -27,14 +38,17 @@ export function Clients() {
   const [applied, setApplied] = useState("");
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => {
-    setError(null);
+  const when = useWhen();
+  useEffect(() => {
+    let live = true; // a slower, older answer must not replace a newer page (audit W14)
+    setError(null); setRows(null);
     const p = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
     if (applied) p.set("q", applied);
-    api<{ clients: ClientRow[]; total: number }>(`/clients/overview?${p}`).then((r) => { setRows(r.clients); setTotal(r.total); })
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not load clients"));
+    api<{ clients: ClientRow[]; total: number }>(`/clients/overview?${p}`)
+      .then((r) => { if (live) { setRows(r.clients); setTotal(r.total); } })
+      .catch((e) => { if (live) setError(e instanceof Error ? e.message : "Could not load clients"); });
+    return () => { live = false; };
   }, [applied, offset]);
-  useEffect(load, [load]);
   const search = (e: FormEvent) => { e.preventDefault(); setOffset(0); setApplied(q.trim()); };
 
   return (
@@ -69,7 +83,7 @@ export function Clients() {
                   {c.open_tasks ? <Pill tone="accent">Task waiting</Pill> : null}
                   {c.open_reminder ? <Pill>{REMINDER_STATE[c.open_reminder] ?? c.open_reminder}</Pill> : null}
                   <span className="text-[11.5px] text-dim">
-                    {c.last_reminder_at ? `Reminded ${day(c.last_reminder_at)}` : "Not reminded yet"}{c.last_reply_on ? ` · replied ${day(c.last_reply_on)}` : ""}
+                    {c.last_reminder_at ? `Reminded ${when(c.last_reminder_at)}` : "Not reminded yet"}{c.last_reply_on ? ` · replied ${day(c.last_reply_on)}` : ""}
                   </span>
                 </span>
               </Link>
@@ -116,10 +130,13 @@ export function ClientDetail() {
   const [replied, setReplied] = useState<ReplyAction[] | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const when = useWhen();
   const load = useCallback(() => {
-    api<ClientDetailData>(`/clients/${id}`).then((x) => { setD(x); setError(null); }).catch((e) => setError(e instanceof Error ? e.message : "Could not load this client"));
+    // A failed reload keeps the page on screen with a note (audit W15); only a first load failure replaces it.
+    api<ClientDetailData>(`/clients/${id}`).then((x) => { setD(x); setError(null); })
+      .catch((e) => setError(e instanceof Error ? e.message : "Could not load this client"));
   }, [id]);
-  useEffect(load, [load]);
+  useEffect(() => { setD(null); setReplying(false); setReplied(null); setNotice(null); load(); }, [id, load]);
 
   async function prepareReminder() {
     setDrafting(true); setNotice(null);
@@ -129,7 +146,7 @@ export function ClientDetail() {
     } catch (e) { setNotice(e instanceof ApiError ? e.message : "Could not prepare a reminder."); } finally { setDrafting(false); }
   }
 
-  if (error) return <Panel><ErrorNote>{error}</ErrorNote><p className="mt-3 text-[12.5px]"><Link to="/clients" className="text-accent2 underline">Back to clients</Link></p></Panel>;
+  if (error && !d) return <Panel><ErrorNote>{error}</ErrorNote><p className="mt-3 text-[12.5px]"><Link to="/clients" className="text-accent2 underline">Back to clients</Link></p></Panel>;
   if (!d) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading client…</p></Panel>;
   const billing = d.contacts.find((c) => c.is_billing) ?? null;
   const open = d.invoices.filter((i) => i.lifecycle === "open");
@@ -141,8 +158,8 @@ export function ClientDetail() {
         <Link to="/clients" className="mb-3 inline-flex items-center gap-1.5 text-[12px] text-muted hover:text-ink"><ArrowLeft size={14} /> Clients</Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-[20px] font-semibold tracking-tight">{d.client.name}</h2>
-            <p className="text-[12.5px] text-muted">{billing?.email ?? "No billing email"}{billing?.opted_out ? " · opted out of reminders" : ""}</p>
+            <h2 className="break-words text-[20px] font-semibold tracking-tight">{d.client.name}</h2>
+            <p className="break-all text-[12.5px] text-muted">{billing?.email ?? "No billing email"}{billing?.opted_out ? " · opted out of reminders" : ""}</p>
           </div>
           <div className="text-right">
             <p className="text-[11px] text-dim">Owed now</p>
@@ -158,9 +175,10 @@ export function ClientDetail() {
               Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only"> (opens in a new tab)</span>
             </a>
           ) : null}
-          <Link to={`/audit?customer=${d.client.id}`} className="px-1 text-[12px] text-accent2 underline">Audit log for this client</Link>
+          <Link to={`/audit?customer=${d.client.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-accent2 underline">Audit log for this client</Link>
         </div>
         {notice ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">{notice}</p> : null}
+        {error ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">Couldn't refresh this page: {error}</p> : null}
         <ReplyNotice actions={replied} />
       </Panel>
 
@@ -208,8 +226,9 @@ export function ClientDetail() {
               {d.reminders.map((r) => (
                 <li key={r.id} className="py-2">
                   <Link to={`/approvals/${r.id}`} className="block hover:underline">
-                    <span className="flex flex-wrap items-center gap-2"><Pill tone={r.status === "sent" ? "ok" : r.status === "blocked" || r.status === "failed" ? "warn" : "neutral"}>{SENT_STATE[r.status] ?? r.status}</Pill><span className="text-dim">{day(r.sent_at ?? r.created_at)} · {r.channel === "whatsapp" ? "WhatsApp" : "Email"}</span></span>
+                    <span className="flex flex-wrap items-center gap-2"><Pill tone={r.status === "sent" ? "ok" : r.status === "blocked" || r.status === "failed" ? "warn" : "neutral"}>{SENT_STATE[r.status] ?? r.status}</Pill><span className="text-dim">{when(r.sent_at ?? r.created_at)} · {r.channel === "whatsapp" ? "WhatsApp" : "Email"}</span></span>
                     <span className="mt-0.5 block text-muted">{r.invoice_numbers.join(", ")}</span>
+                    {r.block_reason && r.status !== "sent" ? <span className="mt-0.5 block text-accent2">{r.block_reason}</span> : null}
                   </Link>
                 </li>
               ))}
@@ -238,7 +257,7 @@ export function ClientDetail() {
                 <li key={t.id} className="py-2">
                   <span className="flex flex-wrap items-center gap-2">{t.done_at ? <Pill tone="ok">Done</Pill> : <Pill tone="accent">Waiting</Pill>}<b>{TASK[t.kind] ?? "Follow up"}</b></span>
                   {t.note ? <span className="mt-0.5 block whitespace-pre-line text-muted">{t.note}</span> : null}
-                  <span className="block text-dim">{t.done_at ? `Closed ${pgTime(t.done_at).toLocaleDateString()}` : `Since ${pgTime(t.created_at).toLocaleDateString()}`}</span>
+                  <span className="block text-dim">{t.done_at ? `Closed ${when(t.done_at)}` : `Since ${when(t.created_at)}`}</span>
                 </li>
               ))}
             </ul>

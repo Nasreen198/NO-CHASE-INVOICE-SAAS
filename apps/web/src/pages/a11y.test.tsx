@@ -7,6 +7,7 @@ import { render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.setConfig({ testTimeout: 20_000 }); // a few tests render several full pages (several seconds under load)
 
 const me = {
   user: { id: "u1", email: "dev-admin@example.com" },
