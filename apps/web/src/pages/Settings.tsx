@@ -44,8 +44,8 @@ export function SettingsArea() {
   const current = visible.find((s) => s.key === section);
   if (!current) return <Navigate to="/settings/business" replace />;
   return (
-    <div className="grid gap-2.5 lg:grid-cols-[230px_minmax(0,1fr)]">
-      <Panel className="h-fit p-2 lg:sticky lg:top-2.5">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 lg:grid-cols-[230px_minmax(0,1fr)]">
+      <Panel className="h-fit min-w-0 p-2 lg:sticky lg:top-2.5">
         <h2 className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted">Settings</h2>
         <nav aria-label="Settings sections" className="flex gap-1 overflow-x-auto lg:flex-col">
           {visible.map((s) => {
