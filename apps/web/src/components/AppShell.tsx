@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
 import { Moon, Sun, CheckSquare, ListOrdered, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Upload, Users } from "lucide-react";
 import type { ComponentType } from "react";
@@ -66,11 +66,11 @@ function SideThemeSwitch({ iconsOnly }: { iconsOnly: boolean }) {
 }
 
 /**
- * The round initial at the top right opens a small account card (Nasreen, 2026-11-29): who is signed in (email),
- * their role and business, and quick links. Closes on a tap outside, Esc or a link. Names aren't stored yet.
+ * The round initial at the top right opens a small card with the person's name and email, nothing else
+ * (Nasreen, 2026-11-29). The name is set in Settings > Profile. Closes on a tap outside or Esc.
  */
 function AccountMenu() {
-  const { me, signOut } = useAuth();
+  const { me, session } = useAuth();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
@@ -84,40 +84,29 @@ function AccountMenu() {
     return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
   }, [open]);
   const email = me?.user.email ?? "";
-  const initial = (email || "N").slice(0, 1).toUpperCase();
+  const name = personName(session);
+  const initial = (name || email || "N").slice(0, 1).toUpperCase();
   return (
     <div ref={box} className="relative">
       <button type="button" onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} aria-controls="account-card"
-        aria-label={`Your account: ${email}`} title={email}
+        aria-label={`Your account: ${name ? `${name}, ` : ""}${email}`} title={name || email}
         className="grid h-[34px] w-[34px] place-items-center rounded-full bg-ink font-bold text-panel ring-accent hover:ring-2 focus-visible:ring-2">
         {initial}
       </button>
       {open ? (
         <div id="account-card" className="absolute right-0 top-[42px] z-30 w-[min(280px,calc(100vw-90px))] rounded-[var(--radius-panel)] border border-line bg-panel p-3 shadow-xl">
-          <div className="flex items-center gap-3">
-            <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink text-[15px] font-bold text-panel">{initial}</span>
-            <div className="min-w-0">
-              <p className="text-[11px] text-dim">Signed in as</p>
-              <p className="break-all text-[13px] font-semibold">{email || "Unknown"}</p>
-            </div>
-          </div>
-          <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-line pt-3 text-[12px]">
-            <dt className="text-dim">Role</dt><dd className="font-medium">{me?.membership?.role ? ROLE_LABEL[me.membership.role] : "No business yet"}</dd>
-            <dt className="text-dim">Business</dt><dd className="truncate font-medium">{me?.business?.name ?? "None"}</dd>
-            {me?.business ? (<><dt className="text-dim">Home currency</dt><dd className="font-medium">{me.business.home_currency}</dd></>) : null}
-          </dl>
-          <div className="mt-3 flex flex-col gap-0.5 border-t border-line pt-2 text-[13px]">
-            <Link to="/settings/business" className="rounded-lg px-2 py-1.5 hover:bg-card">Business settings</Link>
-            <Link to="/settings/team" className="rounded-lg px-2 py-1.5 hover:bg-card">Team</Link>
-            <Link to="/settings/appearance" className="rounded-lg px-2 py-1.5 hover:bg-card">Appearance</Link>
-            <button type="button" onClick={signOut} className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-accent2 hover:bg-card">
-              <LogOut size={14} /> Log out
-            </button>
-          </div>
+          {name ? <p className="break-words text-[14px] font-semibold">{name}</p> : null}
+          <p className={cn("break-all", name ? "mt-0.5 text-[12px] text-muted" : "text-[13px] font-semibold")}>{email}</p>
         </div>
       ) : null}
     </div>
   );
+}
+
+/** The person's own name, kept on their sign-in account (Settings > Profile). Empty if not set. */
+export function personName(session: { user?: { user_metadata?: Record<string, unknown> } } | null): string {
+  const v = session?.user?.user_metadata?.full_name;
+  return typeof v === "string" ? v.trim() : "";
 }
 
 export function ThemeSwitch() {

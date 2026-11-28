@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Navigate, NavLink, useParams } from "react-router-dom";
-import { Activity, Building2, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
+import { Activity, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
-import { ThemeSwitch } from "../components/AppShell";
+import { personName, ThemeSwitch } from "../components/AppShell";
+import { supabase } from "../lib/supabase";
 import { api, ApiError, type Settings as S } from "../lib/api";
 import { useAuth } from "../auth/AuthProvider";
 import { currencies, timeZones } from "../lib/locale";
@@ -23,9 +24,10 @@ const NUMBERS: Array<{ key: keyof S; label: string; min: number; max: number; hi
   { key: "escalation_after", label: "Escalate after (reminders)", min: 1, max: 10, hint: "Then a person takes over." },
 ];
 
-type SectionKey = "business" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
+type SectionKey = "profile" | "business" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
 interface Section { key: SectionKey; label: string; hint: string; icon: typeof Building2; staffOnly?: boolean }
 const SECTIONS: Section[] = [
+  { key: "profile", label: "Profile", hint: "Your name", icon: CircleUser },
   { key: "business", label: "Business", hint: "Name, time zone, home currency, reply-to", icon: Building2 },
   { key: "rules", label: "Reminder rules", hint: "When NoChase may chase", icon: SlidersHorizontal },
   { key: "sending", label: "Sending", hint: "Kill switch", icon: Send },
@@ -66,6 +68,7 @@ export function SettingsArea() {
       </Panel>
       <div className="min-w-0">
         {current.key === "team" ? <Team /> : current.key === "audit" ? <Audit /> : current.key === "health" ? <Ops />
+          : current.key === "profile" ? <Profile />
           : current.key === "appearance" ? <Appearance /> : current.key === "integrations" ? <Integrations />
           : <BusinessSettings section={current.key} />}
       </div>
@@ -197,6 +200,42 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
       )}
       {saved ? <p className="mt-3 text-[12px] text-ok" role="status">Saved.</p> : null}
       {error ? <div className="mt-3"><ErrorNote>{error}</ErrorNote></div> : null}
+    </Panel>
+  );
+}
+
+/** Your own name (shown on the account card). Saved on your sign-in account, not on the business. */
+function Profile() {
+  const { me, session } = useAuth();
+  const [name, setName] = useState(() => personName(session));
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const v = name.trim();
+    if (v.length > 80) { setError("Keep the name under 80 characters."); return; }
+    setBusy(true); setError(null); setSaved(false);
+    const { error: err } = await supabase.auth.updateUser({ data: { full_name: v } });
+    setBusy(false);
+    if (err) setError("Couldn't save your name. Try again."); else setSaved(true);
+  }
+  return (
+    <Panel>
+      <PanelTitle aside="Only you can change this">Profile</PanelTitle>
+      <form onSubmit={submit} className="grid max-w-md gap-4">
+        <Field label="Your name" htmlFor="pname" hint="Shown when you open the round initial at the top right.">
+          <Input id="pname" maxLength={80} autoComplete="name" value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} />
+        </Field>
+        <Field label="Email" htmlFor="pemail" hint="Your sign-in email. NoChase can't change it.">
+          <Input id="pemail" value={me?.user.email ?? ""} disabled readOnly />
+        </Field>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" disabled={busy}>{busy ? "Saving\u2026" : "Save name"}</Button>
+          {saved ? <span className="text-[12px] text-ok" role="status">Saved.</span> : null}
+        </div>
+        {error ? <ErrorNote>{error}</ErrorNote> : null}
+      </form>
     </Panel>
   );
 }
