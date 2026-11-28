@@ -174,7 +174,7 @@ Updated:
 At rollout: `changelog.md` (CHG-19, AI and Clients live).
 
 ## Unauthorized Assumptions
-To confirm as **D53**: choices made while building and fixing M7.
+**D53** (choices made while building and fixing M7): **Nasreen, 2026-11-28: 1–7 and 9 approved; 8 not approved.** She wants client emails read inside NoChase (D54 #5, Composio), not a Gmail tab; the link stays only until then.
 1. The AI never saves anything; a person saves.
 2. Redaction removes any number of 7 or more digits (decimals not counted), plus UPI, PAN, GSTIN, IBAN and long references. Dates and normal amounts stay.
 3. Suggestions send today's date and the client's open invoice numbers and balances (no names) so the AI can work out "half" or "the 20th".
