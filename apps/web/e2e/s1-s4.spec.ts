@@ -35,7 +35,7 @@ test("S1–S4: import, remind (approve, sending off), record a reply, daily chec
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.locator("#bname").fill(`E2E Studio ${tag}`);
   await page.getByRole("button", { name: "Create business" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(/Good (morning|afternoon|evening)/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(/Good (Morning|Afternoon|Evening)/);
 
   const client = `Brightline ${tag}`;
   await upload(page, "/import", "invoices.csv", [HEAD,

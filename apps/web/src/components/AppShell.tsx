@@ -12,11 +12,16 @@ import { Logo } from "./Logo";
 /** How each role is shown in the header. */
 export const ROLE_LABEL: Record<"admin" | "member" | "viewer", string> = { admin: "Admin", member: "Accounts team", viewer: "Viewer (read-only)" };
 
-/** By the business's clock, like the date next to it. */
-function greeting(timeZone?: string) {
+/**
+ * By the business's clock, like the date next to it. Each word capitalised (Nasreen, 2026-11-29); with the person's
+ * first name when they have set one in Settings > Profile, e.g. "Good Morning, Nasreen".
+ */
+function greeting(timeZone?: string, name?: string) {
   let h = new Date().getHours();
   try { h = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone }).format(new Date())); } catch { /* unknown zone: browser clock */ }
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const g = h < 12 ? "Good Morning" : h < 18 ? "Good Afternoon" : "Good Evening";
+  const first = (name ?? "").trim().split(/\s+/)[0] ?? "";
+  return first ? `${g}, ${first}` : g;
 }
 /** Today's date in the business's time zone, e.g. "Tue 24 Nov 2026". */
 function today(timeZone: string | undefined) {
@@ -196,7 +201,7 @@ function Item({ item, badge, folded, end = true }: { item: NavItem; badge: Badge
 }
 
 export function AppShell() {
-  const { me, signOut } = useAuth();
+  const { me, signOut, session } = useAuth();
   const { pathname } = useLocation();
   const [counts, setCounts] = useState<NavCounts | null>(null);
   const [folded, setFolded] = useState(() => navFolded());
@@ -284,7 +289,7 @@ export function AppShell() {
       <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[17px] font-semibold">{greeting(me?.business?.time_zone)}</h1>
+            <h1 className="truncate text-[17px] font-semibold">{greeting(me?.business?.time_zone, personName(session))}</h1>
             <p className="truncate text-xs text-muted">
               {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" \u00b7 ")}
             </p>
