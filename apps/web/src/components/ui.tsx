@@ -67,7 +67,7 @@ export function Pill({ tone = "neutral", children }: { tone?: "neutral" | "accen
     warn: "bg-warn/15 text-warn",
     ok: "bg-ok/15 text-ok",
   };
-  return <span className={cn("whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold", tones[tone])}>{children}</span>;
+  return <span className={cn("inline-block max-w-full break-words rounded-full px-2.5 py-1 text-[11px] font-semibold", tones[tone])}>{children}</span>;
 }
 
 export function ErrorNote({ children }: { children: ReactNode }) {
