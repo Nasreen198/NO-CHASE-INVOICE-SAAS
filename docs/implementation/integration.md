@@ -27,6 +27,20 @@
 | Jobs | pgmq queue `nochase_jobs`; pg_cron `nochase-jobs-tick` every minute → `private.jobs_tick()` → pg_net POST `/jobs/run` with the Vault secrets `nochase_jobs_url` / `nochase_jobs_secret` |
 | Deploy | `docs/implementation/milestone-04b-supabase-edge-api/deploy-guide.md` (test project first) |
 
+## ExchangeRate-API open access (exchange rates, decision D57, Milestone 8)
+| Item | Detail |
+|---|---|
+| Purpose | Daily rates so the dashboard can show totals converted into the home currency (display only, CHG-20) |
+| Data sent / received | Sent: nothing but the base code "USD" in the URL. Received: about 160 rates per day |
+| Endpoint / auth | `GET https://open.er-api.com/v6/latest/USD`; no account, no key |
+| Terms | Free; asks for a visible credit ("Rates by Exchange Rate API"), shown under the dashboard figures; updates once a day |
+| Called by | The `fx_refresh` background job only: queued with the nightly check (01:30 UTC), or once by the operator after a deploy (`select private.enqueue_fx_refresh()`) |
+| Checks | 10 s time limit; answer over 1 MB, not JSON, `result` not `success`, base not USD, no update time or fewer than 100 currencies → refused, nothing saved (audit V8-A2, A7) |
+| Storage | `public.fx_rates` (units per 1 USD, per day, 30 days kept); written only through `private.fx_save` by the worker login |
+| Failure / fallback | Rates older than 7 days aren't used; the dashboard then shows one currency at a time with a note. Failed runs show on the staff health screen (`private.fx_status`, V8-A1) |
+| Lock-in | None: any daily rates source in the same "per USD" shape can replace it |
+| Cost if upgraded | Not needed for daily rates |
+
 ## Cloudflare Pages (web app, decision D41)
 | Item | Detail |
 |---|---|

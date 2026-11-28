@@ -11,11 +11,12 @@ app gets a calmer colour set, a fixed foldable sidebar and a proper Settings are
 | ID | What | Source |
 |---|---|---|
 | REQ-UI-010 | Colour set F: midnight-blue sidebar, warm off-white page, white cards, gold highlights, midnight-blue buttons; red tint only for urgent items; lateness shades gold → red; light and dark themes; WCAG AA text contrast | D56 |
-| REQ-UI-011 | Sidebar fixed while the page scrolls; fold button shrinks it to icons (labels as tooltips and screen-reader names); remembered in this browser; phones keep the top menu | D58 |
+| REQ-UI-011 | Sidebar fixed while the page scrolls; fold button shrinks it to icons (labels as tooltips and screen-reader names); remembered in this browser. **Changed on screen (Nasreen, 2026-11-29, D62):** phones and tablets get the same side menu; on phones it starts folded and slides over the page when unfolded; Light/Dark lives in the menu | D58, D62 |
 | REQ-FX-001 | Daily exchange rates from ExchangeRate-API open access, kept in `public.fx_rates` (reference data, readable by signed-in users, written only by the background job) | D57 |
 | REQ-FX-002 | Dashboard: Outstanding, Overdue, Received, age rings and the money-coming-in wave converted into the home currency (≈, rates' date, source credit); each currency's own amount listed under the total; currency switch removed | CHG-20 |
 | REQ-FX-003 | Without usable rates (none, or older than 7 days), or for a currency the source doesn't list: show per-currency figures and say why. Nothing outside the dashboard is converted | CHG-20 |
-| REQ-SET-001 | Settings area with sections: Business, Reminder rules, Sending, Appearance, Team, Audit log, Integrations, NoChase health (staff only); old links keep working | D59 |
+| REQ-SET-001 | Settings area with sections: Profile (your name, D62), Business, Reminder rules, Sending, Appearance, Team, Audit log, Integrations, NoChase health (staff only); old links keep working | D59, D62 |
+| (D62) | The round initial at the top right shows the person's name and email; the greeting uses the first name when set | D62 |
 
 ## Database (new migration `20261128002400_m8_fx_rates.sql`)
 - `public.fx_rates (day date, currency char(3), per_usd numeric > 0, source text, fetched_at timestamptz, pk (day, currency))`.
