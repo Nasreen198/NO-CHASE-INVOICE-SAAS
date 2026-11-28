@@ -53,10 +53,11 @@ const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) 
 const short = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
 const long = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const sumMinor = (xs: string[]) => xs.reduce((s, x) => s + BigInt(x), 0n);
-/** Rank colour: deeper coral = later. Always shown with the days late as text. */
+/** Rank colour: gold to red, deeper = later. Always shown with the days late as text. */
 const lateColor = (days: number) => (days >= 90 ? "var(--color-c5)" : days >= 60 ? "var(--color-c4)" : days >= 30 ? "var(--color-c3)" : days >= 15 ? "var(--color-c2)" : "var(--color-c1)");
 /** Number colour on a rank dot: the deeper dots (30+ days) are light in dark mode, so they take dark text. */
-const lateText = (days: number) => (days >= 30 ? "#000000" : "var(--color-on-rank)");
+// 90+ (the red dot) takes its own token: white in light theme (6.5:1), black in dark (audit V8-W1).
+const lateText = (days: number) => (days >= 90 ? "var(--color-on-c5)" : days >= 30 ? "#000000" : "var(--color-on-rank)");
 const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /**
@@ -98,8 +99,10 @@ export function Dashboard() {
     .filter((c) => c === home || data?.currencies.some((x) => x.currency === c) || overview?.received.some((x) => x.currency === c))
     .sort((a, b) => (a === home ? -1 : b === home ? 1 : a.localeCompare(b)));
   // M8: converted figures when rates are available; otherwise the per-currency switch (D44) as a fallback.
-  const conv = data?.converted?.available ? data.converted : null;
-  const recConv = overview?.received_converted?.available ? overview.received_converted : null;
+  // Rates exist but no currency could be converted (e.g. the home currency has no rate): use the fallback (V8-W5).
+  const conv = data?.converted?.available && (data.currencies.length === 0 || data.converted.not_converted.length < data.currencies.length) ? data.converted : null;
+  // Converted receipts only together with converted totals, so the label, amounts and symbol always agree (V8-W6).
+  const recConv = conv && overview?.received_converted?.available ? overview.received_converted : null;
   const convDown = data?.converted && !data.converted.available ? data.converted : null;
   const cur = conv ? home : figCur && figList.includes(figCur) ? figCur : home;
   const homeRow = data?.currencies.find((c) => c.currency === cur);
@@ -180,7 +183,7 @@ export function Dashboard() {
       {conv ? (
         <p className="-mt-1 px-1 text-[11px] text-dim">
           {"≈"} Converted into {home} at the rates of {long(conv.rates_as_of)}, for an overview only. Every invoice, reminder and payment stays in its own currency.
-          {conv.not_converted.length ? ` Not converted (no rate): ${conv.not_converted.join(", ")}.` : ""}{" "}
+          {(() => { const left = [...new Set([...conv.not_converted, ...(recConv?.not_converted ?? [])])].sort(); return left.length ? ` Not converted (no rate), so not in the totals: ${left.join(", ")}.` : ""; })()}{" "}
           <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">Rates by Exchange Rate API</a>
         </p>
       ) : convDown && (data?.currencies.length ?? 0) > 1 ? (

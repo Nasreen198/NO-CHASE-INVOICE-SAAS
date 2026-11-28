@@ -70,7 +70,7 @@ export function SettingsArea() {
         {current.key === "team" ? <Team /> : current.key === "audit" ? <Audit /> : current.key === "health" ? <Ops />
           : current.key === "profile" ? <Profile />
           : current.key === "appearance" ? <Appearance /> : current.key === "integrations" ? <Integrations />
-          : <BusinessSettings section={current.key} />}
+          : <BusinessSettings key={current.key} section={current.key} />}
       </div>
     </div>
   );
@@ -253,7 +253,7 @@ function Appearance() {
       <PanelTitle aside="This browser only">Appearance</PanelTitle>
       <div className="flex flex-col gap-5">
         <Row title="Theme" text="Light or dark. Both use the midnight blue and gold colours."><ThemeSwitch /></Row>
-        <Row title="Side menu" text="Fold the menu to icons for more room; hover an icon to see its name.">
+        <Row title="Side menu" text="Fold the menu to icons for more room; hover an icon to see its name. On phones the menu always starts folded.">
           <label className="flex min-h-11 items-center gap-2.5 text-[13px]">
             <input type="checkbox" className="h-6 w-6 accent-accent" checked={folded} onChange={(e) => setNavFolded(e.target.checked)} />
             Show icons only

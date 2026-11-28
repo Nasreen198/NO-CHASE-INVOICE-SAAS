@@ -93,7 +93,7 @@ function AccountMenu() {
   const initial = (name || email || "N").slice(0, 1).toUpperCase();
   return (
     <div ref={box} className="relative">
-      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open} aria-controls="account-card"
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="dialog" aria-expanded={open} aria-controls="account-card"
         aria-label={`Your account: ${name ? `${name}, ` : ""}${email}`} title={name || email}
         className="grid h-[34px] w-[34px] place-items-center rounded-full bg-ink font-bold text-panel ring-accent hover:ring-2 focus-visible:ring-2">
         {initial}
@@ -145,7 +145,7 @@ export interface NavCounts {
   total_invoices: number; open_invoices: number; ready_clients: number; drafts_open: number; drafts_blocked: number;
   payments_stale: boolean; payments_fresh_on: string | null;
 }
-/** A small badge beside a menu item; "hot" (coral) means something waits for a person. Screen readers get the words. */
+/** A small badge beside a menu item; "hot" (gold) means something waits for a person. Screen readers get the words. */
 interface Badge { text: string; hot: boolean; words: string }
 function badgeFor(to: string, c: NavCounts | null): Badge | null {
   if (!c) return null;
@@ -186,7 +186,7 @@ function Item({ item, badge, folded, end = true }: { item: NavItem; badge: Badge
       {badge ? (
         folded ? (
           <>
-            <span aria-hidden className={cn("absolute right-2 top-1.5 h-2 w-2 rounded-full", badge.hot ? "bg-accent" : "bg-side-muted")} />
+            {badge.hot ? <span aria-hidden className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-side" /> : null}
             <span className="sr-only">({badge.words})</span>
           </>
         ) : (
@@ -216,8 +216,9 @@ export function AppShell() {
     if (typeof window.matchMedia !== "function") return () => window.removeEventListener(NAV_EVENT, on);
     const mq = window.matchMedia("(max-width: 767px)");
     const onMq = () => { setNarrow(mq.matches); setOpen(false); };
-    mq.addEventListener?.("change", onMq);
-    return () => { window.removeEventListener(NAV_EVENT, on); mq.removeEventListener?.("change", onMq); };
+    // Older Safari (< 14) only has addListener (audit V8-W9).
+    if (mq.addEventListener) mq.addEventListener("change", onMq); else mq.addListener(onMq);
+    return () => { window.removeEventListener(NAV_EVENT, on); if (mq.removeEventListener) mq.removeEventListener("change", onMq); else mq.removeListener(onMq); };
   }, []);
   useEffect(() => { setOpen(false); }, [pathname]);
   useEffect(() => {
@@ -226,6 +227,13 @@ export function AppShell() {
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [open]);
+  // The page behind the open phone menu doesn't scroll (audit V8-W3).
+  useEffect(() => {
+    if (!(narrow && open)) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [narrow, open]);
   const iconsOnly = narrow ? !open : folded;
   const overlay = narrow && open;
   const toggle = () => (narrow ? setOpen(!open) : setNavFolded(!folded));
@@ -250,8 +258,10 @@ export function AppShell() {
       {overlay ? <button type="button" aria-label="Close the menu" onClick={() => setOpen(false)} className="fixed inset-0 z-30 cursor-default bg-black/40" /> : null}
       {/* Fixed while the page scrolls (D58); scrolls on its own if the window is short. */}
       <aside className={cn("flex flex-col gap-1 overflow-y-auto rounded-[var(--radius-panel)] bg-side py-4 text-side-ink",
-        overlay ? "fixed left-2.5 top-2.5 z-40 h-[calc(100vh-20px)] w-[248px] px-3 shadow-2xl" : "sticky top-2.5 h-[calc(100vh-20px)]",
-        !overlay && (iconsOnly ? (narrow ? "px-1.5" : "px-2") : "px-3"))} aria-label="Main navigation">
+        overlay ? "fixed left-2.5 top-2.5 z-40 h-[calc(100dvh-20px)] w-[248px] px-3 shadow-2xl" : "sticky top-2.5 h-[calc(100dvh-20px)]",
+        !overlay && (iconsOnly ? (narrow ? "px-1.5" : "px-2") : "px-3"))} aria-label="Main navigation"
+        // Phones: tapping any link (even the page you're on) folds the menu again (audit V8-W10).
+        onClick={(e) => { if (overlay && (e.target as HTMLElement).closest("a")) setOpen(false); }}>
         <div className={cn("mb-5 flex items-center gap-2", iconsOnly ? "flex-col" : "justify-between px-1")}>
           <Logo onDark markOnly={iconsOnly} size={narrow && iconsOnly ? 28 : 30} />
           <button type="button" onClick={toggle} aria-expanded={!iconsOnly}
@@ -286,7 +296,8 @@ export function AppShell() {
         </div>
       </aside>
       {/* Capped at 1600 px so fields and cards stay readable on very wide screens (audit P4). */}
-      <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5">
+      {/* While the phone menu is open the page behind is inert: no focus, no screen reader, no clicks (audit V8-W3). */}
+      <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5" inert={overlay || undefined}>
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[17px] font-semibold">{greeting(me?.business?.time_zone, personName(session))}</h1>

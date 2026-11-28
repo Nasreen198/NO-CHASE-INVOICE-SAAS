@@ -206,6 +206,42 @@ describe("M1-T13 accessibility (axe-core)", () => {
     localStorage.removeItem("nochase-nav-folded");
   });
 
+  // M8-T10 (CHG-20): converted totals, per-currency chips, rates line; and the fallback when rates are stale.
+  it("M8-T10: dashboard shows the converted total, each currency's own amount and the rates line", async () => {
+    const o = outstanding as Record<string, unknown>;
+    const v = overview as Record<string, unknown>;
+    o.converted = { available: true, home_currency: "USD", exponent: 2, rates_as_of: "2026-11-23", source: "test", source_url: "https://www.exchangerate-api.com",
+      total_minor: "2030000", invoices: 7, not_converted: [], buckets: { not_due: "200000", d1_30: "1830000", d31_60: "0", d61_90: "0", d90_plus: "0" } };
+    v.received_converted = { available: true, home_currency: "USD", exponent: 2, rates_as_of: "2026-11-23", source: "test", source_url: "https://www.exchangerate-api.com",
+      total_minor: "150000", days: [{ date: "2026-11-10", amount_minor: "50000" }, { date: "2026-11-23", amount_minor: "100000" }], not_converted: ["CHF"] };
+    try {
+      const { container, findAllByText, unmount } = render(inShell(<Dashboard />));
+      const q = within(container);
+      await findAllByText(/\u2248 \$20,300\.00/);
+      expect(q.getByRole("list", { name: "Outstanding in each currency" }).textContent).toMatch(/\$9,650\.00.*\u20ac9,800\.00/);
+      expect(q.getByText(/Converted into USD at the rates of/).textContent).toMatch(/Not converted \(no rate\), so not in the totals: CHF/);
+      expect(q.queryByRole("group", { name: /Currency for the key figures/ })).toBeNull(); // no currency switch
+      expect(await violations(container)).toEqual([]);
+      unmount();
+    } finally {
+      delete o.converted;
+      delete v.received_converted;
+    }
+  });
+
+  it("M8-T10: with stale rates the dashboard falls back to one currency at a time and says why", async () => {
+    const o = outstanding as Record<string, unknown>;
+    o.converted = { available: false, reason: "stale_rates", rates_as_of: "2026-11-10" };
+    try {
+      const { container, findByText, unmount } = render(inShell(<Dashboard />));
+      await findByText(/Exchange rates are out of date \(last 2026-11-10\)/);
+      expect(within(container).getByRole("group", { name: /Currency for the key figures/ })).toBeTruthy();
+      unmount();
+    } finally {
+      delete o.converted;
+    }
+  });
+
   it("invoices page (with rows) inside the app shell has no violations", async () => {
     const { container, findByText } = render(inShell(<Invoices />));
     await findByText("INV-007");

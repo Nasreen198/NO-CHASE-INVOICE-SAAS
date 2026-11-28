@@ -33,6 +33,7 @@
   --color-need: #fbeec6;       /* Needs you today: a deeper gold tint */
   --color-need-line: #e3c56a;
   --color-on-rank: #14213d;
+  --color-on-c5: #ffffff;       /* number on the 90+ days dot: 6.5:1 */
   /* sidebar */
   --color-side: #14213d;
   --color-side2: #1e2d50;       /* hover */
@@ -71,6 +72,7 @@
   --color-need: #2c2410;
   --color-need-line: #64501a;
   --color-on-rank: #ffffff;
+  --color-on-c5: #000000;
   --color-side: #080d1c;
   --color-side2: #131b33;
   --color-side-on: #1a2544;
@@ -93,7 +95,9 @@ body {
   -webkit-font-smoothing: antialiased;
   transition: background-color .2s, color .2s;
 }
-:focus-visible { outline: 2px solid var(--color-accent2); outline-offset: 2px; } /* 3:1+ on every background (WCAG 1.4.11) */
+:focus-visible { outline: 2px solid var(--color-accent2); outline-offset: 2px; }
+/* On the midnight sidebar the gold ring is the visible one: 9.5:1 (audit V8-W2; accent2 there was 2.5:1). */
+aside :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every background (WCAG 1.4.11) */
 
 /* A grid with no column setting gets one column that may shrink below its content's width, so a wide chart or long
    word can't push the page sideways on a phone (the side menu now stays visible on phones too). Grids that set their
