@@ -117,8 +117,16 @@ describe("V8-A1/A4: the nightly queue, staff health and write protection", () =>
     const as = (sql: string) => withUser(db, { sub: admin.id, role: "authenticated" }, (tx) => tx.query(sql)).then((r) => r.rows, (e: Error) => e.message);
     expect(await as("select * from private.fx_status()")).toMatch(/staff only|permission denied/);
     expect((await call(admin, "GET", "/ops/health")).statusCode).toBe(403);
-    const s = (await owner.query("select * from private.fx_status()")).rows[0];
-    expect(s).toHaveProperty("failures_7d");
+    // A person on the staff list sees the rates line on the health screen.
+    const staff = await createUser("m8a-staff");
+    await owner.query("insert into private.staff (user_id, note) values ($1, 'test') on conflict do nothing", [staff.id]);
+    try {
+      const r = await call(staff, "GET", "/ops/health");
+      expect(r.statusCode).toBe(200);
+      expect(r.json().fx).toMatchObject({ currencies: expect.any(Number), failures_7d: expect.any(Number) });
+    } finally {
+      await owner.query("delete from private.staff where user_id = $1", [staff.id]);
+    }
   });
   it("neither the API's own login nor the browser role can write rates", async () => {
     await expect(db.query("insert into fx_rates (day, currency, per_usd, source) values (current_date, 'ZZZ', 1, 'x')")).rejects.toThrow(/permission denied/);

@@ -14,6 +14,6 @@
 | M8-T10 | REQ-FX-002 | Dashboard shows ≈ converted figure, chips per currency, rates' date and credit; fallback note without rates | pass | PASS |
 | M8-T11 | REQ-UI-010 | Accessibility checks (axe) on Dashboard and Settings in light and dark | no violations | PASS |
 | M8-T12 | all | Browser S1–S4 at 1440 and 375 px still passes; no sideways scrolling | pass | PASS |
-| M8-T13 | regression | Full API and web suites | all pass | see validation report |
+| M8-T13 | regression | Full API and web suites | all pass | PASS (458/459; the one failure is the known V2-01 import timing from this PC) |
 
 Results (audit, 2026-11-29): M8-T01..T12 PASS (`m8.test.ts` 8/8, `m8-audit.test.ts`, web 28/28 incl. M8-T08/T09/T10, browser 2/2, contrast computed for every token pair after V8-W1/W2). M8-T13: see `validation-report.md` (Regression Testing).

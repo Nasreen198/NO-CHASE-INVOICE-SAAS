@@ -32,7 +32,7 @@ Claude (Prompt 2), with two independent reviewers (API/database and website) who
 ## Functional Testing
 - **API (test project, synthetic data):**
   - `m8.test.ts` 8/8;
-  - `m8-audit.test.ts` {{AUDIT}};
+  - `m8-audit.test.ts` 13/13;
   - covers exact maths (JPY, KWD, negatives, amounts beyond safe integers), INR + USD + EUR + KWD totals, no, stale and exactly-7-day rates, home currency missing, the rates job run twice and with a bad answer, the source's answers (error, wrong base, no date, too few currencies, oversized, not JSON), the nightly queue (one rates job plus one daily job per business), the staff-only rates line, and write protection for the browser role and the API's own login.
 - **Website:** 28/28. Includes the Settings sections, the sidebar fold, converted and stale-rates dashboard states, and accessibility checks (axe) on Dashboard and Settings.
 - **Browser (Edge, S1–S4)** at 1440 and 375 px: 2/2 on the last clean run.
@@ -59,7 +59,7 @@ Claude (Prompt 2), with two independent reviewers (API/database and website) who
 ## Regression Testing
 | Check | Result |
 |---|---|
-| API, every file run on its own | {{API}} |
+| API, every file run on its own | **458/459** across 21 files (20 files all pass). The one failure is M2's speed test, "1,000 invoices imported within 10 s": 10.4 s and 18.5 s from this PC (each query travels to the test database in Ireland); the same file passed 45/45 earlier today. Known environment issue V2-01; M8 doesn't touch imports. Two test faults were found and fixed during the run: M7's dates used the database clock (UTC) instead of the business's time zone (off by one day after midnight in India), and an audit test called the staff-only function as a non-staff login |
 | Web | 28/28 |
 | Browser S1–S4 (1440 and 375) | 2/2 |
 | Python reference checks | 272/272 (17 + 19 + 52 + 50 + 74 + 60) |
