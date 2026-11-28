@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { ErrorNote, Panel, PanelTitle, Pill } from "../components/ui";
 import { api, pgTime, type OpsRow } from "../lib/api";
 
+interface FxStatus { last_day: string | null; last_fetched_at: string | null; currencies: number; failures_7d: number; last_failure_at: string | null }
+
 const when = (at: string | null) => (at ? pgTime(at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "never");
 
 /**
@@ -10,10 +12,11 @@ const when = (at: string | null) => (at ? pgTime(at).toLocaleString(undefined, {
  */
 export function Ops() {
   const [rows, setRows] = useState<OpsRow[] | null>(null);
+  const [fx, setFx] = useState<FxStatus | null>(null);
   const [at, setAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    api<{ businesses: OpsRow[]; generated_at: string }>("/ops/health").then((r) => { setRows(r.businesses); setAt(r.generated_at); })
+    api<{ businesses: OpsRow[]; generated_at: string; fx?: FxStatus | null }>("/ops/health").then((r) => { setRows(r.businesses); setAt(r.generated_at); setFx(r.fx ?? null); })
       .catch((e) => setError(e instanceof Error ? e.message : "Could not load"));
   }, []);
   const cols: Array<[string, (r: OpsRow) => React.ReactNode]> = [
@@ -33,6 +36,14 @@ export function Ops() {
     <Panel>
       <PanelTitle aside={at ? `as of ${when(at)}` : undefined}>NoChase health (staff only)</PanelTitle>
       <p className="mb-3 text-[12px] text-muted">Counts only. No client names, invoice numbers, amounts or emails are shown here. To look inside a business, its Admin must allow support access.</p>
+      {/* M8 (audit V8-A1): the daily exchange-rates job belongs to no business, so it gets its own line. */}
+      {fx ? (
+        <p className="mb-3 flex flex-wrap items-center gap-2 text-[12.5px]">
+          <b>Exchange rates:</b>
+          {fx.last_day ? <>latest {fx.last_day} ({fx.currencies} currencies), fetched {when(fx.last_fetched_at)}</> : "none loaded yet"}
+          {fx.failures_7d ? <Pill tone="warn">{fx.failures_7d} failed run{fx.failures_7d === 1 ? "" : "s"} in 7 days</Pill> : <Pill tone="ok">no failures in 7 days</Pill>}
+        </p>
+      ) : null}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {!rows && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
       {rows && !rows.length ? <p className="text-[12.5px] text-muted">No businesses yet.</p> : null}

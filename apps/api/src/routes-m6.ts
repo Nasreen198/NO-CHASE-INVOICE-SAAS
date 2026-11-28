@@ -400,7 +400,9 @@ export function registerM6(app: FastifyInstance, h: M6Helpers) {
       const { rows: s } = await tx.query<{ ok: boolean }>("select private.is_staff() as ok");
       if (!s[0]?.ok) throw new ApiError(403, "forbidden", "NoChase staff only.");
       const { rows } = await tx.query("select * from private.ops_summary()");
-      return { businesses: rows, generated_at: new Date().toISOString() };
+      // The exchange-rates job belongs to no business, so it has its own line (audit V8-A1).
+      const { rows: fx } = await tx.query("select last_day::text, last_fetched_at, currencies, failures_7d, last_failure_at from private.fx_status()");
+      return { businesses: rows, fx: fx[0] ?? null, generated_at: new Date().toISOString() };
     }),
   );
 }

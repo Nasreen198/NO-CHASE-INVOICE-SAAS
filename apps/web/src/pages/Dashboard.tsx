@@ -14,7 +14,7 @@ interface Bucket { total_minor: string; invoices: number }
 type BucketKey = "not_due" | "d1_30" | "d31_60" | "d61_90" | "d90_plus";
 interface CurrencyOutstanding { currency: string; exponent: number; total_minor: string; invoices: number; buckets: Record<BucketKey, Bucket> }
 /** M8 (CHG-20): display-only conversion into the home currency; `available: false` when there are no usable rates. */
-type Unavailable = { available: false; reason: "no_rates" | "stale_rates"; rates_as_of: string | null };
+type Unavailable = { available: false; reason: "no_rates" | "stale_rates" | "home_not_listed"; rates_as_of: string | null };
 interface ConvBase { available: true; home_currency: string; exponent: number; rates_as_of: string; source: string; source_url: string; total_minor: string; not_converted: string[] }
 export interface Outstanding {
   today: string; home_currency: string; invoice_count: number; currencies: CurrencyOutstanding[];
@@ -188,7 +188,9 @@ export function Dashboard() {
         </p>
       ) : convDown && (data?.currencies.length ?? 0) > 1 ? (
         <p className="-mt-1 px-1 text-[11px] text-dim">
-          {convDown.reason === "stale_rates" ? `Exchange rates are out of date (last ${convDown.rates_as_of}), so` : "Exchange rates aren't loaded yet, so"} totals are shown one currency at a time.
+          {convDown.reason === "stale_rates" ? `Exchange rates are out of date (last ${convDown.rates_as_of}), so`
+            : convDown.reason === "home_not_listed" ? `The rates source has no rate for ${home}, so`
+            : "Exchange rates aren't loaded yet, so"} totals are shown one currency at a time.
         </p>
       ) : null}
 

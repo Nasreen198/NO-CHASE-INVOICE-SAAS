@@ -16,6 +16,10 @@ export const FX_SOURCE_URL = "https://www.exchangerate-api.com";
 export const FX_URL = "https://open.er-api.com/v6/latest/USD";
 /** Rates older than this are not used (the source updates daily; a few missed days are tolerated). */
 export const STALE_AFTER_DAYS = 7;
+/** A full answer lists ~160 currencies; fewer than this is treated as broken, so it can't replace good rates (V8-A2). */
+export const MIN_CURRENCIES = 100;
+/** The answer is ~5 KB; anything over this is refused unread (V8-A7). */
+const MAX_BYTES = 1_000_000;
 const SCALE = 12;
 const TEN = (n: number) => 10n ** BigInt(n);
 
@@ -77,12 +81,16 @@ export type RatesFetcher = () => Promise<FetchedRates>;
 export const fetchOpenErApi: RatesFetcher = async () => {
   const res = await fetch(FX_URL, { signal: AbortSignal.timeout(10_000), headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`rates source answered ${res.status}`);
-  const body = await res.json() as { result?: string; base_code?: string; time_last_update_unix?: number; rates?: Record<string, number> };
+  const text = await res.text();
+  if (text.length > MAX_BYTES) throw new Error("rates source sent too much data");
+  let body: { result?: string; base_code?: string; time_last_update_unix?: number; rates?: Record<string, number> };
+  try { body = JSON.parse(text); } catch { throw new Error("rates source sent an unexpected answer"); }
   if (body.result !== "success" || body.base_code !== "USD" || !body.rates || typeof body.time_last_update_unix !== "number") {
     throw new Error("rates source sent an unexpected answer");
   }
   const day = new Date(body.time_last_update_unix * 1000).toISOString().slice(0, 10);
   const rates = Object.fromEntries(Object.entries(body.rates).filter(([k, v]) => /^[A-Z]{3}$/.test(k) && typeof v === "number" && Number.isFinite(v) && v > 0));
   if (!rates.USD) throw new Error("rates source sent no USD rate");
+  if (Object.keys(rates).length < MIN_CURRENCIES) throw new Error("rates source sent too few currencies");
   return { day, rates, source: FX_SOURCE };
 };

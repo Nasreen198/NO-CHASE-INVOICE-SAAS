@@ -51,7 +51,7 @@ export const HANDLERS: Record<string, JobHandler> = {
 export function makeFxRefresh(fetchRates: RatesFetcher): JobHandler {
   return async (_payload, ctx) => {
     const r = await fetchRates();
-    await ctx.db.query("select private.fx_save($1::date, $2::jsonb, $3)", [r.day, JSON.stringify(r.rates), r.source]);
+    await q(ctx.db, "select private.fx_save($1::date, $2::jsonb, $3)", [r.day, JSON.stringify(r.rates), r.source]);
   };
 }
 HANDLERS.fx_refresh = makeFxRefresh(fetchOpenErApi);
