@@ -144,7 +144,7 @@ export async function seedEverything(pool: pg.Pool, businessId: string, userId: 
   await q("insert into deliveries (business_id, reminder_id, channel, provider, idempotency_key, result) values ($1,$2,'email','fake',$3,'sent')", [businessId, rem, `${rem}:hash`]);
   await q("insert into followup_tasks (business_id, invoice_id, kind) values ($1,$2,'needs_person')", [businessId, inv]);
   await q("insert into import_batches (business_id, type, rows) values ($1,'invoices',1)", [businessId]);
-  await q("insert into ai_calls (business_id, purpose, status) values ($1,'reply_suggestion','ok')", [businessId]);
+  await q("insert into ai_calls (business_id, purpose, status, day) values ($1,'reply_suggestion','ok',current_date)", [businessId]); // `day` required since M7 (migration 2200)
   await q("insert into audit_events (business_id, actor, entity, action) values ($1,$2,'seed','created')", [businessId, userId]);
 }
 

@@ -38,7 +38,7 @@ Claude (Prompt 2).
 | Web | 24/24 |
 | Browser S1–S4 in Edge at 1440 and 375 px (now also checking in the database that nothing was sent) | 2/2 |
 | Python | 272/272 |
-| Full API | **Postponed to the final pass** (Nasreen's call, 28 Nov). The M4 file passed 24/24 and the M6 file 33/33 when run alone; the full runs were cut off by network drops (see Regression Testing) |
+| Full API | **438/438** (19 files, one at a time, 28 Nov), after two test fixes below |
 
 **Not live yet:** migrations 2200 and 2300 and the new function are on the **test** project only.
 
@@ -88,7 +88,7 @@ Claude (Prompt 2).
 
 | Check | Result |
 |---|---|
-| API full suite | **Postponed to the final pass** (Nasreen's call, 28 Nov). Run alone: M4 24/24, M6 33/33. Two full runs were cut off by this PC's connection to the test database (reset connections, a DNS failure, ~210 ms per query to eu-west-1); every failure was a timeout or a dropped connection, and none was in M7 code. **Must be green before the rollout.** |
+| API full suite | **438/438** across 19 files (28 Nov; run file by file after cleaning old test data). It found two test faults, both fixed: **(1)** the shared seed helper (`test/local.ts`) still added an AI log row without `day`, which migration 2200 made required, so M1 and M1-audit setup failed (live code always sets `day`); **(2)** the M3 "Needs you today" test assumed a weekday, but on Saturdays and Sundays reviews move to Monday (V3-10), so the list is rightly empty; the test now checks both cases. Earlier full runs on the same day were cut off by this PC's connection (reset connections, a DNS failure) and are not counted |
 | Web | 24/24 (incl. 9 new AI-button tests and the Clients pages in the accessibility tests) |
 | Browser | 2/2 (Edge, 1440 + 375) |
 | Python | 272/272 |
@@ -235,12 +235,11 @@ Every issue marked **Fixed** above. Database fixes are in `20261127002300_m7_aud
 - No P0.
 - The one P1 is fixed and tested.
 - No open blocking P2.
-- **Open before the rollout:** the full API regression, postponed to the final pass (see Regression Testing).
+- Full API regression: **438/438** (see Regression Testing).
 - Remaining: WhatsApp (deferred), the AI key and its free-route check, and reply gap #2 (a proposal).
 
 ## Permission to Proceed
 **YES**, with the documented non-blocking issues, after the rollout:
-0. Run the full API suite on a steady connection (after `node scripts/cleanup-test-data.mjs --apply`); it must pass.
 1. Apply 2200 and 2300 to demo.
 2. Nasreen deploys the function (test, then demo).
 3. Read-only checks on the live site.

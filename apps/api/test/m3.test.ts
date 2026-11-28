@@ -254,9 +254,18 @@ describe("roles, tenants and Needs you today", () => {
   it("Needs you today lists what a person must act on, most overdue first", async () => {
     const r = await call(viewer, "GET", "/needs-you-today");
     const names = r.json().items.map((i: { invoice_number: string }) => i.invoice_number);
+    expect(r.json().count).toBe(names.length);
+    // FR-08 / V3-10: on a Saturday or Sunday (business time zone: UTC here) reviews move to the next business day,
+    // so the list is empty and those invoices are reviewed on Monday.
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+    if (weekday === 0 || weekday === 6) {
+      expect(names).toEqual([]);
+      const ready = (await call(viewer, "GET", "/invoices")).json().items.find((i: { invoice_number: string }) => i.invoice_number === "R-READY");
+      expect(ready.review_date > today).toBe(true);
+      return;
+    }
     expect(names).toEqual(expect.arrayContaining(["R-READY", "R-NOEMAIL", "R-HOLD"]));
     expect(names).not.toContain("R-NOTDUE");
-    expect(r.json().count).toBe(names.length);
   });
 });
 
