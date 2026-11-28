@@ -407,14 +407,15 @@ export function Dashboard() {
 
 function Kpi({ title, value, note, side, valueClass, extra }: { title: string; value: string; note: string; side?: React.ReactNode; valueClass?: string; extra?: React.ReactNode }) {
   return (
-    <Panel className="flex items-end justify-between gap-2.5 px-4 py-3.5">
+    // Titles line up at the top of every box, whatever is under them (Nasreen, 2026-11-29); the small chart sits bottom-right.
+    <Panel className="flex items-start justify-between gap-2.5 px-4 py-3.5">
       <div className="min-w-0">
         <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink"><span aria-hidden className="h-3 w-1 shrink-0 rounded-full bg-accent" />{title}</p>
         <p className={cn("mt-1 whitespace-nowrap font-semibold tracking-tight", value.length > 13 ? "text-[17px]" : value.length > 10 ? "text-[19px]" : "text-[22px]", valueClass)} title={value}>{value}</p>
         <p className="mt-0.5 text-[11px] text-muted">{note}</p>
         {extra}
       </div>
-      {side}
+      {side ? <div className="shrink-0 self-end">{side}</div> : null}
     </Panel>
   );
 }
