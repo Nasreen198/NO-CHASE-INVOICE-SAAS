@@ -254,16 +254,25 @@ describe("roles, tenants and Needs you today", () => {
   it("Needs you today lists what a person must act on, most overdue first", async () => {
     const r = await call(viewer, "GET", "/needs-you-today");
     const names = r.json().items.map((i: { invoice_number: string }) => i.invoice_number);
+    expect(r.json().count).toBe(names.length);
+    // FR-08 / V3-10: on a Saturday or Sunday (business time zone: UTC here) reviews move to the next business day,
+    // so the list is empty and those invoices are reviewed on Monday.
+    const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+    if (weekday === 0 || weekday === 6) {
+      expect(names).toEqual([]);
+      const ready = (await call(viewer, "GET", "/invoices")).json().items.find((i: { invoice_number: string }) => i.invoice_number === "R-READY");
+      expect(ready.review_date > today).toBe(true);
+      return;
+    }
     expect(names).toEqual(expect.arrayContaining(["R-READY", "R-NOEMAIL", "R-HOLD"]));
     expect(names).not.toContain("R-NOTDUE");
-    expect(r.json().count).toBe(names.length);
   });
 });
 
 describe("M3-T11: 'today' follows the business time zone", () => {
   it("a business at UTC+14 and one at UTC-11 see different days around midnight UTC", async () => {
     const r = await owner.query(`select (now() at time zone 'Pacific/Kiritimati')::date - (now() at time zone 'Pacific/Pago_Pago')::date as diff`);
-    expect(r.rows[0].diff).toBe(1); // 25 hours apart: always a different date
+    expect([1, 2]).toContain(r.rows[0].diff); // 25 hours apart: 1 day apart, or 2 during 10:00-11:00 UTC; always a different date
     await owner.query("update businesses set time_zone = 'Pacific/Kiritimati' where id = $1", [biz]);
     const k = (await call(viewer, "GET", "/needs-you-today")).json().today;
     await owner.query("update businesses set time_zone = 'Pacific/Pago_Pago' where id = $1", [biz]);

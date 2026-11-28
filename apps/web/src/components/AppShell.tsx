@@ -76,7 +76,7 @@ const NAV: NavItem[] = [
   { to: "/invoices", label: "Invoices", icon: FileText, ready: true },
   { to: "/priority", label: "Priority", icon: ListOrdered, ready: true },
   { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: true },
-  { to: "/clients", label: "Clients", icon: Users, ready: false },
+  { to: "/clients", label: "Clients", icon: Users, ready: true },
   { to: "/replies", label: "Replies", icon: MessageSquare, ready: true },
   { to: "/audit", label: "Audit log", icon: ClipboardList, ready: true },
 ];
@@ -183,6 +183,7 @@ export function AppShell() {
             <NavLink to="/invoices" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Invoices</NavLink>
             {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import invoices</NavLink> : null}
             {me?.membership?.role !== "viewer" ? <NavLink to="/payments" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import payments</NavLink> : null}
+            <NavLink to="/clients" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Clients</NavLink>
             <NavLink to="/replies" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Replies</NavLink>
             <NavLink to="/audit" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Audit log</NavLink>
             <NavLink to="/team" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Team</NavLink>

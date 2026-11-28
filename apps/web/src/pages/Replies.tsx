@@ -16,7 +16,8 @@ const TONE: Partial<Record<ReplyCategory, "warn" | "neutral">> = { dispute: "war
 interface Client { id: string; name: string; email: string | null; invoices: Array<{ id: string; number: string }> }
 
 function GmailLink({ email, numbers, who }: { email: string | null; numbers: string[]; who: string }) {
-  const url = gmailSearchUrl(email, numbers);
+  const { me } = useAuth();
+  const url = gmailSearchUrl(email, numbers, me?.business?.reply_to_email);
   if (!url) return null;
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-accent2 underline">
@@ -115,7 +116,7 @@ export function Replies() {
           </ul>
         ) : null}
         {replies && replies.length >= LIMIT ? <p className="mt-2 text-[11.5px] text-muted">Showing the latest {LIMIT} replies. Older ones are in the <Link to="/audit" className="underline">Audit log</Link>.</p> : null}
-        <p className="mt-3 text-[11px] text-dim">"Open in Gmail" searches your own Gmail for emails to or from the client (or mentioning the invoices). It opens the first Google account signed in on this browser. You can also record a reply from an invoice on the <Link to="/invoices" className="underline">Invoices</Link> page.</p>
+        <p className="mt-3 text-[11px] text-dim">"Open in Gmail" searches the business mailbox (your reply-to address) for emails to or from the client, or mentioning the invoices. Sign in to that Gmail account in this browser once. You can also record a reply from an invoice on the <Link to="/invoices" className="underline">Invoices</Link> page.</p>
       </Panel>
     </div>
   );

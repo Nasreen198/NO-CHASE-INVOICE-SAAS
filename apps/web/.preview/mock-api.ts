@@ -113,6 +113,17 @@ Orbit Digital`, template_name: "first", template_label: "First reminder",
 const ready = { ...draft, id: "r2", customer_name: "Acme Studio Ltd", status: "draft", block_reason: null, checks: { ok: true, problems: [], warnings: [] }, subject: "Payment reminder: NC-1001 (Orbit Digital)" };
 const approvedR = { ...ready, id: "r3", customer_name: "Pinecrest Legal", status: "approved", approval_expires_at: new Date(Date.now() + 47 * 3600e3).toISOString() };
 const sentR = { ...ready, id: "r4", customer_name: "Northwind Consulting", status: "sent", sent_at: new Date(Date.now() - 3600e3).toISOString() };
+const clientsList = { total: 2, limit: 100, offset: 0, clients: [
+  { id: "c1", name: "Harbor Logistics", email: "ap@harbor.example.com", opted_out: false, owed: [{ currency: "GBP", exponent: 2, balance_minor: "420000", invoices: 1 }, { currency: "USD", exponent: 2, balance_minor: "25000", invoices: 1 }], open_invoices: 2, max_days_late: 54, last_reminder_at: "2026-11-20 10:00:00+00", last_reply_on: "2026-11-25", open_tasks: 1, open_reminder: "draft" },
+  { id: "c2", name: "Acme Studio Ltd", email: null, opted_out: true, owed: [], open_invoices: 0, max_days_late: 0, last_reminder_at: null, last_reply_on: null, open_tasks: 0, open_reminder: null }] };
+const clientDetail = { client: { id: "c1", name: "Harbor Logistics" }, today: "2026-11-27",
+  contacts: [{ id: "k1", name: "AP team", email: "ap@harbor.example.com", phone_e164: null, is_billing: true, opted_out: false, opted_out_at: null, opted_out_reason: null }],
+  owed: [{ currency: "GBP", exponent: 2, balance_minor: "420000", invoices: 1, max_days_late: 54 }],
+  invoices: [{ id: "i2", invoice_number: "NC-1003", currency: "GBP", currency_exponent: 2, total_minor: "520000", balance_minor: "420000", issue_date: null, due_date: "2026-10-04", po_number: null, lifecycle: "open",
+    status: { code: "overdue", label: "Overdue (54 days)", tone: "accent" }, reason: "Overdue", next_step: "Ready to chase", review_date: null, needs_you_today: true, chase: { allowed: true, reason: "" }, position: "overdue", days_late: 54, active_holds: [] }],
+  reminders: [{ id: "r4", status: "sent", channel: "email", subject: "Payment reminder", recipient: "ap@harbor.example.com", created_at: "2026-11-20", sent_at: "2026-11-20", block_reason: null, invoice_numbers: ["NC-1003"], last_result: "sent" }],
+  replies: [{ id: "x1", category: "promise", received_on: "2026-11-25", note: "Half on Friday", actions: [], invoice_numbers: ["NC-1003"] }],
+  tasks: [{ id: "t1", kind: "answer_reply", note: "Reply to the client: Which bank?", due_date: "2026-11-27", created_at: "2026-11-27 09:00:00+00", done_at: null }] };
 // Milestone 6 (synthetic)
 const activity = { week: { sent: 3, blocked: 1, replies: 2 }, paid_after_reminder: { reminded: 4, paid: 1 }, open_tasks: 2,
   latest_reply: { customer_name: "Harbor Logistics", contact_email: "ap@harbor.example.com", invoice_numbers: ["NC-1003"] },
@@ -133,7 +144,7 @@ const team = { members: [{ user_id: "u1", email: "sam.rivera@example.com", role:
 const ops = { generated_at: new Date().toISOString(), businesses: [
   { business_id: "b1", business_name: "Orbit Digital (demo)", members: 3, invoices: 21, open_invoices: 15, open_drafts: 3, sent_7d: 3, blocked_7d: 1, failed_or_unknown_7d: 0, failed_imports_7d: 1, payments_fresh_on: back(5), sending_enabled: true, last_daily_run: `${today} 01:30:04+00`, last_daily_ok: true },
   { business_id: "b2", business_name: "Webverse Arena", members: 1, invoices: 8, open_invoices: 6, open_drafts: 1, sent_7d: 1, blocked_7d: 0, failed_or_unknown_7d: 1, failed_imports_7d: 0, payments_fresh_on: null, sending_enabled: false, last_daily_run: null, last_daily_ok: null }] };
-const m6 = (path: string) => path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit
+const m6 = (path: string) => path.startsWith("/clients/overview") ? clientsList : /^\/clients\/c/.test(path) ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit
   : path === "/clients" ? { clients: [{ id: "c1", name: "Harbor Logistics", email: "ap@harbor.example.com", invoices: [{ id: "i2", number: "NC-1003" }] }, { id: "c4", name: "Northwind Consulting", email: "billing@northwind.example.com", invoices: [] }] }
   : path === "/team" ? team : path === "/ops/health" ? ops : path === "/jobs/daily/run" ? activity.last_daily_run.summary : path.startsWith("/tasks/") ? {} : null;
 export const warmUp = async () => true;

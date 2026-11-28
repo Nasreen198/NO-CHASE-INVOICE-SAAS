@@ -12,7 +12,7 @@
 | Auth | Supabase Auth (password login; users created in the dashboard for the demo) | Identity, JWT (asymmetric keys) | Send invite emails to non-team addresses (built-in SMTP) |
 | AI | OpenRouter free model | Reply category suggestion, wording suggestion (P1) | Receive real client text; decide anything |
 | Email | Resend | Send approved emails to the account's own inbox and simulation addresses | Receive replies in the MVP |
-| WhatsApp (**on hold**, CHG-11) | Twilio sandbox | Free-form demo messages to joined testers within the 24 h window; status and reply webhooks | Use custom templates (sandbox limitation) |
+| WhatsApp (back in M7, CHG-18) | Meta WhatsApp Cloud API, free test number (D50, to confirm) | Reminders to opted-in contacts (normal text inside the 24 h window; a template where allowed); incoming replies and delivery status by signed webhook to the Edge Function | Real number and paid templates (later decision) |
 
 ## Diagram
 ```mermaid

@@ -5,7 +5,7 @@
 - **Date:** 2026-11-19 · updated 2026-11-21 (confirmed tech stack, §9.0) · **updated 2026-11-22** (worldwide launch market, C9)
 - **Author:** Nasreen Banu A (with Claude as AI pair) · **Reviewer / approver:** Razeen Shaheed
 - **Status:** Founder decisions D1–D27 **approved by Razeen on 2026-11-23** (see `docs/implementation/decisions.md`).
-- **WhatsApp: ON HOLD (Razeen, 2026-11-23).** WhatsApp is not core. Every WhatsApp item in this PRD (FR-16's WhatsApp part, FR-27's WhatsApp part, §9.7 WhatsApp, Twilio, the WhatsApp contact fields) is a **post-MVP extra and is not built**. The MVP sends **email only** (Resend). The text below is kept for when it is picked up again.
+- **WhatsApp: BACK IN SCOPE (Nasreen, 2026-11-27, CHG-18)**: built in Milestone 7 with a free test number (D50). The note below is kept for history. **Was ON HOLD (Nasreen, 2026-11-23; first recorded as Razeen's).** WhatsApp is not core. Every WhatsApp item in this PRD (FR-16's WhatsApp part, FR-27's WhatsApp part, §9.7 WhatsApp, Twilio, the WhatsApp contact fields) is a **post-MVP extra and is not built**. The MVP sends **email only** (Resend). The text below is kept for when it is picked up again.
 - **Launch market (developer decision, 2026-11-22):** **worldwide**: small B2B service businesses anywhere. Replaces "India" (C5 → C9).
 - **MVP sending (confirmed):** test inboxes and sandbox phones only.
 - **Tech stack (confirmed by the developer 2026-11-21, demo and testing phase, $0/month):** React + Vite + TypeScript, Tailwind + shadcn/ui, Render (static site + free web service), Node.js + Fastify, pg-boss, Supabase Postgres + Auth + RLS, OpenRouter free models, Resend (email), Twilio (WhatsApp). Founder sign-off is still needed for the decisions in §16 and for any paid pilot item.

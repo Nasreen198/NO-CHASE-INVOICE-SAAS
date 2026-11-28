@@ -1,0 +1,270 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import { Button, ErrorNote, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
+import { refreshAll } from "../components/Activity";
+import { useAuth } from "../auth/AuthProvider";
+import { api, ApiError, gmailSearchUrl, pgTime, REPLY_LABEL, type Evaluated, type ReplyAction, type ReplyCategory } from "../lib/api";
+import { formatMoney } from "../lib/money";
+import { StatusPill } from "./Invoices";
+
+interface Owed { currency: string; exponent: number; balance_minor: string; invoices: number }
+interface ClientRow {
+  id: string; name: string; email: string | null; opted_out: boolean; owed: Owed[]; open_invoices: number; max_days_late: number;
+  last_reminder_at: string | null; last_reply_on: string | null; open_tasks: number; open_reminder: string | null;
+}
+/** A moment (timestamp) shown as a date in the business's time zone (audit W4). */
+function useWhen() {
+  const { me } = useAuth();
+  const tz = me?.business?.time_zone;
+  return (at: string | null) => {
+    if (!at) return "–";
+    const o: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
+    try { return pgTime(at).toLocaleDateString(undefined, { ...o, timeZone: tz }); } catch { return pgTime(at).toLocaleDateString(undefined, o); }
+  };
+}
+/** A date-only field (due date, reply received on) shown as it is. */
+const day = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "–");
+const owedText = (o: Owed[]) => (o.length ? o.map((x) => formatMoney(x.balance_minor, x.currency, x.exponent)).join(" · ") : "Nothing owed");
+const REMINDER_STATE: Record<string, string> = { draft: "Draft waiting", blocked: "Draft needs fixing", approved: "Approved", queued: "Waiting to send", failed: "Sending failed" };
+const PAGE = 100;
+
+/** D51: every client, most overdue first. Amounts per currency (never added together). */
+export function Clients() {
+  const [rows, setRows] = useState<ClientRow[] | null>(null);
+  const [total, setTotal] = useState(0);
+  const [q, setQ] = useState("");
+  const [applied, setApplied] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const when = useWhen();
+  useEffect(() => {
+    let live = true; // a slower, older answer must not replace a newer page (audit W14)
+    setError(null); setRows(null);
+    const p = new URLSearchParams({ limit: String(PAGE), offset: String(offset) });
+    if (applied) p.set("q", applied);
+    api<{ clients: ClientRow[]; total: number }>(`/clients/overview?${p}`)
+      .then((r) => { if (live) { setRows(r.clients); setTotal(r.total); } })
+      .catch((e) => { if (live) setError(e instanceof Error ? e.message : "Could not load clients"); });
+    return () => { live = false; };
+  }, [applied, offset]);
+  const search = (e: FormEvent) => { e.preventDefault(); setOffset(0); setApplied(q.trim()); };
+
+  return (
+    <Panel>
+      <PanelTitle aside={rows ? `${total} client${total === 1 ? "" : "s"}` : undefined}>Clients</PanelTitle>
+      <form onSubmit={search} className="mb-3 flex max-w-md gap-2" role="search">
+        <label htmlFor="cl-q" className="sr-only">Search clients by name</label>
+        <Input id="cl-q" placeholder="Search by name" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button type="submit">Search</Button>
+      </form>
+      {error ? <ErrorNote>{error}</ErrorNote> : null}
+      {!rows && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
+      {rows && !rows.length ? <p className="text-[12.5px] text-muted">{applied ? "No client matches this search." : "No clients yet. Import invoices to add them."}</p> : null}
+      {rows?.length ? (
+        <ul className="divide-y divide-line text-[13px]">
+          {rows.map((c) => (
+            <li key={c.id}>
+              <Link to={`/clients/${c.id}`} className="grid gap-1 py-3 hover:bg-card2/40 sm:grid-cols-[1.4fr_1.4fr_1fr] sm:items-center sm:gap-3 sm:px-1">
+                <span className="min-w-0">
+                  <b className="block truncate">{c.name}</b>
+                  <span className="block truncate text-[12px] text-muted">{c.email ?? "No billing email"}</span>
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-semibold tabular-nums">{owedText(c.owed)}</span>
+                  <span className="block text-[12px] text-muted">
+                    {c.open_invoices ? `${c.open_invoices} open invoice${c.open_invoices === 1 ? "" : "s"}` : "No open invoices"}
+                    {c.max_days_late ? ` · up to ${c.max_days_late} days late` : ""}
+                  </span>
+                </span>
+                <span className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                  {c.opted_out ? <Pill tone="warn">Opted out</Pill> : null}
+                  {c.open_tasks ? <Pill tone="accent">Task waiting</Pill> : null}
+                  {c.open_reminder ? <Pill>{REMINDER_STATE[c.open_reminder] ?? c.open_reminder}</Pill> : null}
+                  <span className="text-[11.5px] text-dim">
+                    {c.last_reminder_at ? `Reminded ${when(c.last_reminder_at)}` : "Not reminded yet"}{c.last_reply_on ? ` · replied ${day(c.last_reply_on)}` : ""}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {rows && (offset > 0 || offset + PAGE < total) ? (
+        <div className="mt-3 flex gap-2">
+          <Button variant="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>Previous</Button>
+          <Button variant="ghost" disabled={offset + PAGE >= total} onClick={() => setOffset(offset + PAGE)}>Next</Button>
+        </div>
+      ) : null}
+    </Panel>
+  );
+}
+
+interface ClientInvoice extends Evaluated {
+  id: string; invoice_number: string; currency: string; currency_exponent: number; total_minor: string; balance_minor: string;
+  issue_date: string | null; due_date: string | null; po_number: string | null; lifecycle: string;
+}
+interface ClientDetailData {
+  client: { id: string; name: string };
+  today: string;
+  contacts: Array<{ id: string; name: string | null; email: string | null; phone_e164: string | null; is_billing: boolean; opted_out: boolean; opted_out_at: string | null; opted_out_reason: string | null }>;
+  owed: Array<Owed & { max_days_late: number }>;
+  invoices: ClientInvoice[];
+  reminders: Array<{ id: string; status: string; channel: string; subject: string; recipient: string; created_at: string; sent_at: string | null; block_reason: string | null; invoice_numbers: string[]; last_result: string | null }>;
+  replies: Array<{ id: string; category: ReplyCategory; received_on: string; note: string | null; actions: ReplyAction[]; invoice_numbers: string[] }>;
+  tasks: Array<{ id: string; kind: string; note: string | null; due_date: string | null; created_at: string; done_at: string | null }>;
+}
+const SENT_STATE: Record<string, string> = { ...REMINDER_STATE, sent: "Sent" };
+const TASK: Record<string, string> = { needs_person: "Call or email them yourself", answer_reply: "Answer the client", overpaid_review: "Check an overpayment" };
+
+/** D51: one client with everything about them. */
+export function ClientDetail() {
+  const { id = "" } = useParams();
+  const { me } = useAuth();
+  const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
+  const nav = useNavigate();
+  const [d, setD] = useState<ClientDetailData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [replying, setReplying] = useState(false);
+  const [replied, setReplied] = useState<ReplyAction[] | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const when = useWhen();
+  const load = useCallback(() => {
+    // A failed reload keeps the page on screen with a note (audit W15); only a first load failure replaces it.
+    api<ClientDetailData>(`/clients/${id}`).then((x) => { setD(x); setError(null); })
+      .catch((e) => setError(e instanceof Error ? e.message : "Could not load this client"));
+  }, [id]);
+  useEffect(() => { setD(null); setReplying(false); setReplied(null); setNotice(null); load(); }, [id, load]);
+
+  async function prepareReminder() {
+    setDrafting(true); setNotice(null);
+    try {
+      const x = await api<{ id: string }>("/reminders/generate", { method: "POST", body: { customer_id: id } });
+      nav(`/approvals/${x.id}`);
+    } catch (e) { setNotice(e instanceof ApiError ? e.message : "Could not prepare a reminder."); } finally { setDrafting(false); }
+  }
+
+  if (error && !d) return <Panel><ErrorNote>{error}</ErrorNote><p className="mt-3 text-[12.5px]"><Link to="/clients" className="text-accent2 underline">Back to clients</Link></p></Panel>;
+  if (!d) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading client…</p></Panel>;
+  const billing = d.contacts.find((c) => c.is_billing) ?? null;
+  const open = d.invoices.filter((i) => i.lifecycle === "open");
+  const gmail = gmailSearchUrl(billing?.email ?? null, open.map((i) => i.invoice_number), me?.business?.reply_to_email);
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Panel>
+        <Link to="/clients" className="mb-3 inline-flex items-center gap-1.5 text-[12px] text-muted hover:text-ink"><ArrowLeft size={14} /> Clients</Link>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="break-words text-[20px] font-semibold tracking-tight">{d.client.name}</h2>
+            <p className="break-all text-[12.5px] text-muted">{billing?.email ?? "No billing email"}{billing?.opted_out ? " · opted out of reminders" : ""}</p>
+          </div>
+          <div className="text-right">
+            <p className="text-[11px] text-dim">Owed now</p>
+            <p className="font-semibold tabular-nums">{owedText(d.owed)}</p>
+            <p className="text-[11px] text-dim">each currency on its own</p>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {canWrite && !replying ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => { setReplying(true); setReplied(null); }}>Record a client reply</Button> : null}
+          {canWrite && open.length ? <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={drafting} onClick={() => void prepareReminder()}>{drafting ? "Preparing…" : "Prepare a reminder"}</Button> : null}
+          {gmail ? (
+            <a href={gmail} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 px-1 text-[12px] text-accent2 underline">
+              Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          ) : null}
+          <Link to={`/audit?customer=${d.client.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-accent2 underline">Audit log for this client</Link>
+        </div>
+        {notice ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">{notice}</p> : null}
+        {error ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">Couldn't refresh this page: {error}</p> : null}
+        <ReplyNotice actions={replied} />
+      </Panel>
+
+      {replying ? (
+        <ReplyForm customerId={d.client.id} customerName={d.client.name} invoices={open.map((i) => ({ id: i.id, number: i.invoice_number }))}
+          onCancel={() => setReplying(false)} onDone={(r) => { setReplying(false); setReplied(r.actions); load(); refreshAll(); }} />
+      ) : null}
+
+      <div className="grid gap-2.5 lg:grid-cols-[2fr_1fr]">
+        <Panel>
+          <PanelTitle aside={`${d.invoices.length} in total`}>Invoices</PanelTitle>
+          {d.invoices.length ? (
+            <ul className="divide-y divide-line text-[13px]">
+              {d.invoices.map((i) => (
+                <li key={i.id}>
+                  <Link to={`/invoices/${i.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 hover:bg-card2/40">
+                    <span className="min-w-0"><b>{i.invoice_number}</b> <span className="text-[12px] text-muted">due {day(i.due_date)}</span></span>
+                    <span className="flex items-center gap-2"><span className="tabular-nums">{formatMoney(i.balance_minor, i.currency, i.currency_exponent)}</span><StatusPill i={i} /></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-[12.5px] text-muted">No invoices.</p>}
+        </Panel>
+        <Panel>
+          <PanelTitle>Contacts</PanelTitle>
+          <ul className="flex flex-col gap-2 text-[13px]">
+            {d.contacts.map((c) => (
+              <li key={c.id} className="rounded-lg bg-card p-2.5">
+                <p className="font-semibold">{c.name ?? "–"} {c.is_billing ? <span className="text-[11px] font-normal text-dim">(billing contact)</span> : null}</p>
+                <p className="break-all text-[12px] text-muted">{c.email ?? "No email"}{c.phone_e164 ? ` · ${c.phone_e164}` : ""}</p>
+                {c.opted_out ? <p className="mt-1"><Pill tone="warn">Opted out of reminders</Pill></p> : null}
+              </li>
+            ))}
+            {!d.contacts.length ? <li className="text-muted">No contacts.</li> : null}
+          </ul>
+        </Panel>
+      </div>
+
+      <div className="grid gap-2.5 lg:grid-cols-3">
+        <Panel>
+          <PanelTitle>Reminders</PanelTitle>
+          {d.reminders.length ? (
+            <ul className="divide-y divide-line text-[12.5px]">
+              {d.reminders.map((r) => (
+                <li key={r.id} className="py-2">
+                  <Link to={`/approvals/${r.id}`} className="block hover:underline">
+                    <span className="flex flex-wrap items-center gap-2"><Pill tone={r.status === "sent" ? "ok" : r.status === "blocked" || r.status === "failed" ? "warn" : "neutral"}>{SENT_STATE[r.status] ?? r.status}</Pill><span className="text-dim">{when(r.sent_at ?? r.created_at)} · {r.channel === "whatsapp" ? "WhatsApp" : "Email"}</span></span>
+                    <span className="mt-0.5 block text-muted">{r.invoice_numbers.join(", ")}</span>
+                    {r.block_reason && r.status !== "sent" ? <span className="mt-0.5 block text-accent2">{r.block_reason}</span> : null}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-[12.5px] text-muted">No reminders yet.</p>}
+        </Panel>
+        <Panel>
+          <PanelTitle>Replies</PanelTitle>
+          {d.replies.length ? (
+            <ul className="divide-y divide-line text-[12.5px]">
+              {d.replies.map((r) => (
+                <li key={r.id} className="py-2">
+                  <span className="flex flex-wrap items-center gap-2"><Pill tone={r.category === "dispute" || r.category === "opt_out" ? "warn" : "neutral"}>{REPLY_LABEL[r.category] ?? r.category}</Pill><span className="text-dim">{day(r.received_on)}</span></span>
+                  {r.note ? <span className="mt-0.5 block">{r.note}</span> : null}
+                  {r.invoice_numbers.length ? <span className="block text-muted">{r.invoice_numbers.join(", ")}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-[12.5px] text-muted">No replies recorded.</p>}
+        </Panel>
+        <Panel>
+          <PanelTitle>Tasks</PanelTitle>
+          {d.tasks.length ? (
+            <ul className="divide-y divide-line text-[12.5px]">
+              {d.tasks.map((t) => (
+                <li key={t.id} className="py-2">
+                  <span className="flex flex-wrap items-center gap-2">{t.done_at ? <Pill tone="ok">Done</Pill> : <Pill tone="accent">Waiting</Pill>}<b>{TASK[t.kind] ?? "Follow up"}</b></span>
+                  {t.note ? <span className="mt-0.5 block whitespace-pre-line text-muted">{t.note}</span> : null}
+                  <span className="block text-dim">{t.done_at ? `Closed ${when(t.done_at)}` : `Since ${when(t.created_at)}`}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-[12.5px] text-muted">No tasks.</p>}
+          {d.tasks.some((t) => !t.done_at) ? <p className="mt-2 text-[11.5px] text-dim">Close tasks from "Needs you today" on the dashboard.</p> : null}
+        </Panel>
+      </div>
+    </div>
+  );
+}

@@ -7,6 +7,7 @@ import { render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.setConfig({ testTimeout: 20_000 }); // a few tests render several full pages (several seconds under load)
 
 const me = {
   user: { id: "u1", email: "dev-admin@example.com" },
@@ -85,6 +86,17 @@ const tasks = { tasks: [{ id: "t1", kind: "needs_person", note: "3 reminders sen
 const replies = { responses: [{ id: "r1", customer_id: "c9", customer_name: "Nova Partners", category: "promise", received_on: "2026-11-26", note: "Half on Friday", actions: [{ action: "promise recorded", ok: true }], created_at: "2026-11-26", contact_email: "ap@kite.example.com", invoice_numbers: ["KS-1"] }] };
 const audit = { events: [{ id: "1", at: "2026-11-27 09:00:00+00", actor: "u1", actor_label: "admin@example.com", entity: "customer", entity_id: "c1", action: "reply_recorded", reason: null, before: null, after: { category: "promise" } }] };
 const team = { members: [{ user_id: "u1", email: "admin@example.com", role: "admin", created_at: "2026-11-01" }, { user_id: "u2", email: "ops@example.com", role: "member", created_at: "2026-11-02" }] };
+const clientsList = { total: 2, limit: 100, offset: 0, clients: [
+  { id: "c1", name: "Harbor Logistics", email: "ap@harbor.example.com", opted_out: false, owed: [{ currency: "GBP", exponent: 2, balance_minor: "420000", invoices: 1 }, { currency: "USD", exponent: 2, balance_minor: "25000", invoices: 1 }], open_invoices: 2, max_days_late: 54, last_reminder_at: "2026-11-20 10:00:00+00", last_reply_on: "2026-11-25", open_tasks: 1, open_reminder: "draft" },
+  { id: "c2", name: "Acme Studio Ltd", email: null, opted_out: true, owed: [], open_invoices: 0, max_days_late: 0, last_reminder_at: null, last_reply_on: null, open_tasks: 0, open_reminder: null }] };
+const clientDetail = { client: { id: "c1", name: "Harbor Logistics" }, today: "2026-11-27",
+  contacts: [{ id: "k1", name: "AP team", email: "ap@harbor.example.com", phone_e164: null, is_billing: true, opted_out: false, opted_out_at: null, opted_out_reason: null }],
+  owed: [{ currency: "GBP", exponent: 2, balance_minor: "420000", invoices: 1, max_days_late: 54 }],
+  invoices: [{ id: "i2", invoice_number: "NC-1003", currency: "GBP", currency_exponent: 2, total_minor: "520000", balance_minor: "420000", issue_date: null, due_date: "2026-10-04", po_number: null, lifecycle: "open",
+    status: { code: "overdue", label: "Overdue (54 days)", tone: "accent" }, reason: "Overdue", next_step: "Ready to chase", review_date: null, needs_you_today: true, chase: { allowed: true, reason: "" }, position: "overdue", days_late: 54, active_holds: [] }],
+  reminders: [{ id: "r4", status: "sent", channel: "email", subject: "Payment reminder", recipient: "ap@harbor.example.com", created_at: "2026-11-20", sent_at: "2026-11-20", block_reason: null, invoice_numbers: ["NC-1003"], last_result: "sent" }],
+  replies: [{ id: "x1", category: "promise", received_on: "2026-11-25", note: "Half on Friday", actions: [], invoice_numbers: ["NC-1003"] }],
+  tasks: [{ id: "t1", kind: "answer_reply", note: "Reply to the client: Which bank?", due_date: "2026-11-27", created_at: "2026-11-27 09:00:00+00", done_at: null }] };
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
@@ -93,7 +105,7 @@ vi.mock("../lib/api", async (orig) => ({
   warmUp: vi.fn(async () => true),
   api: vi.fn(async (path: string) => (path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
-    : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
+    : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
     : path === "/reminders" ? { open: [draft], recent: [] } : path.startsWith("/reminders/") ? draft : me)),
 }));
 
@@ -110,6 +122,7 @@ const { Drafts, DraftReview } = await import("./Drafts");
 const { Replies } = await import("./Replies");
 const { Audit } = await import("./Audit");
 const { Team } = await import("./Team");
+const { Clients, ClientDetail } = await import("./Clients");
 
 async function violations(container: HTMLElement) {
   const r = await axe.run(container, {
@@ -203,6 +216,15 @@ describe("M1-T13 accessibility (axe-core)", () => {
     for (const [page, text] of [[<Replies />, "Half on Friday"], [<Audit />, "Client reply recorded"], [<Team />, "ops@example.com"]] as const) {
       const { container, findByText, unmount } = render(inShell(page));
       await findByText(text);
+      expect(await violations(container)).toEqual([]);
+      unmount();
+    }
+  });
+
+  it("M7 Clients list and client page have no violations", async () => {
+    for (const [page, text] of [[<Clients />, "Harbor Logistics"], [<ClientDetail />, "Half on Friday"]] as const) {
+      const { container, findAllByText, unmount } = render(inShell(page));
+      await findAllByText(text);
       expect(await violations(container)).toEqual([]);
       unmount();
     }

@@ -14,6 +14,8 @@ import { registerM4 } from "./routes-m4.js";
 import { registerDashboard } from "./routes-dash.js";
 import { registerM5 } from "./routes-m5.js";
 import { registerM6 } from "./routes-m6.js";
+import { registerM7 } from "./routes-m7.js";
+import type { AiConfig } from "./ai.js";
 import type { EmailConfig } from "./email.js";
 import { recheckAllDrafts } from "./reminders.js";
 import { enqueueJob, runJobs } from "./jobs.js";
@@ -48,6 +50,8 @@ export interface AppDeps {
    * (sends stay queued with "Email sending is not set up yet").
    */
   email?: EmailConfig;
+  /** M7: AI help (OpenRouter); off when not configured */
+  ai?: AiConfig;
   /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
   stripPrefix?: RegExp;
 }
@@ -124,7 +128,11 @@ async function loadMembership(tx: Tx): Promise<Membership | null> {
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
-    logger: process.env.NODE_ENV === "test" ? false : { level: process.env.LOG_LEVEL ?? "info" },
+    // Request logs keep the path only: query strings (e.g. a client search ?q=<name>) are never logged (audit M7-17).
+    logger: process.env.NODE_ENV === "test" ? false : {
+      level: process.env.LOG_LEVEL ?? "info",
+      serializers: { req: (r: { method?: string; url?: string; id?: string }) => ({ method: r.method, url: (r.url ?? "").split("?")[0], id: r.id }) },
+    },
     trustProxy: false,
     bodyLimit: 64 * 1024,
     ...(deps.stripPrefix ? { rewriteUrl: (req: { url?: string }) => { const u = (req.url ?? "/").replace(deps.stripPrefix!, ""); return u.startsWith("/") ? u : `/${u}`; } } : {}),
@@ -225,7 +233,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return m;
   }
 
-  // ---- health (no auth, no database; called by the login page to wake the free server) ----
+  // ---- health (no auth, no database; the login page checks the API answers) ----
   app.get("/health", { config: { rateLimit: false } }, async () => ({ status: "ok", service: "nochase-api", time: new Date().toISOString() }));
 
   // ---- who am I ----
@@ -234,7 +242,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       const { rows: st } = await tx.query<{ ok: boolean }>("select private.is_staff() as ok");
       const me = { id: user.id, email: user.email ?? null, is_staff: !!st[0]?.ok };
       if (!m) return { user: me, membership: null, business: null };
-      const { rows } = await tx.query("select id, name, time_zone, home_currency from public.businesses where id = $1", [m.businessId]);
+      // reply_to_email: "Open in Gmail" opens that account; sending is refused while it is empty (M7)
+      const { rows } = await tx.query("select id, name, time_zone, home_currency, reply_to_email from public.businesses where id = $1", [m.businessId]);
       return { user: me, membership: { role: m.role }, business: rows[0] ?? null };
     }),
   );
@@ -362,6 +371,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM5(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 } });
   // ---- Milestone 6: replies, daily job, tasks, audit log, team, dashboard activity, staff health ----
   registerM6(app, { asUser, requireRole });
+  registerM7(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } });
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>

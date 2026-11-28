@@ -15,6 +15,7 @@ import { Replies } from "./pages/Replies";
 import { Audit } from "./pages/Audit";
 import { Team } from "./pages/Team";
 import { Ops } from "./pages/Ops";
+import { ClientDetail, Clients } from "./pages/Clients";
 
 function Gate() {
   const { session, me, loading, error, refreshMe, signOut } = useAuth();
@@ -56,6 +57,8 @@ function Gate() {
         <Route path="approvals/:id" element={<DraftReview />} />
         <Route path="import" element={<ImportFor role={me.membership.role} kind="invoices" />} />
         <Route path="payments" element={<ImportFor role={me.membership.role} kind="payments" />} />
+        <Route path="clients" element={<Clients />} />
+        <Route path="clients/:id" element={<ClientDetail />} />
         <Route path="replies" element={<Replies />} />
         <Route path="audit" element={<Audit />} />
         <Route path="team" element={<Team />} />

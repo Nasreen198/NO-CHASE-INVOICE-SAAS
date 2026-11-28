@@ -15,6 +15,6 @@ export default defineConfig(({ command, mode }) => {
   }
   return mergeConfig(
     { plugins: [react(), tailwindcss()], server: { host: "127.0.0.1", port: 5173 } },
-    defineTestConfig({ test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"] } }),
+    defineTestConfig({ test: { environment: "jsdom", setupFiles: ["./src/test/setup.ts"], include: ["src/**/*.test.{ts,tsx}"] } }), // e2e/ is Playwright
   );
 });

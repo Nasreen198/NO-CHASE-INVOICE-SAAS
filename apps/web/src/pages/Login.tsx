@@ -57,9 +57,9 @@ export function Login() {
           </form>
         </section>
         <p className="mt-3 text-center text-[11.5px] text-dim" aria-live="polite">
-          {server === "waking" && "Waking the server… (the free plan can take up to a minute)"}
-          {server === "ready" && "Server ready"}
-          {server === "unreachable" && "The server is not answering yet. You can still sign in; screens will load when it wakes."}
+          {server === "waking" && "Connecting to NoChase…"}
+          {server === "ready" && "Connected"}
+          {server === "unreachable" && "NoChase isn't answering right now. Check your internet connection, then try again."}
         </p>
         <p className="mt-6 text-center text-[11px] text-dim">Demo mode · synthetic data · test inboxes only</p>
       </div>

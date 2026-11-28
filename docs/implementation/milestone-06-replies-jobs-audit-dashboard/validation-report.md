@@ -12,7 +12,7 @@ What it adds:
 - a counts-only staff health screen (D37 A).
 
 ## Date
-2026-11-27 (audit started 2026-11-27, fixes and D47 finished 2026-11-28).
+2026-11-27 (audit, fixes, D47 and rollout all on 2026-11-27).
 
 ## Auditor
 Claude (Prompt 2).

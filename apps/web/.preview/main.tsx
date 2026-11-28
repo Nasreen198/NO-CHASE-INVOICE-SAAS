@@ -15,6 +15,7 @@ import { Replies } from "../src/pages/Replies";
 import { Audit } from "../src/pages/Audit";
 import { Team } from "../src/pages/Team";
 import { Ops } from "../src/pages/Ops";
+import { ClientDetail, Clients } from "../src/pages/Clients";
 // Local design preview with synthetic data. Pages by hash: #/invoices, #/login, ...
 createRoot(document.getElementById("root")!).render(
   <HashRouter>
@@ -30,6 +31,8 @@ createRoot(document.getElementById("root")!).render(
         <Route path="approvals/:id" element={<DraftReview />} />
         <Route path="import" element={<Import kind="invoices" />} />
         <Route path="payments" element={<Import kind="payments" />} />
+        <Route path="clients" element={<Clients />} />
+        <Route path="clients/:id" element={<ClientDetail />} />
         <Route path="replies" element={<Replies />} />
         <Route path="audit" element={<Audit />} />
         <Route path="team" element={<Team />} />

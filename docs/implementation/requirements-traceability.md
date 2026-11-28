@@ -33,7 +33,7 @@
 | FR-24 | Employee invoice assignment | — | P1 | Not planned | — | — | Deferred |
 | FR-25 | Payment-behaviour insight | — | P1 | Not planned | — | — | Deferred |
 | FR-26 | Own-Gmail OAuth | — | P2 | Not planned | — | — | Deferred |
-| FR-27 | WhatsApp (on hold); Tally/Zoho sync (P2) | — | — | On hold (CHG-11); P2 sync out of MVP | — | — | ON HOLD |
+| FR-27 | WhatsApp (back, CHG-18); Tally/Zoho sync (P2) | — | P1 | M7 part B (WhatsApp, free test number, D50); P2 sync out of MVP | M7-T01..T11, T20, T21 | — | NOT RUN |
 
 ## Non-functional requirements (PRD v2.1 §7)
 | Req | Area | Milestone | Planned verification |
