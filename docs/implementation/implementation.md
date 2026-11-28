@@ -63,3 +63,13 @@ Golden fixtures + reference rules, unit/API/RLS/E2E levels, fake providers by de
 - The kill switch works.
 - The demo checklist is complete.
 - Every milestone has a 🟢 or 🟡 validation report.
+
+## After Milestone 7: Razeen's feature list (D54, planned 2026-11-28)
+WhatsApp on hold (D55). One milestone at a time, each with its audit and Green Gate (D60).
+
+| Milestone | Scope | Needs from Nasreen |
+|---|---|---|
+| **M8** `milestone-08-design-currency-settings` | Colour set F, fixed foldable sidebar, dashboard converted into the home currency (CHG-20, D57), Settings area with Team, Audit log and Health inside | Nothing (the rates source needs no account) |
+| **M9** create invoices | New-invoice form, numbering, PDF download; created invoices follow the same rules as imported ones (CHG-21) | Invoice layout approval |
+| **M10** client email inside NoChase | Composio: connect Gmail (then Outlook), show each client's thread and replies in NoChase, send reminders from the business mailbox; AI suggests the reply type | Composio account; Google/Microsoft test mailboxes |
+| **M11** accounting sync | Xero, QuickBooks and Zoho Books: invoices and payments come in automatically instead of CSV | Developer accounts and sandbox companies for each |
