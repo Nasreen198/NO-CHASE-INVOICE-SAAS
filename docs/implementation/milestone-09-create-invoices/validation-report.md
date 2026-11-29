@@ -192,4 +192,4 @@ Milestone 9 is live.
    - the freeze and totals triggers and the draft-only line policies are present.
 5. **Merged to `main`** (1a47936). Cloudflare Pages served the new build shortly after.
 
-Still open: D66 to confirm; M10 (Composio mail) next to plan.
+D66 approved by Nasreen (2026-11-30). M10 (Composio mail) next to plan.
