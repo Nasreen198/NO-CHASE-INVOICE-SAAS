@@ -153,7 +153,7 @@ export function validateInvoiceRecords(records: CsvRecord[]) {
 interface ExistingInvoice {
   id: string; invoice_number: string; customer_id: string; customer_name: string; currency: string;
   total_minor: string; issue_date: string | null; due_date: string | null; po_number: string | null;
-  lifecycle: string; paid_count: number; received_minor: string;
+  lifecycle: string; paid_count: number; received_minor: string; source: string;
 }
 
 export interface InvoiceChange {
@@ -181,7 +181,7 @@ export async function planInvoiceImport(tx: Tx, businessId: string, records: Csv
 
   const { rows: existing } = await tx.query<ExistingInvoice>(
     `select i.id, i.invoice_number, i.customer_id, c.name as customer_name, i.currency, i.total_minor::text,
-            i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text,
+            i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text, i.source::text,
             (select count(*)::int from public.payments p where p.invoice_id = i.id) as paid_count,
             (select coalesce(sum(case when p.kind = 'reversal' then -p.amount_minor else p.amount_minor end), 0)::text
                from public.payments p where p.invoice_id = i.id) as received_minor
@@ -209,6 +209,11 @@ export async function planInvoiceImport(tx: Tx, businessId: string, records: Csv
     }
     const e = byNumber.get(r.invoice_number);
     if (!e) { newInvoices.push(r); continue; }
+    // M9: an invoice made in NoChase is changed only in NoChase (draft edit, or void and re-issue), never by import.
+    if (e.source === "created") {
+      errors.push({ row: r.row, column: "invoice_number", message: `${r.invoice_number} was made in NoChase; it can't be changed by import. Use another number` });
+      continue;
+    }
     if (e.currency !== r.currency) {
       errors.push({ row: r.row, column: "currency", message: `Currency can't change on an existing invoice (${e.currency})` });
       continue;
