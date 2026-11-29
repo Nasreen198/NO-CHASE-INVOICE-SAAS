@@ -12,6 +12,7 @@ import { cn } from "../lib/cn";
 import { Team } from "./Team";
 import { Audit } from "./Audit";
 import { Ops } from "./Ops";
+import { MailboxCard } from "../components/Mailbox";
 
 const selectClass =
   "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
@@ -294,7 +295,6 @@ function Row({ title, text, children }: { title: string; text: string; children:
 /** What can be connected, and what is coming (D60). Nothing here connects yet. */
 function Integrations() {
   const items: Array<{ name: string; what: string; state: ReactNode }> = [
-    { name: "Gmail and Outlook", what: "Read client replies and send reminders from your own mailbox, inside NoChase (through Composio).", state: <Pill>Coming in M10</Pill> },
     { name: "Xero, QuickBooks and Zoho Books", what: "Bring invoices and payments in automatically instead of uploading CSV files.", state: <Pill>Coming in M11</Pill> },
     { name: "WhatsApp", what: "Send reminders and receive replies on WhatsApp.", state: <Pill tone="warn">On hold</Pill> },
     { name: "Exchange rates", what: "Daily rates for the dashboard's totals in your home currency. Rates by Exchange Rate API.", state: <Pill tone="ok">On</Pill> },
@@ -303,6 +303,7 @@ function Integrations() {
     <Panel>
       <PanelTitle>Integrations</PanelTitle>
       <ul className="flex flex-col">
+        <MailboxCard />
         {items.map((i) => (
           <li key={i.name} className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0">
             <div className="min-w-0 max-w-xl"><p className="text-[13px] font-semibold">{i.name}</p><p className="text-[12px] text-muted">{i.what}</p></div>

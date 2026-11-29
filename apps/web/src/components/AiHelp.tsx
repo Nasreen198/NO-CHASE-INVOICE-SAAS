@@ -18,8 +18,8 @@ const note = (e: unknown, fallback: string) => (e instanceof ApiError ? { info: 
  * anything leaves NoChase; the suggestion only fills the form below, and the person saves it.
  */
 /** customerId: lets the AI see this client's open balances and today's date (no names), to work out "half" or "the 20th". */
-export function AiReplySuggest({ onSuggest, customerId }: { onSuggest: (s: ReplySuggestion) => void; customerId?: string }) {
-  const [text, setText] = useState("");
+export function AiReplySuggest({ onSuggest, customerId, initialText }: { onSuggest: (s: ReplySuggestion) => void; customerId?: string; initialText?: string }) {
+  const [text, setText] = useState(initialText ?? "");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ info: boolean; text: string } | null>(null);
   const [quote, setQuote] = useState<string | null>(null);

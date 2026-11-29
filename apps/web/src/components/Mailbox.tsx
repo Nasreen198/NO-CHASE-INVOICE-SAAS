@@ -1,0 +1,199 @@
+/**
+ * Milestone 10 (D67): the business mailbox, read through Composio. READ ONLY (reminders stay on Resend).
+ * - MailboxCard: connect / status / disconnect in Settings > Integrations (Admin connects; others see the status).
+ * - ClientEmails: a client's recent emails, fetched live (nothing is kept in NoChase).
+ * - NewClientEmails: new emails from clients under Replies, to record as a reply or dismiss.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Button, ErrorNote, Panel, PanelTitle, Pill } from "./ui";
+import { useAuth } from "../auth/AuthProvider";
+import { api, ApiError, pgTime, type ReplyAction } from "../lib/api";
+import { ReplyForm, ReplyNotice, type ReplyInvoice } from "./ReplyForm";
+import { refreshAll } from "./Activity";
+
+interface Connection { provider: string; mailbox_email: string | null; status: "pending" | "connected" | "failed" | "disconnected"; connected_at: string | null; last_event_at: string | null }
+interface MailItem { id: string; threadId: string | null; from: string; to: string; subject: string; date: string | null; preview: string }
+const when = (d: string | null) => {
+  if (!d) return "";
+  const t = /^\d{4}-\d{2}-\d{2}T/.test(d) ? new Date(d) : pgTime(d);
+  return Number.isNaN(t.getTime()) ? "" : t.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+};
+const errText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
+/** "Open in Gmail" for one message (the person signs in with the business mailbox). */
+const gmailLink = (mailbox: string | null, threadId: string | null) =>
+  threadId ? `https://mail.google.com/mail/${mailbox ? `?authuser=${encodeURIComponent(mailbox)}` : ""}#all/${encodeURIComponent(threadId)}` : null;
+
+export function MailboxCard() {
+  const { me } = useAuth();
+  const isAdmin = me?.membership?.role === "admin";
+  const [params, setParams] = useSearchParams();
+  const [info, setInfo] = useState<{ available: boolean; connection: Connection | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmOff, setConfirmOff] = useState(false);
+  const load = useCallback(() => api<{ available: boolean; connection: Connection | null }>("/mail/connection").then(setInfo).catch((e) => setError(errText(e, "Could not load the mailbox status."))), []);
+
+  useEffect(() => {
+    // Back from the sign-in: confirm the connection once, then tidy the address bar.
+    if (params.get("mail") === "back" && isAdmin) {
+      setBusy(true);
+      api("/mail/connection/confirm", { method: "POST" }).catch((e) => setError(errText(e, "Could not confirm the mailbox.")))
+        .finally(() => { setBusy(false); params.delete("mail"); setParams(params, { replace: true }); void load(); });
+    } else void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function connect() {
+    setBusy(true); setError(null);
+    try {
+      const r = await api<{ redirect_url: string }>("/mail/connect", { method: "POST" });
+      if (!/^https:\/\//.test(r.redirect_url)) throw new Error("Unexpected sign-in address.");
+      window.location.assign(r.redirect_url);
+    } catch (e) { setError(errText(e, "Could not start the connection.")); setBusy(false); }
+  }
+  async function disconnect() {
+    setBusy(true); setError(null); setConfirmOff(false);
+    try { await api("/mail/connection", { method: "DELETE" }); await load(); } catch (e) { setError(errText(e, "Could not disconnect.")); } finally { setBusy(false); }
+  }
+
+  const c = info?.connection;
+  const connected = c?.status === "connected";
+  return (
+    <li className="flex flex-col gap-2 border-t border-line py-3 first:border-t-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 max-w-xl">
+          <p className="text-[13px] font-semibold">Gmail (business mailbox)</p>
+          <p className="text-[12px] text-muted">See each client's emails inside NoChase and get new client replies listed to confirm. Read only: reminders are still sent by NoChase. Outlook comes next.</p>
+        </div>
+        {!info ? <Pill>Checking…</Pill> : !info.available ? <Pill>Not set up yet</Pill>
+          : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
+          : c?.status === "failed" ? <Pill tone="warn">Needs reconnecting</Pill> : <Pill>Not connected</Pill>}
+      </div>
+      {connected ? <p className="text-[12.5px]">Connected mailbox: <b className="break-all">{c?.mailbox_email ?? "address not shown"}</b>{c?.last_event_at ? <span className="text-muted"> · last new email {when(c.last_event_at)}</span> : null}</p> : null}
+      {info?.available && isAdmin ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {!connected ? <Button disabled={busy} onClick={() => void connect()}>{busy ? "Opening…" : c?.status === "failed" ? "Reconnect Gmail" : "Connect Gmail"}</Button> : null}
+          {connected && !confirmOff ? <Button variant="ghost" disabled={busy} onClick={() => setConfirmOff(true)}>Disconnect</Button> : null}
+          {confirmOff ? (
+            <span role="group" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2 text-[12.5px]">
+              Disconnect the mailbox? New client emails won't be listed until you connect it again.
+              <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => void disconnect()}>Yes</Button>
+              <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setConfirmOff(false)}>No</Button>
+            </span>
+          ) : null}
+        </div>
+      ) : info?.available && !isAdmin ? <p className="text-[12px] text-dim">Only an Admin can connect or disconnect the mailbox.</p> : null}
+      {info?.available && !connected && isAdmin ? <p className="text-[11px] text-dim">Google's sign-in screen shows "Composio", the service NoChase uses to read the mailbox. Use the business mailbox your reminders reply to.</p> : null}
+      {error ? <ErrorNote>{error}</ErrorNote> : null}
+    </li>
+  );
+}
+
+export function ClientEmails({ customerId }: { customerId: string }) {
+  const [data, setData] = useState<{ state: string; mailbox_email?: string | null; emails: MailItem[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    setError(null);
+    api<{ state: string; mailbox_email?: string | null; emails: MailItem[] }>(`/clients/${customerId}/emails`).then(setData).catch((e) => setError(errText(e, "Could not load emails.")));
+  }, [customerId]);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <Panel>
+      <PanelTitle aside={data?.state === "ok" ? "last 90 days, live from the mailbox" : undefined}>Emails</PanelTitle>
+      {error ? <div className="flex flex-col gap-2"><ErrorNote>{error}</ErrorNote><Button variant="ghost" className="self-start px-3 py-1.5 text-xs" onClick={load}>Try again</Button></div> : null}
+      {!data && !error ? <p role="status" className="text-[12.5px] text-muted">Loading emails…</p> : null}
+      {data?.state === "off" ? <p className="text-[12.5px] text-muted">Email isn't set up for NoChase yet.</p> : null}
+      {data?.state === "not_connected" ? <p className="text-[12.5px] text-muted">No mailbox connected. An Admin can connect Gmail in Settings &gt; Integrations to see this client's emails here.</p> : null}
+      {data?.state === "no_contact_email" ? <p className="text-[12.5px] text-muted">This client has no email address to look for.</p> : null}
+      {data?.state === "ok" && !data.emails.length ? <p className="text-[12.5px] text-muted">No emails with this client in the last 90 days.</p> : null}
+      {data?.state === "ok" && data.emails.length ? (
+        <ul className="flex flex-col">
+          {data.emails.map((m) => {
+            const link = gmailLink(data.mailbox_email ?? null, m.threadId);
+            return (
+              <li key={m.id} className="border-t border-line py-2.5 first:border-t-0">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="min-w-0 break-words text-[13px] font-semibold">{m.subject || "(no subject)"}</p>
+                  <span className="text-[11px] text-dim">{when(m.date)}</span>
+                </div>
+                <p className="break-all text-[11.5px] text-muted">From {m.from}</p>
+                {m.preview ? <p className="mt-1 break-words text-[12.5px]">{m.preview}</p> : null}
+                {link ? <a href={link} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-[11.5px] text-accent2 underline">Open in Gmail<span className="sr-only"> (opens in a new tab)</span></a> : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </Panel>
+  );
+}
+
+interface NewEmail { id: string; customer_id: string; customer_name: string; from_email: string; received_at: string; thread_id: string | null }
+export function NewClientEmails({ clients }: { clients: Array<{ id: string; name: string; invoices: ReplyInvoice[] }> | null }) {
+  const { me } = useAuth();
+  const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
+  const [list, setList] = useState<NewEmail[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [text, setText] = useState<Record<string, MailItem | null | "error">>({});
+  const [recording, setRecording] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ReplyAction[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => api<{ emails: NewEmail[] }>("/mail/new").then((r) => setList(r.emails)).catch(() => setList([])), []);
+  useEffect(() => { void load(); }, [load]);
+
+  async function read(e: NewEmail) {
+    setOpen(open === e.id ? null : e.id);
+    if (text[e.id] !== undefined) return;
+    try { const r = await api<{ email: MailItem | null }>(`/mail/messages/${e.id}`); setText((t) => ({ ...t, [e.id]: r.email })); }
+    catch { setText((t) => ({ ...t, [e.id]: "error" })); }
+  }
+  async function handled(id: string, outcome: "recorded" | "dismissed", responseId?: string) {
+    setError(null);
+    try { await api(`/mail/messages/${id}/handled`, { method: "POST", body: { outcome, ...(responseId ? { response_id: responseId } : {}) } }); await load(); refreshAll(); }
+    catch (e) { setError(errText(e, "Could not update this email.")); }
+  }
+
+  if (!list || !list.length) return null;
+  return (
+    <section aria-labelledby="new-mail" className="rounded-[var(--radius-panel)] bg-need p-4 shadow-[inset_0_0_0_1px_var(--color-need-line)]">
+      <h2 id="new-mail" className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-ink"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />New emails from clients ({list.length})</h2>
+      <ReplyNotice actions={notice} />
+      {error ? <ErrorNote>{error}</ErrorNote> : null}
+      <ul className="flex flex-col">
+        {list.map((e) => {
+          const t = text[e.id];
+          const client = clients?.find((c) => c.id === e.customer_id);
+          return (
+            <li key={e.id} className="border-t border-need-line py-2.5 first:border-t-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="min-w-0 text-[13px]"><b>{e.customer_name}</b> <span className="break-all text-muted">{e.from_email}</span></p>
+                <span className="text-[11px] text-dim">{when(e.received_at)}</span>
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                <Button variant="ghost" className="px-3 py-1.5 text-xs" aria-expanded={open === e.id} onClick={() => void read(e)}>{open === e.id ? "Hide the email" : "Read the email"}</Button>
+                {canWrite ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => { setRecording(e.id); setOpen(e.id); void (text[e.id] === undefined ? read(e) : undefined); }}>Record a reply</Button> : null}
+                {canWrite ? <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => void handled(e.id, "dismissed")}>Dismiss</Button> : null}
+              </div>
+              {open === e.id ? (
+                <div className="mt-2 rounded-lg bg-panel p-3 text-[12.5px]">
+                  {t === undefined ? <p role="status" className="text-muted">Loading the email…</p>
+                    : t === "error" || t === null ? <p className="text-muted">The email couldn't be read from the mailbox. It may have been deleted, or the mailbox needs reconnecting.</p>
+                    : <><p className="font-semibold">{t.subject || "(no subject)"}</p><p className="mt-1 whitespace-pre-line break-words">{t.preview}</p></>}
+                </div>
+              ) : null}
+              {recording === e.id && client ? (
+                <div className="mt-2">
+                  <ReplyForm customerId={client.id} customerName={client.name} invoices={client.invoices}
+                    initialText={t && t !== "error" ? `${t.subject}\n${t.preview}` : ""}
+                    onCancel={() => setRecording(null)}
+                    onDone={(r) => { setRecording(null); setNotice(r.actions); void handled(e.id, "recorded", r.id); }} />
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

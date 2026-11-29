@@ -31,9 +31,11 @@ export interface ReplyInvoice { id: string; number: string }
  * FR-17: record what a client said (read in the person's own mailbox; D12) and take the next step.
  * The API saves the reply and every next step together, or nothing (it says which invoice stopped it).
  */
-export function ReplyForm({ customerId, customerName, invoices, preselect = [], onDone, onCancel }: {
+export function ReplyForm({ customerId, customerName, invoices, preselect = [], onDone, onCancel, initialText }: {
   customerId: string; customerName: string; invoices: ReplyInvoice[]; preselect?: string[];
-  onDone: (result: { actions: ReplyAction[] }) => void; onCancel: () => void;
+  onDone: (result: { id?: string; actions: ReplyAction[] }) => void; onCancel: () => void;
+  /** M10: a client email's text, put in the AI box ready for a suggestion */
+  initialText?: string;
 }) {
   const { me } = useAuth();
   const today = todayIn(me?.business?.time_zone);
@@ -52,7 +54,7 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
     if (needsInvoices && !picked.length) { setError("Tick the invoice(s) the reply is about."); return; }
     setBusy(true); setError(null);
     try {
-      const r = await api<{ actions: ReplyAction[] }>("/responses", {
+      const r = await api<{ id: string; actions: ReplyAction[] }>("/responses", {
         method: "POST",
         body: {
           customer_id: customerId, category, invoice_ids: needsInvoices ? picked : [],
@@ -73,7 +75,7 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
   return (
     <form onSubmit={submit} className="grid gap-3 rounded-xl bg-card p-3 sm:grid-cols-2" aria-labelledby="rf-title">
       <h3 id="rf-title" className="text-[13px] font-semibold sm:col-span-2">Record a reply from {customerName}</h3>
-      <AiReplySuggest customerId={customerId} onSuggest={(s: ReplySuggestion) => {
+      <AiReplySuggest customerId={customerId} initialText={initialText} onSuggest={(s: ReplySuggestion) => {
         // A new suggestion replaces the previous one's details (audit W3): category-specific fields are set from it,
         // empty where the AI found nothing, so an old amount or date can't stay behind. The person's own note is kept.
         if (s.category) { setCategory(s.category); setError(null); }

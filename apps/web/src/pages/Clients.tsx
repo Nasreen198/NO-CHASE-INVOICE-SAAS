@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
+import { ClientEmails } from "../components/Mailbox";
 import { refreshAll } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, gmailSearchUrl, pgTime, REPLY_LABEL, type Evaluated, type ReplyAction, type ReplyCategory } from "../lib/api";
@@ -211,6 +212,8 @@ export function ClientDetail() {
         {error ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">Couldn't refresh this page: {error}</p> : null}
         <ReplyNotice actions={replied} />
       </Panel>
+      {/* M10 (D67): the client's emails, live from the business mailbox */}
+      <ClientEmails customerId={d.client.id} />
 
       {replying ? (
         <ReplyForm customerId={d.client.id} customerName={d.client.name} invoices={open.map((i) => ({ id: i.id, number: i.invoice_number }))}
