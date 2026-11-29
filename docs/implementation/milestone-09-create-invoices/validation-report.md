@@ -175,3 +175,21 @@ V9-A9, A10, A11 and W15 (P4). D66 to confirm. None blocks M10.
 3. Nasreen deploys the function (test, then demo).
 4. Read-only checks.
 5. Merge to `main`.
+
+## Rollout (2026-11-30)
+Milestone 9 is live.
+1. **Backup of demo** before any change: 499 rows; restore check PASS (39 links).
+2. **Migrations 2600, 2700 and 2800 applied to demo.** Demo and test have identical migrations and policy counts.
+3. **Function deployed by Nasreen:** test, then demo. On test, a synthetic user through the deployed server:
+   - created INV-0001 (₹1,180.00), and the full example totals were exact;
+   - issued it (status "Sent: due 2026-12-30");
+   - editing the issued invoice was refused (409 `not_a_draft`);
+   - voided it.
+4. **Demo read-only checks:**
+   - health 200; the new routes ask for sign-in;
+   - the 21 existing invoices are all `source = import`, unchanged;
+   - the prefix is `INV-` and the counter is at 1;
+   - the freeze and totals triggers and the draft-only line policies are present.
+5. **Merged to `main`** (1a47936). Cloudflare Pages served the new build shortly after.
+
+Still open: D66 to confirm; M10 (Composio mail) next to plan.
