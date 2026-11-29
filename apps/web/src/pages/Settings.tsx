@@ -149,7 +149,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
             <Input id="bill" type="email" maxLength={254} disabled={!isAdmin} value={s.billing_email ?? ""} onChange={(e) => setS({ ...s, billing_email: e.target.value || null })} />
           </Field>
           <Field label="Invoice number prefix" htmlFor="prefix" hint="New invoices get this plus a running number, e.g. INV-0001.">
-            <Input id="prefix" maxLength={12} pattern="[A-Za-z0-9/_.\-]{0,12}" disabled={!isAdmin} value={s.invoice_prefix ?? "INV-"} onChange={(e) => setS({ ...s, invoice_prefix: e.target.value })} />
+            <Input id="prefix" maxLength={12} pattern="[A-Za-z0-9\/_.\-]{0,12}" disabled={!isAdmin} value={s.invoice_prefix ?? "INV-"} onChange={(e) => setS({ ...s, invoice_prefix: e.target.value })} />
           </Field>
           <Field label="Reply-to email" htmlFor="rt" hint="Client replies go here. Required before any reminder is sent.">
             <Input id="rt" type="email" disabled={!isAdmin} value={s.reply_to_email ?? ""} onChange={(e) => setS({ ...s, reply_to_email: e.target.value || null })} />

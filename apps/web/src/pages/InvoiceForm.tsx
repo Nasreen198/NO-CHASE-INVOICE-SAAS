@@ -50,7 +50,7 @@ export function InvoiceForm() {
       if (!editing && r.clients.length === 0) setClientMode("new");
     }).catch(() => setClients([]));
     if (!editing) {
-      api<{ invoice_number: string }>("/invoices/next-number").then((r) => setNumber(r.invoice_number)).catch(() => undefined);
+      api<{ invoice_number: string }>("/invoices/next-number").then((r) => setNumber((n) => n || r.invoice_number)).catch(() => undefined);
       return;
     }
     api<InvoiceDetail>(`/invoices/${id}/detail`).then((d) => {
@@ -62,7 +62,8 @@ export function InvoiceForm() {
       setLines((d.lines ?? []).map((l) => ({ description: l.description, quantity: trimQty(l.quantity), unit_price: minorToInput(l.unit_price_minor, d.currency_exponent) })));
       setLoaded(true);
     }).catch((e) => { setError(e instanceof Error ? e.message : "Could not load the invoice"); setLoaded(true); });
-  }, [editing, id, nav, me?.business?.time_zone]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, id]);
 
   const exp = ISO_CURRENCIES[currency] ?? 2;
   const money = (v: bigint) => formatMoney(v.toString(), currency, exp);
@@ -86,7 +87,7 @@ export function InvoiceForm() {
     setError(null);
     if (clientMode === "existing" && !customerId) { setError("Choose a client, or add a new one."); return; }
     const body: Record<string, unknown> = {
-      currency, issue_date: issueDate, tax_rate: rate || "0", po_number: po || null, notes: notes || null,
+      currency, issue_date: issueDate, tax_rate: rate.trim() || "0", po_number: po || null, notes: notes || null,
       invoice_number: number || null,
       lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unit_price: l.unit_price })),
       ...(dueMode === "terms" ? { terms_days: Number(terms) } : { due_date: dueDate }),
@@ -106,6 +107,9 @@ export function InvoiceForm() {
     }
   }
 
+  if (me?.membership?.role === "viewer") {
+    return <Panel><p className="text-[13px]">Your role (Viewer) can read invoices but not make or change them.</p><p className="mt-2 text-[12.5px]"><Link to="/invoices" className="text-accent2 underline">Back to invoices</Link></p></Panel>;
+  }
   if (!loaded) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading invoice…</p></Panel>;
 
   return (
@@ -135,7 +139,7 @@ export function InvoiceForm() {
             )}
           </fieldset>
           <Field label="Invoice number" htmlFor="inv-number" hint="The next free number; you can change it while this is a draft.">
-            <Input id="inv-number" maxLength={40} pattern="[A-Za-z0-9/_.\-]{1,40}" value={number} onChange={(e) => setNumber(e.target.value)} />
+            <Input id="inv-number" maxLength={40} pattern="[A-Za-z0-9\/_.\-]{1,40}" value={number} onChange={(e) => setNumber(e.target.value)} />
           </Field>
           <Field label="Currency" htmlFor="inv-currency">
             <select id="inv-currency" className={selectClass} value={currency} onChange={(e) => setCurrency(e.target.value)}>
@@ -147,7 +151,7 @@ export function InvoiceForm() {
             <legend className="mb-1.5 text-xs font-medium text-muted">Due</legend>
             <div className="flex flex-wrap items-center gap-3 text-[13px]">
               <label className="flex min-h-11 items-center gap-2"><input type="radio" name="dueMode" checked={dueMode === "terms"} onChange={() => setDueMode("terms")} /> In</label>
-              <Input aria-label="Payment terms in days" type="number" min={0} max={365} className="w-20" value={terms} disabled={dueMode !== "terms"} onChange={(e) => setTerms(e.target.value)} />
+              <Input aria-label="Payment terms in days" type="number" min={0} max={365} className="w-20" value={terms} disabled={dueMode !== "terms"} required={dueMode === "terms"} onChange={(e) => setTerms(e.target.value)} />
               <span>days</span>
               <label className="flex min-h-11 items-center gap-2"><input type="radio" name="dueMode" checked={dueMode === "date"} onChange={() => setDueMode("date")} /> On</label>
               <Input aria-label="Due date" type="date" className="w-auto" value={dueDate} disabled={dueMode !== "date"} required={dueMode === "date"} onChange={(e) => setDueDate(e.target.value)} />
@@ -168,8 +172,8 @@ export function InvoiceForm() {
                   className="grid h-10 w-10 place-items-center rounded-lg text-muted hover:bg-card2 hover:text-ink disabled:opacity-40"><Trash2 size={16} /></button>
               </div>
               <div className="col-span-1 grid grid-cols-3 gap-2 sm:contents">
-                <Field label="Qty" htmlFor={`l-q-${i}`}><Input id={`l-q-${i}`} aria-label={`Line ${i + 1}: quantity`} inputMode="decimal" required value={l.quantity} onChange={(e) => setLine(i, "quantity", e.target.value)} /></Field>
-                <Field label="Unit price" htmlFor={`l-p-${i}`}><Input id={`l-p-${i}`} aria-label={`Line ${i + 1}: unit price`} inputMode="decimal" required placeholder={exp === 0 ? "1500" : exp === 3 ? "12.345" : "150.00"} value={l.unit_price} onChange={(e) => setLine(i, "unit_price", e.target.value)} /></Field>
+                <Field label="Qty" htmlFor={`l-q-${i}`}><Input id={`l-q-${i}`} aria-label={`Line ${i + 1}: Qty`} inputMode="decimal" required value={l.quantity} onChange={(e) => setLine(i, "quantity", e.target.value)} /></Field>
+                <Field label="Unit price" htmlFor={`l-p-${i}`}><Input id={`l-p-${i}`} aria-label={`Line ${i + 1}: Unit price`} inputMode="decimal" required placeholder={exp === 0 ? "1500" : exp === 3 ? "12.345" : "150.00"} value={l.unit_price} onChange={(e) => setLine(i, "unit_price", e.target.value)} /></Field>
                 <div className="flex flex-col gap-1.5"><span className="text-xs font-medium text-muted">Amount</span><span className="py-2 text-right text-[13px] tabular-nums">{calc.each[i] != null ? money(calc.each[i]!) : "–"}</span></div>
               </div>
             </li>
@@ -189,7 +193,11 @@ export function InvoiceForm() {
             <dt className="border-t border-line pt-2 font-semibold">Total</dt><dd className="border-t border-line pt-2 text-right text-[16px] font-semibold">{calc.ok ? money(calc.total) : "–"}</dd>
           </dl>
         </div>
-        <p className="mt-3 text-[11px] text-dim">No bank, card or UPI details go on NoChase invoices: the PDF asks the client to contact you for payment details.</p>
+        <p role="status" aria-live="polite" className="mt-3 text-[12px] font-semibold text-accent2">
+          {calc.ok ? "" : rateHundredths(rate) === null ? "Tax rate must be 0 to 100, with at most 2 decimals."
+            : `Check line ${calc.each.findIndex((x) => x === null) + 1}: quantity more than 0 (up to 3 decimals) and a price with ${exp === 0 ? `no decimals for ${currency}` : `at most ${exp} decimals for ${currency}`}.`}
+        </p>
+        <p className="mt-1 text-[11px] text-dim">No bank, card or UPI details go on NoChase invoices: the PDF asks the client to contact you for payment details.</p>
       </Panel>
 
       <div className="flex flex-wrap items-center gap-3">

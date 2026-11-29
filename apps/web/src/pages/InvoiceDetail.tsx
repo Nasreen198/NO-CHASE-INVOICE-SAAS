@@ -3,11 +3,13 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
-import { api, ApiError, gmailSearchUrl, type InvoiceDetail as Detail, type ReplyAction } from "../lib/api";
+import { api, ApiError, gmailSearchUrl, pgTime, type InvoiceDetail as Detail, type ReplyAction } from "../lib/api";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll } from "../components/Activity";
 import { formatMoney } from "../lib/money";
 import { PaymentForm, StatusPill, todayIn } from "./Invoices";
+import { downloadInvoicePdf, openInvoiceTab } from "../lib/invoicePdf";
+import { trimQty } from "../lib/invoiceMath";
 
 const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
 const DISPUTE_REASONS: Array<[string, string]> = [
@@ -59,34 +61,39 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
   const [pdfError, setPdfError] = useState<string | null>(null);
   const m = (v: string) => formatMoney(v, d.currency, d.currency_exponent);
   async function pdf() {
-    setPdfBusy(true); setPdfError(null);
+    setPdfError(null);
+    // The tab must open during the click itself, or pop-up blockers stop it (audit V9-W1).
+    const w = openInvoiceTab();
+    if (!w) { setPdfError("Your browser blocked the new tab. Allow pop-ups for NoChase, then try again."); return; }
+    setPdfBusy(true);
     try {
-      const { downloadInvoicePdf } = await import("../lib/invoicePdf");
-      await downloadInvoicePdf(d);
+      await downloadInvoicePdf(d, w);
     } catch (e) { setPdfError(e instanceof Error ? e.message : "Could not make the PDF."); } finally { setPdfBusy(false); }
   }
   const draft = d.lifecycle === "draft";
+  const { me } = useAuth();
+  const tz = me?.business?.time_zone ?? "UTC";
   return (
     <Panel>
-      <PanelTitle aside={draft ? "Draft: not chased until issued" : d.lifecycle === "void" ? "Voided" : `Issued${d.issued_at ? ` ${d.issued_at.slice(0, 10)}` : ""}`}>Invoice lines</PanelTitle>
+      <PanelTitle aside={draft ? "Draft: not chased until issued" : d.lifecycle === "void" ? "Voided" : `Issued${d.issued_at ? ` ${new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(pgTime(d.issued_at))}` : ""}`}>Invoice lines</PanelTitle>
       {d.lifecycle === "void" && d.voided_reason ? <p className="mb-3 rounded-lg bg-card px-3 py-2 text-[12.5px]">Voided: {d.voided_reason}</p> : null}
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Lines of ${d.invoice_number} (scrolls sideways on small screens)`}>
         <table className="w-full min-w-[480px] text-left text-[13px] tabular-nums">
           <caption className="sr-only">Lines of invoice {d.invoice_number}</caption>
           <thead><tr className="text-[11px] text-dim"><th scope="col" className="py-1.5 font-medium">Description</th><th scope="col" className="py-1.5 text-right font-medium">Qty</th><th scope="col" className="py-1.5 text-right font-medium">Unit price</th><th scope="col" className="py-1.5 text-right font-medium">Amount</th></tr></thead>
           <tbody>
             {(d.lines ?? []).map((l) => (
-              <tr key={l.position} className="border-t border-line"><td className="py-2 pr-3">{l.description}</td><td className="py-2 text-right">{l.quantity.replace(/\.?0+$/, "")}</td><td className="py-2 text-right">{m(l.unit_price_minor)}</td><td className="py-2 text-right">{m(l.line_total_minor)}</td></tr>
+              <tr key={l.position} className="border-t border-line"><td className="py-2 pr-3">{l.description}</td><td className="py-2 text-right">{trimQty(l.quantity)}</td><td className="py-2 text-right">{m(l.unit_price_minor)}</td><td className="py-2 text-right">{m(l.line_total_minor)}</td></tr>
             ))}
           </tbody>
         </table>
       </div>
       <dl className="ml-auto mt-3 grid max-w-xs grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[13px] tabular-nums">
         <dt className="text-muted">Subtotal</dt><dd className="text-right">{d.subtotal_minor ? m(d.subtotal_minor) : "–"}</dd>
-        <dt className="text-muted">Tax {d.tax_rate ? `${d.tax_rate.replace(/\.?0+$/, "")}%` : ""}</dt><dd className="text-right">{d.tax_minor ? m(d.tax_minor) : "–"}</dd>
+        <dt className="text-muted">Tax {d.tax_rate ? `${trimQty(d.tax_rate)}%` : ""}</dt><dd className="text-right">{d.tax_minor ? m(d.tax_minor) : "–"}</dd>
         <dt className="font-semibold">Total</dt><dd className="text-right font-semibold">{m(d.total_minor)}</dd>
       </dl>
-      {d.notes ? <p className="mt-3 text-[12.5px] text-muted">Notes: {d.notes}</p> : null}
+      {d.notes ? <p className="mt-3 whitespace-pre-line text-[12.5px] text-muted">Notes: {d.notes}</p> : null}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button variant="ghost" disabled={pdfBusy} onClick={() => void pdf()}>{pdfBusy ? "Making the PDF…" : draft ? "Download draft PDF" : "Download PDF"}</Button>

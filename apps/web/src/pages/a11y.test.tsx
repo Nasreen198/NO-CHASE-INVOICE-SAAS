@@ -3,7 +3,7 @@
  * jsdom cannot measure colour contrast, so contrast is checked separately against the design tokens
  * (see milestone-01 validation report).
  */
-import { within, render } from "@testing-library/react";
+import { fireEvent, within, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -249,9 +249,20 @@ describe("M1-T13 accessibility (axe-core)", () => {
       <MemoryRouter initialEntries={["/invoices/new"]}><Routes><Route element={<AppShell />}><Route path="invoices/new" element={<InvoiceForm />} /></Route></Routes></MemoryRouter>);
     const q = within(container);
     await findByLabelText("Line 1: description");
-    expect(q.getByLabelText("Line 1: quantity")).toBeTruthy();
-    expect(q.getByLabelText("Line 1: unit price")).toBeTruthy();
+    expect(q.getByLabelText("Line 1: Qty")).toBeTruthy();
+    expect(q.getByLabelText("Line 1: Unit price")).toBeTruthy();
     expect(q.getByText(/No bank, card or UPI details/)).toBeTruthy();
+    // live totals: 2.5 x 2,000.00 + 18% (V9-W6)
+    const type = (label: string, v: string) => fireEvent.change(q.getByLabelText(label), { target: { value: v } });
+    type("Line 1: description", "Support");
+    type("Line 1: Qty", "2.5");
+    type("Line 1: Unit price", "2000.00");
+    type("Tax rate (%)", "18");
+    await q.findByText(/5,900\.00/);
+    expect(q.getAllByText(/900\.00/).length).toBeGreaterThan(0);
+    // a wrong price says which line and why
+    type("Line 1: Unit price", "2000.123");
+    await q.findByText(/Check line 1/);
     expect(await violations(container)).toEqual([]);
     unmount();
   }, 30_000);

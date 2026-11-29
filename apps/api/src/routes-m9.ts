@@ -174,6 +174,13 @@ async function myInvoice(tx: Tx, id: string, mm: Membership, actor: string) {
   return rows[0]!;
 }
 
+/** A draft's lines as kept in the audit log when it is edited or discarded (V9-A7). */
+async function linesForAudit(tx: Tx, invoiceId: string) {
+  const { rows } = await tx.query(
+    "select position, description, quantity::text, unit_price_minor::text, line_total_minor::text from public.invoice_lines where invoice_id = $1 order by position", [invoiceId]);
+  return rows;
+}
+
 export function registerM9(app: FastifyInstance, h: M9Helpers) {
   const { asUser, requireRole } = h;
 
@@ -197,7 +204,7 @@ export function registerM9(app: FastifyInstance, h: M9Helpers) {
       const customerId = await resolveClient(tx, input, mm, user.id);
       let number = input.invoiceNumber;
       if (number) {
-        const { rows } = await tx.query("select 1 from public.invoices where business_id = $1 and invoice_number = $2", [mm.businessId, number]);
+        const { rows } = await tx.query("select 1 from public.invoices where business_id = $1 and lower(invoice_number) = lower($2) ", [mm.businessId, number]);
         if (rows[0]) throw conflict("number_taken", `Invoice number ${number} is already used.`);
       } else {
         number = (await tx.query<{ n: string }>("select private.invoice_number(true) as n")).rows[0]!.n;
@@ -236,9 +243,10 @@ export function registerM9(app: FastifyInstance, h: M9Helpers) {
       const customerId = await resolveClient(tx, input, mm, user.id);
       const number = input.invoiceNumber ?? inv.invoice_number;
       if (number !== inv.invoice_number) {
-        const { rows } = await tx.query("select 1 from public.invoices where business_id = $1 and invoice_number = $2", [mm.businessId, number]);
+        const { rows } = await tx.query("select 1 from public.invoices where business_id = $1 and lower(invoice_number) = lower($2) and id <> $3", [mm.businessId, number, id]);
         if (rows[0]) throw conflict("number_taken", `Invoice number ${number} is already used.`);
       }
+      const before = await linesForAudit(tx, id);
       await tx.query("delete from public.invoice_lines where invoice_id = $1 and business_id = $2", [id, mm.businessId]);
       await tx.query(
         `update public.invoices set customer_id = $2, invoice_number = $3, currency = $4, currency_exponent = $5, total_minor = $6,
@@ -249,7 +257,7 @@ export function registerM9(app: FastifyInstance, h: M9Helpers) {
       await saveLines(tx, mm.businessId, id, input, t.lineTotals);
       await writeAudit(tx, {
         businessId: mm.businessId, actor: user.id, entity: "invoice", entityId: id, action: "invoice_draft_updated",
-        before: { invoice_number: inv.invoice_number, total: inv.total_minor }, after: { invoice_number: number, total: t.total.toString(), lines: input.lines.length },
+        before: { invoice_number: inv.invoice_number, total: inv.total_minor, lines: before }, after: { invoice_number: number, total: t.total.toString(), lines: input.lines.length },
       });
       return { id, invoice_number: number, subtotal_minor: t.subtotal.toString(), tax_minor: t.tax.toString(), total_minor: t.total.toString() };
     }),
@@ -262,9 +270,10 @@ export function registerM9(app: FastifyInstance, h: M9Helpers) {
       const id = idParam(req);
       const inv = await myInvoice(tx, id, mm, user.id);
       if (inv.source !== "created" || inv.lifecycle !== "draft") throw conflict("not_a_draft", "Only drafts made in NoChase can be discarded.");
+      const lines = await linesForAudit(tx, id);
       const { rows } = await tx.query<{ ok: boolean }>("select private.discard_draft($1) as ok", [id]);
       if (!rows[0]?.ok) throw conflict("not_discardable", "This draft can't be discarded (it has payments or a reminder).");
-      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "invoice", entityId: id, action: "invoice_draft_discarded", before: { invoice_number: inv.invoice_number } });
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "invoice", entityId: id, action: "invoice_draft_discarded", before: { invoice_number: inv.invoice_number, total: inv.total_minor, lines } });
       return { discarded: true };
     }),
   );
@@ -319,10 +328,11 @@ export function registerM9(app: FastifyInstance, h: M9Helpers) {
       if (reason.length < 3 || reason.length > 500) throw bad("Give a short reason (3 to 500 characters).", "reason");
       const inv = await myInvoice(tx, id, mm, user.id);
       if (inv.source !== "created" || inv.lifecycle !== "open") throw conflict("not_voidable", "Only issued invoices made in NoChase can be voided here.");
-      const { rows: paid } = await tx.query<{ n: string }>(
-        `select coalesce(sum(case when kind = 'reversal' then -amount_minor else amount_minor end), 0)::text as n
-           from public.payments where invoice_id = $1 and kind in ('payment', 'reversal')`, [id]);
-      if (BigInt(paid[0]!.n) > 0n) throw conflict("has_payments", "Payments are recorded on this invoice. Reverse them first, then void it.");
+      const { rows: bal } = await tx.query<{ paid: string; credit: string }>(
+        `select (paid_minor - reversed_minor)::text as paid, (credit_minor - credit_reversed_minor)::text as credit
+           from public.invoice_balances where invoice_id = $1`, [id]);
+      if (BigInt(bal[0]?.paid ?? "0") > 0n) throw conflict("has_payments", "Payments are recorded on this invoice. Reverse them first, then void it.");
+      if (BigInt(bal[0]?.credit ?? "0") > 0n) throw conflict("has_credit_notes", "A credit note is recorded on this invoice. Reverse it first, then void it.");
       await tx.query("update public.invoices set lifecycle = 'void', voided_reason = $2 where id = $1", [id, reason]);
       // An open reminder draft that mentions this invoice is re-checked (rebuilt or cancelled).
       await recheckDrafts(tx, mm.businessId, user.id, { invoiceIds: [id] });

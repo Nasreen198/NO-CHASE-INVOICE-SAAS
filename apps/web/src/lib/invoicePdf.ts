@@ -14,12 +14,13 @@ const lines = (s: string | null | undefined) => esc(s).replace(/\n/g, "<br>");
 const day = (d: string | null | undefined) =>
   d ? new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "–";
 const qty = (q: string) => (q.includes(".") ? q.replace(/0+$/, "").replace(/\.$/, "") : q);
+const rateText = (r: string) => (r.includes(".") ? r.replace(/0+$/, "").replace(/\.$/, "") : r);
 
 /** The printable page (exported for tests). */
 export function invoiceHtml(d: InvoiceDetail, b: Pick<Settings, "name" | "address" | "tax_number" | "billing_email" | "reply_to_email">): string {
-  const m = (v: string | null | undefined) => (v ? formatMoney(v, d.currency, d.currency_exponent) : "–");
+  const m = (v: string | null | undefined) => esc(v ? formatMoney(v, d.currency, d.currency_exponent) : "–");
   const contactEmail = b.billing_email || b.reply_to_email || "";
-  const rate = d.tax_rate ? `${d.tax_rate.replace(/\.?0+$/, "")}%` : "";
+  const rate = d.tax_rate ? `${rateText(d.tax_rate)}%` : "";
   const rows = (d.lines ?? []).map((l) =>
     `<tr><td>${esc(l.description)}</td><td class="r">${esc(qty(l.quantity))}</td><td class="r">${m(l.unit_price_minor)}</td><td class="r">${m(l.line_total_minor)}</td></tr>`).join("");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(d.invoice_number)}</title>
@@ -71,25 +72,34 @@ ${d.notes ? `<div class="notes"><p class="dim" style="margin:0">Notes</p><p styl
 </body></html>`;
 }
 
-/** Opens the print window for the invoice (choose "Save as PDF"). Uses a hidden frame, so no pop-up is needed. */
-export async function downloadInvoicePdf(d: InvoiceDetail): Promise<void> {
-  const b = await api<Settings>("/settings");
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
-  document.body.appendChild(frame);
-  await new Promise<void>((resolve, reject) => {
-    frame.onload = () => resolve();
-    frame.onerror = () => reject(new Error("Could not prepare the invoice for printing."));
-    frame.srcdoc = invoiceHtml(d, b);
-  });
-  const w = frame.contentWindow;
-  if (!w) { frame.remove(); throw new Error("Could not open the print window."); }
-  // The browser names the file after the page title (the invoice number).
-  const prev = document.title;
-  document.title = d.invoice_number;
-  w.focus();
-  w.print();
-  document.title = prev;
-  setTimeout(() => frame.remove(), 60_000);
+/**
+ * Opens a new tab for the PDF. Call this straight from the click (before any await) so pop-up blockers allow it.
+ * Returns null when the browser blocked it.
+ */
+export function openInvoiceTab(): Window | null {
+  const w = window.open("", "_blank");
+  if (w) {
+    w.document.title = "Preparing the invoice…";
+    w.document.body.textContent = "Preparing the invoice…";
+  }
+  return w;
+}
+
+/**
+ * Writes the invoice into the tab and opens the print window there (choose "Save as PDF"; on phones use Print or
+ * Share). The file is named after the page title, the invoice number. Works without frames, which the site forbids.
+ */
+export async function downloadInvoicePdf(d: InvoiceDetail, w: Window): Promise<void> {
+  try {
+    const b = await api<Settings>("/settings");
+    w.document.open();
+    w.document.write(invoiceHtml(d, b));
+    w.document.close();
+    w.focus();
+    // Give the page a moment to lay out (fonts), then open the print window; the invoice stays in the tab either way.
+    setTimeout(() => { try { w.print(); } catch { /* some phones only allow printing from their own menu */ } }, 400);
+  } catch (e) {
+    w.close();
+    throw e;
+  }
 }
