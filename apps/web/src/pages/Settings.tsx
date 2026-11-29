@@ -117,7 +117,11 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
   );
 
   if (section === "business") {
-    const submit = (e: FormEvent) => { e.preventDefault(); void save({ name: s.name, time_zone: s.time_zone, home_currency: s.home_currency, reply_to_email: s.reply_to_email }); };
+    const submit = (e: FormEvent) => {
+      e.preventDefault();
+      void save({ name: s.name, time_zone: s.time_zone, home_currency: s.home_currency, reply_to_email: s.reply_to_email,
+        address: s.address ?? null, tax_number: s.tax_number ?? null, billing_email: s.billing_email ?? null, invoice_prefix: s.invoice_prefix ?? "INV-" });
+    };
     return (
       <Panel>
         <PanelTitle aside={roleNote}>Business</PanelTitle>
@@ -132,6 +136,20 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
             <select id="hc" className={selectClass} disabled={!isAdmin} value={s.home_currency} onChange={(e) => setS({ ...s, home_currency: e.target.value })}>
               {currencies().map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
             </select>
+          </Field>
+          <p className="text-[12px] font-semibold text-ink sm:col-span-2">On your invoices (M9)</p>
+          <Field label="Address (optional)" htmlFor="addr" hint="Printed at the top of invoices you make in NoChase.">
+            <textarea id="addr" rows={2} maxLength={500} disabled={!isAdmin} className="w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60"
+              value={s.address ?? ""} onChange={(e) => setS({ ...s, address: e.target.value || null })} />
+          </Field>
+          <Field label="Tax number (optional)" htmlFor="taxno" hint="GSTIN, VAT, ABN or similar.">
+            <Input id="taxno" maxLength={50} disabled={!isAdmin} value={s.tax_number ?? ""} onChange={(e) => setS({ ...s, tax_number: e.target.value || null })} />
+          </Field>
+          <Field label="Billing email (optional)" htmlFor="bill" hint="Shown on invoices; clients ask here for payment details.">
+            <Input id="bill" type="email" maxLength={254} disabled={!isAdmin} value={s.billing_email ?? ""} onChange={(e) => setS({ ...s, billing_email: e.target.value || null })} />
+          </Field>
+          <Field label="Invoice number prefix" htmlFor="prefix" hint="New invoices get this plus a running number, e.g. INV-0001.">
+            <Input id="prefix" maxLength={12} pattern="[A-Za-z0-9/_.\-]{0,12}" disabled={!isAdmin} value={s.invoice_prefix ?? "INV-"} onChange={(e) => setS({ ...s, invoice_prefix: e.target.value })} />
           </Field>
           <Field label="Reply-to email" htmlFor="rt" hint="Client replies go here. Required before any reminder is sent.">
             <Input id="rt" type="email" disabled={!isAdmin} value={s.reply_to_email ?? ""} onChange={(e) => setS({ ...s, reply_to_email: e.target.value || null })} />

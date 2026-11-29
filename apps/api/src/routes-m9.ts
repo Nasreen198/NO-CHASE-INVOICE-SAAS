@@ -286,6 +286,27 @@ export function registerM9(app: FastifyInstance, h: M9Helpers) {
     }),
   );
 
+  // A client's address (shown on created invoices; D63 #4). Admins and Accounts team.
+  app.patch("/clients/:id/address", WRITE_LIMIT, async (req) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const id = idParam(req);
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      if (typeof b !== "object" || Array.isArray(b)) throw bad("The request body must be a JSON object.");
+      for (const k of Object.keys(b)) if (k !== "address") throw bad(`Unknown field: ${k}.`, k);
+      if (b.address !== null && b.address !== undefined && typeof b.address !== "string") throw bad("Address: please check this value.", "address");
+      const address = typeof b.address === "string" && b.address.trim() ? b.address.trim() : null;
+      if ((address?.length ?? 0) > 500) throw bad("The address is too long (at most 500 characters).", "address");
+      const { rows } = await tx.query<{ address: string | null }>(
+        "select address from public.customers where id = $1 and business_id = $2 for update", [id, mm.businessId]);
+      if (!rows[0]) await notFoundLogged(tx, "customer_business", id, mm.businessId, user.id);
+      if (rows[0]!.address === address) return { id, address };
+      await tx.query("update public.customers set address = $2 where id = $1", [id, address]);
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "customer", entityId: id, action: "address_changed", before: { address: rows[0]!.address }, after: { address } });
+      return { id, address };
+    }),
+  );
+
   // Void an issued invoice made in NoChase, with a reason. Refused while payments count towards it.
   app.post("/invoices/:id/void", WRITE_LIMIT, async (req) =>
     asUser(req, async (tx, user, m) => {

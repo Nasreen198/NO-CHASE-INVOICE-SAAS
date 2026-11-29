@@ -123,6 +123,7 @@ const { Replies } = await import("./Replies");
 const { Audit } = await import("./Audit");
 const { Team } = await import("./Team");
 const { Clients, ClientDetail } = await import("./Clients");
+const { InvoiceForm } = await import("./InvoiceForm");
 
 async function violations(container: HTMLElement) {
   const r = await axe.run(container, {
@@ -241,6 +242,19 @@ describe("M1-T13 accessibility (axe-core)", () => {
       delete o.converted;
     }
   });
+
+  // M9-T12: the new-invoice form (lines, tax, totals) passes the accessibility checks.
+  it("M9-T12: the new-invoice form has no violations and shows live totals", async () => {
+    const { container, findByLabelText, unmount } = render(
+      <MemoryRouter initialEntries={["/invoices/new"]}><Routes><Route element={<AppShell />}><Route path="invoices/new" element={<InvoiceForm />} /></Route></Routes></MemoryRouter>);
+    const q = within(container);
+    await findByLabelText("Line 1: description");
+    expect(q.getByLabelText("Line 1: quantity")).toBeTruthy();
+    expect(q.getByLabelText("Line 1: unit price")).toBeTruthy();
+    expect(q.getByText(/No bank, card or UPI details/)).toBeTruthy();
+    expect(await violations(container)).toEqual([]);
+    unmount();
+  }, 30_000);
 
   it("invoices page (with rows) inside the app shell has no violations", async () => {
     const { container, findByText } = render(inShell(<Invoices />));

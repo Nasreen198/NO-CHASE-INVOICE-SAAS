@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { Button, ErrorNote, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
@@ -105,8 +105,37 @@ interface ClientInvoice extends Evaluated {
   id: string; invoice_number: string; currency: string; currency_exponent: number; total_minor: string; balance_minor: string;
   issue_date: string | null; due_date: string | null; po_number: string | null; lifecycle: string;
 }
+/** M9 (D63 #4): the client's address, printed on invoices made in NoChase. Admins and Accounts team edit it. */
+function ClientAddress({ id, address, canWrite }: { id: string; address: string | null; canWrite: boolean }) {
+  const [value, setValue] = useState(address ?? "");
+  const [saved, setSaved] = useState(address);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  if (!editing) {
+    return (
+      <p className="mt-3 text-[12.5px] text-muted">
+        <span className="text-dim">Address:</span> {saved ? <span className="whitespace-pre-line text-ink">{saved}</span> : "not set"}
+        {canWrite ? <button type="button" className="ml-2 text-accent2 underline" onClick={() => { setValue(saved ?? ""); setEditing(true); setErr(null); }}>{saved ? "Change" : "Add"}</button> : null}
+      </p>
+    );
+  }
+  return (
+    <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={async (e) => {
+      e.preventDefault(); setBusy(true); setErr(null);
+      try { const r = await api<{ address: string | null }>(`/clients/${id}/address`, { method: "PATCH", body: { address: value || null } }); setSaved(r.address); setEditing(false); }
+      catch (x) { setErr(x instanceof ApiError ? x.message : "Could not save the address."); } finally { setBusy(false); }
+    }}>
+      <div className="min-w-[220px] flex-1"><Field label="Client address" htmlFor="client-address"><Input id="client-address" maxLength={500} value={value} onChange={(e) => setValue(e.target.value)} /></Field></div>
+      <Button type="submit" className="px-3 py-1.5 text-xs" disabled={busy}>{busy ? "Saving\u2026" : "Save"}</Button>
+      <Button type="button" variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setEditing(false)}>Cancel</Button>
+      {err ? <p role="alert" className="w-full text-[12px] text-accent2">{err}</p> : null}
+    </form>
+  );
+}
+
 interface ClientDetailData {
-  client: { id: string; name: string };
+  client: { id: string; name: string; address?: string | null };
   today: string;
   contacts: Array<{ id: string; name: string | null; email: string | null; phone_e164: string | null; is_billing: boolean; opted_out: boolean; opted_out_at: string | null; opted_out_reason: string | null }>;
   owed: Array<Owed & { max_days_late: number }>;
@@ -177,6 +206,7 @@ export function ClientDetail() {
           ) : null}
           <Link to={`/settings/audit?customer=${d.client.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-accent2 underline">Audit log for this client</Link>
         </div>
+        <ClientAddress id={d.client.id} address={d.client.address ?? null} canWrite={canWrite} />
         {notice ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">{notice}</p> : null}
         {error ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">Couldn't refresh this page: {error}</p> : null}
         <ReplyNotice actions={replied} />

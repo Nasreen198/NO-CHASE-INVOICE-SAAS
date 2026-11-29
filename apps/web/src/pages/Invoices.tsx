@@ -121,7 +121,8 @@ export function Invoices() {
 
   return (
     <Panel>
-      <PanelTitle aside={items ? `${items.length} of ${total}` : undefined}>Invoices</PanelTitle>
+      <PanelTitle aside={<span className="flex items-center gap-3">{items ? <span>{items.length} of {total}</span> : null}
+        {canWrite ? <Link to="/invoices/new" className="rounded-lg bg-ink px-3 py-1.5 text-[12px] font-semibold text-panel hover:opacity-90">New invoice</Link> : null}</span>}>Invoices</PanelTitle>
       <div className="mb-3 flex flex-wrap items-end gap-2.5">
         <div className="min-w-[200px] flex-1">
           <Field label="Search" htmlFor="inv-q"><Input id="inv-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Invoice number or client" /></Field>

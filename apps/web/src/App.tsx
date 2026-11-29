@@ -6,6 +6,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { Import } from "./pages/Import";
 import { Invoices } from "./pages/Invoices";
 import { InvoiceDetail } from "./pages/InvoiceDetail";
+import { InvoiceForm } from "./pages/InvoiceForm";
 import { Priority } from "./pages/Priority";
 import { DraftReview, Drafts } from "./pages/Drafts";
 import { Login } from "./pages/Login";
@@ -49,6 +50,9 @@ function Gate() {
       <Route element={<AppShell />}>
         <Route index element={<Dashboard />} />
         <Route path="invoices" element={<Invoices />} />
+        {/* M9: new invoice and draft editing (Viewers are sent back by the API's 403 and see the form's error) */}
+        <Route path="invoices/new" element={<InvoiceForm />} />
+        <Route path="invoices/:id/edit" element={<InvoiceForm />} />
         <Route path="invoices/:id" element={<InvoiceDetail />} />
         <Route path="priority" element={<Priority />} />
         <Route path="approvals" element={<Drafts />} />

@@ -122,8 +122,8 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
       const id = (req.params as Record<string, string>).id ?? "";
       if (!UUID.test(id)) throw bad("Id: please check this value.", "id");
-      const { rows: c } = await tx.query<{ id: string; name: string; created_at: string }>(
-        "select id, name, created_at::text from public.customers where id = $1 and business_id = $2", [id, mm.businessId]);
+      const { rows: c } = await tx.query<{ id: string; name: string; address: string | null; created_at: string }>(
+        "select id, name, address, created_at::text from public.customers where id = $1 and business_id = $2", [id, mm.businessId]);
       if (!c[0]) await notFoundLogged(tx, "customer_business", id, mm.businessId, user.id);
       const ctx = await businessContext(tx, mm.businessId);
 

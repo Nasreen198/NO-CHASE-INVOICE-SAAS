@@ -66,6 +66,11 @@ export interface Settings {
   escalation_after: number;
   admin_only_approval: boolean;
   sending_enabled: boolean;
+  // M9 (D63 #2, #4)
+  address?: string | null;
+  tax_number?: string | null;
+  billing_email?: string | null;
+  invoice_prefix?: string;
 }
 
 /** Downloads a file from the API (with the user's token) and saves it in the browser. */
@@ -128,7 +133,13 @@ export interface InvoiceDetail extends InvoiceRow {
   promise: { id: string; date: string; amount_minor: string | null; channel: string | null } | null;
   contact: { id: string; name: string | null; email: string | null; opted_out: boolean; opted_out_at: string | null } | null;
   timeline: Array<{ at: string; text: string; by: string | null; reason: string | null }>;
+  // M9: invoices made in NoChase
+  source?: "import" | "created";
+  subtotal_minor?: string | null; tax_rate?: string | null; tax_minor?: string | null;
+  notes?: string | null; issued_at?: string | null; voided_reason?: string | null; customer_address?: string | null;
+  lines?: InvoiceLine[];
 }
+export interface InvoiceLine { position: number; description: string; quantity: string; unit_price_minor: string; line_total_minor: string }
 
 export interface RowError { row: number; column: string | null; message: string }
 export interface RowWarning { row: number; message: string }
