@@ -207,4 +207,4 @@ Milestone 8 is live.
 4. **Rates loaded on demo** the same way (166 currencies). Read-only check: all 8 currencies of the demo business (AUD, EUR, GBP, INR, JPY, KWD, SGD, USD) have a rate; home currency USD. Health 200; dashboard routes need sign-in (401).
 5. **Merged to `main`** (ab34584). Cloudflare Pages served the new build about a minute later.
 
-Still open: D61 and D62 to confirm (D62 also Razeen); M9 to plan next.
+D61 and D62 approved by Nasreen (2026-11-29); D62 still to be confirmed by Razeen. M9 to plan next.
