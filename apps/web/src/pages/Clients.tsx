@@ -175,7 +175,7 @@ export function ClientDetail() {
               Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only"> (opens in a new tab)</span>
             </a>
           ) : null}
-          <Link to={`/audit?customer=${d.client.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-accent2 underline">Audit log for this client</Link>
+          <Link to={`/settings/audit?customer=${d.client.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-accent2 underline">Audit log for this client</Link>
         </div>
         {notice ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">{notice}</p> : null}
         {error ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">Couldn't refresh this page: {error}</p> : null}

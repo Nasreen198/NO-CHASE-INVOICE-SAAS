@@ -1,67 +1,85 @@
 @import "tailwindcss";
 
 /*
- * Design tokens. Approved design v7 (2026-11-24): light theme by default, light/dark switch,
- * softer coral used sparingly, teal for money received. Logo 15B.
- * The light values sit in @theme (Tailwind's defaults); [data-theme="dark"] on <html> swaps them.
- * Text colours are checked for WCAG AA (4.5:1) on their usual backgrounds.
+ * Design tokens. Colour set F, midnight blue + gold (D56, Nasreen 2026-11-28), replacing the coral of design v7.
+ * Light theme by default, light/dark switch. Midnight-blue sidebar with light text; warm off-white page; white cards;
+ * gold for active items and highlights (gold is a fill: text on it is midnight blue); midnight-blue buttons;
+ * red tints only for urgent items; lateness shades run gold → red.
+ * Text colours are checked for WCAG AA (4.5:1) on their usual backgrounds; field borders and focus rings 3:1.
  */
 @theme {
-  --color-bg: #f5f4f1;
+  --color-bg: #f6f5f0;
   --color-panel: #ffffff;
-  --color-card: #f6f5f2;
-  --color-card2: #eceae6;
-  --color-line: #e7e4df;
-  --color-ink: #1d1d20;
-  --color-muted: #5f5f68;
-  --color-dim: #6b6b73;
-  --color-accent: #e9784a;      /* coral: fills and marks */
-  --color-accent2: #b24c22;     /* coral as text and links (5.6:1 on white) */
-  --color-warn: #765300;
+  --color-card: #f4f3ee;
+  --color-card2: #ebe9e1;
+  --color-line: #e5e2d8;
+  --color-ink: #14213d;         /* midnight blue as text: 15:1 on white */
+  --color-muted: #4b556b;       /* 7.4:1 on white */
+  --color-dim: #5d667b;         /* 5.8:1 on white */
+  --color-accent: #f2a900;      /* gold: fills and marks only */
+  --color-accent2: #805600;     /* gold as text and links: 6.4:1 on white */
+  --color-warn: #7a4a00;
   --color-ok: #17695f;
-  --color-grey: #b9b7b2;
-  --color-field: #8a8a92;       /* form field borders: 3:1 (WCAG 1.4.11) */
-  --color-on-accent: #1d1d20;   /* text on a coral fill */
+  --color-grey: #bcb8ad;
+  --color-field: #7b8396;       /* form field borders: 3.6:1 (WCAG 1.4.11) */
+  --color-on-accent: #14213d;   /* text on a gold fill */
   --color-teal: #2a9d8f;
-  --color-c1: #fde6d8;
-  --color-c2: #f8c3a4;
-  --color-c3: #f29a6e;
-  --color-c4: #e9784a;
-  --color-c5: #cf5f33;
-  --color-track: #eeece8;
-  --color-need: #fff3ec;
-  --color-need-line: #f6d3bf;
-  --color-on-rank: #1d1d20;     /* numbers on the light coral rank dots (dark text in light mode) */
+  --color-c1: #fdf1d2;          /* lateness: gold → red */
+  --color-c2: #f6d27a;
+  --color-c3: #f2a900;
+  --color-c4: #d9731a;
+  --color-c5: #b3261e;
+  --color-track: #edebe4;
+  --color-need: #fbeec6;       /* Needs you today: a deeper gold tint */
+  --color-need-line: #e3c56a;
+  --color-on-rank: #14213d;
+  --color-on-c5: #ffffff;       /* number on the 90+ days dot: 6.5:1 */
+  /* sidebar */
+  --color-side: #14213d;
+  --color-side2: #1e2d50;       /* hover */
+  --color-side-on: #22345e;     /* active item background */
+  --color-side-ink: #f1f4f9;
+  --color-side-muted: #b6bfd2;  /* 9:1 on the sidebar */
+  --color-side-gold: #f5c04a;   /* active item text: 9:1 on the sidebar */
+  --color-side-line: #2a3a62;
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-panel: 14px;
 }
 
 [data-theme="dark"] {
-  --color-bg: #0b0b0c;
-  --color-panel: #141416;
-  --color-card: #1b1b1e;
-  --color-card2: #222226;
-  --color-line: #2a2a2f;
-  --color-ink: #f3f3f4;
-  --color-muted: #9a9aa2;
-  --color-dim: #86868e;
-  --color-accent: #e9784a;
-  --color-accent2: #f6a57d;
+  --color-bg: #0b1020;
+  --color-panel: #121a2e;
+  --color-card: #18223a;
+  --color-card2: #1f2a45;
+  --color-line: #27324e;
+  --color-ink: #eef1f7;
+  --color-muted: #a6b0c4;
+  --color-dim: #919bb1;
+  --color-accent: #f2a900;
+  --color-accent2: #f5c04a;
   --color-warn: #f5c518;
   --color-ok: #4fb8a8;
-  --color-grey: #4a4a52;
-  --color-field: #66666f;
-  --color-on-accent: #111111;
+  --color-grey: #48526a;
+  --color-field: #6e7893;
+  --color-on-accent: #14213d;
   --color-teal: #4fb8a8;
-  --color-c1: #5a3a2c;
-  --color-c2: #8a5238;
-  --color-c3: #c46a43;
-  --color-c4: #e9784a;
-  --color-c5: #f29a6e;
-  --color-track: #222226;
-  --color-need: #241812;
-  --color-need-line: #4a2c1e;
+  --color-c1: #4a3a12;
+  --color-c2: #7d5c10;
+  --color-c3: #c18a08;
+  --color-c4: #e3863a;
+  --color-c5: #f2836f;
+  --color-track: #1f2a45;
+  --color-need: #2c2410;
+  --color-need-line: #64501a;
   --color-on-rank: #ffffff;
+  --color-on-c5: #000000;
+  --color-side: #080d1c;
+  --color-side2: #131b33;
+  --color-side-on: #1a2544;
+  --color-side-ink: #e8ecf4;
+  --color-side-muted: #9ea9c0;
+  --color-side-gold: #f5c04a;
+  --color-side-line: #1a2442;
   color-scheme: dark;
 }
 html { color-scheme: light; }
@@ -77,4 +95,13 @@ body {
   -webkit-font-smoothing: antialiased;
   transition: background-color .2s, color .2s;
 }
-:focus-visible { outline: 2px solid var(--color-accent2); outline-offset: 2px; } /* 3:1+ on every background (WCAG 1.4.11) */
+:focus-visible { outline: 2px solid var(--color-accent2); outline-offset: 2px; }
+/* On the midnight sidebar the gold ring is the visible one: 9.5:1 (audit V8-W2; accent2 there was 2.5:1). */
+aside :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every background (WCAG 1.4.11) */
+
+/* A grid with no column setting gets one column that may shrink below its content's width, so a wide chart or long
+   word can't push the page sideways on a phone (the side menu now stays visible on phones too). Grids that set their
+   own columns (grid-cols-*) win, because utilities come after the base layer. */
+@layer base {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}

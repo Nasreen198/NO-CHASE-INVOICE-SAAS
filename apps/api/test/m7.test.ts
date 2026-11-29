@@ -40,7 +40,8 @@ beforeAll(async () => {
   biz = (await call(admin, "POST", "/businesses", { name: "Lumen Works", time_zone: "Asia/Kolkata", home_currency: "INR" })).json().business.id;
   await owner.query("insert into memberships (user_id, business_id, role) values ($1,$3,'member'), ($2,$3,'viewer')", [member.id, viewer.id, biz]);
   otherBiz = (await call(other, "POST", "/businesses", { name: "Other Co", time_zone: "UTC", home_currency: "USD" })).json().business.id;
-  const day = (n: number) => owner.query(`select (now()::date - ${n})::text d`).then((x) => x.rows[0].d as string);
+  // Dates in the business's time zone (Asia/Kolkata): by the database clock (UTC) the day can be one behind (audit M8).
+  const day = (n: number) => owner.query(`select ((now() at time zone 'Asia/Kolkata')::date - ${n})::text d`).then((x) => x.rows[0].d as string);
   const [d40, d10, today] = await Promise.all([day(40), day(10), day(0)]);
   const csv = [HEAD,
     `ACME-1,Acme Studio,AP Team,ap@acme.example.com,INR,10000.00,,${d40},,,`,

@@ -278,7 +278,7 @@ export function InvoiceDetail() {
       </Panel>
 
       <Panel>
-        <PanelTitle aside={<span className="flex gap-3"><Link to={`/audit?entity_id=${d.id}`} className="text-accent2 underline">Audit log: this invoice</Link><Link to={`/audit?customer=${d.customer_id}`} className="text-accent2 underline">this client</Link></span>}>History</PanelTitle>
+        <PanelTitle aside={<span className="flex gap-3"><Link to={`/settings/audit?entity_id=${d.id}`} className="text-accent2 underline">Audit log: this invoice</Link><Link to={`/settings/audit?customer=${d.customer_id}`} className="text-accent2 underline">this client</Link></span>}>History</PanelTitle>
         <ol className="flex flex-col gap-2 text-[12.5px]">
           {d.timeline.map((t, i) => (
             <li key={i} className="grid gap-0.5 border-l-2 border-line pl-3 sm:grid-cols-[150px_1fr] sm:gap-3">

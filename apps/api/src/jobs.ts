@@ -1,6 +1,7 @@
 import { withUser, type Db, type Tx } from "./db.js";
 import { runDaily } from "./daily.js";
 import { ApiError } from "./errors.js";
+import { fetchOpenErApi, type RatesFetcher } from "./fx.js";
 
 /**
  * Background jobs on Supabase's pgmq queue (decision D42, replaces pg-boss / D5).
@@ -42,6 +43,18 @@ export const HANDLERS: Record<string, JobHandler> = {
     }
   },
 };
+
+/**
+ * M8 (D57): the daily exchange-rates job (no business). Fetches once and saves through private.fx_save (upsert,
+ * so a repeat changes nothing). A bad or missing answer fails the job; the dashboard then keeps the last good rates.
+ */
+export function makeFxRefresh(fetchRates: RatesFetcher): JobHandler {
+  return async (_payload, ctx) => {
+    const r = await fetchRates();
+    await q(ctx.db, "select private.fx_save($1::date, $2::jsonb, $3)", [r.day, JSON.stringify(r.rates), r.source]);
+  };
+}
+HANDLERS.fx_refresh = makeFxRefresh(fetchOpenErApi);
 
 export async function enqueueJob(tx: Tx, name: string, payload: Record<string, unknown> = {}): Promise<string> {
   const { rows } = await tx.query<{ id: string }>("select private.job_enqueue($1, $2::jsonb)::text as id", [name, JSON.stringify(payload)]);

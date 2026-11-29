@@ -82,7 +82,7 @@ export function Audit() {
   return (
     <Panel>
       <PanelTitle aside="Entries can't be changed or deleted">Audit log</PanelTitle>
-      {customer || entityId ? <p className="mb-2 text-[12px] text-muted">Showing one {customer ? "client" : "record"} only. <Link to="/audit" className="text-accent2 underline">Show everything</Link></p> : null}
+      {customer || entityId ? <p className="mb-2 text-[12px] text-muted">Showing one {customer ? "client" : "record"} only. <Link to="/settings/audit" className="text-accent2 underline">Show everything</Link></p> : null}
       <form onSubmit={apply} className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1.2fr_1fr_1fr_auto_auto] lg:items-end">
         <Field label="What happened" htmlFor="au-a">
           <select id="au-a" className={selectClass} value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })}>

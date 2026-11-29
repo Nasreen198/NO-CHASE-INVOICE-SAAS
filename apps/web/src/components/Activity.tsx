@@ -67,13 +67,13 @@ export function ActivityRow() {
   const latest = a?.latest_reply ?? null;
   const gmail = latest ? gmailSearchUrl(latest.contact_email, latest.invoice_numbers, me?.business?.reply_to_email) : null;
   return (
-    <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+    <div className="grid grid-cols-1 gap-2.5 min-[520px]:grid-cols-2 lg:grid-cols-4">
       <Card title="Reminders sent (last 7 days)" value={a ? String(a.week.sent) : "–"}
         note={note(a ? (a.week.blocked ? `${a.week.blocked} more stopped by the final check` : "emails sent after approval") : "")} />
       <Card title="Paid after a reminder" value={p ? (p.reminded ? `${p.paid} of ${p.reminded}` : "–") : "–"}
         note={note(p?.reminded ? "invoices reminded in the last 30 days, now paid" : "No reminders sent in the last 30 days")} />
       <Panel className="px-4 py-3.5">
-        <p className="flex justify-between text-[11px] text-dim"><span>Client replies (last 7 days)</span><Link to="/replies" className="text-accent2 underline">Replies</Link></p>
+        <p className="flex justify-between gap-2 text-[12px] font-semibold text-ink"><span className="flex items-center gap-1.5"><span aria-hidden className="h-3 w-1 shrink-0 rounded-full bg-accent" />Client replies (last 7 days)</span><Link to="/replies" className="text-accent2 underline">Replies</Link></p>
         <p className="mt-1 text-[22px] font-semibold tracking-tight">{a ? String(a.week.replies) : "–"}</p>
         <p className="mt-0.5 text-[11px] text-muted">{note(a ? (a.open_tasks ? `${plural(a.open_tasks, "task")} waiting for a person` : "recorded in NoChase") : "")}</p>
         {/* D39 / D43: open the latest client's emails in Gmail */}
@@ -84,7 +84,7 @@ export function ActivityRow() {
         ) : null}
       </Panel>
       <Panel className="px-4 py-3.5">
-        <p className="text-[11px] text-dim">Daily check</p>
+        <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink"><span aria-hidden className="h-3 w-1 shrink-0 rounded-full bg-accent" />Daily check</p>
         <p className="mt-1 text-[12.5px] text-ink">{a?.last_daily_run ? <>Last run {when(a.last_daily_run.started_at)}{a.last_daily_run.trigger === "manual" ? " (by a person)" : ""}</> : a ? "Hasn't run yet" : "–"}</p>
         {a?.last_daily_run ? <p className="mt-0.5 text-[11px] text-muted">{summaryLine(a.last_daily_run.summary)}</p> : <p className="mt-0.5 text-[11px] text-muted">Runs every morning. Prepares reminder drafts; never sends.</p>}
         {isAdmin ? <Button variant="ghost" className="mt-2 px-2.5 py-1.5 text-xs" disabled={busy} onClick={() => void runNow()}>{busy ? "Running…" : "Run it now"}</Button> : null}
@@ -98,7 +98,7 @@ export function ActivityRow() {
 function Card({ title, value, note }: { title: string; value: string; note: string }) {
   return (
     <Panel className="px-4 py-3.5">
-      <p className="text-[11px] text-dim">{title}</p>
+      <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink"><span aria-hidden className="h-3 w-1 shrink-0 rounded-full bg-accent" />{title}</p>
       <p className="mt-1 text-[22px] font-semibold tracking-tight">{value}</p>
       <p className="mt-0.5 text-[11px] text-muted">{note}</p>
     </Panel>

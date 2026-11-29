@@ -1,8 +1,17 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Navigate, NavLink, useParams } from "react-router-dom";
+import { Activity, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { personName, ThemeSwitch } from "../components/AppShell";
+import { supabase } from "../lib/supabase";
 import { api, ApiError, type Settings as S } from "../lib/api";
 import { useAuth } from "../auth/AuthProvider";
 import { currencies, timeZones } from "../lib/locale";
+import { NAV_EVENT, navFolded, setNavFolded } from "../lib/nav";
+import { cn } from "../lib/cn";
+import { Team } from "./Team";
+import { Audit } from "./Audit";
+import { Ops } from "./Ops";
 
 const selectClass =
   "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
@@ -15,8 +24,60 @@ const NUMBERS: Array<{ key: keyof S; label: string; min: number; max: number; hi
   { key: "escalation_after", label: "Escalate after (reminders)", min: 1, max: 10, hint: "Then a person takes over." },
 ];
 
-/** FR-22: settings and kill switch. Admins edit; members and viewers see values read-only. */
-export function Settings() {
+type SectionKey = "profile" | "business" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
+interface Section { key: SectionKey; label: string; hint: string; icon: typeof Building2; staffOnly?: boolean }
+const SECTIONS: Section[] = [
+  { key: "profile", label: "Profile", hint: "Your name", icon: CircleUser },
+  { key: "business", label: "Business", hint: "Name, time zone, home currency, reply-to", icon: Building2 },
+  { key: "rules", label: "Reminder rules", hint: "When NoChase may chase", icon: SlidersHorizontal },
+  { key: "sending", label: "Sending", hint: "Kill switch", icon: Send },
+  { key: "appearance", label: "Appearance", hint: "Theme and menu", icon: Palette },
+  { key: "team", label: "Team", hint: "People and roles", icon: UserCog },
+  { key: "audit", label: "Audit log", hint: "Every change, who and when", icon: ClipboardList },
+  { key: "integrations", label: "Integrations", hint: "Email, accounting, WhatsApp", icon: PlugZap },
+  { key: "health", label: "NoChase health", hint: "Staff only", icon: Activity, staffOnly: true },
+];
+
+/** D59: one Settings area with sections (Admins edit; members and viewers see values read-only). */
+export function SettingsArea() {
+  const { section } = useParams();
+  const { me } = useAuth();
+  const visible = SECTIONS.filter((s) => !s.staffOnly || me?.user.is_staff);
+  const current = visible.find((s) => s.key === section);
+  if (!current) return <Navigate to="/settings/business" replace />;
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 lg:grid-cols-[230px_minmax(0,1fr)]">
+      <Panel className="h-fit min-w-0 p-2 lg:sticky lg:top-2.5">
+        <h2 className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted">Settings</h2>
+        <nav aria-label="Settings sections" className="flex gap-1 overflow-x-auto lg:flex-col">
+          {visible.map((s) => {
+            const Icon = s.icon;
+            return (
+              <NavLink key={s.key} to={`/settings/${s.key}`}
+                className={({ isActive }) => cn("flex min-w-max items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-card hover:text-ink lg:min-w-0",
+                  isActive && "bg-card2 font-semibold text-ink")}>
+                <Icon size={16} className="shrink-0" />
+                <span className="flex min-w-0 flex-col">
+                  <span>{s.label}</span>
+                  <span className="hidden truncate text-[11px] font-normal text-dim lg:block">{s.hint}</span>
+                </span>
+              </NavLink>
+            );
+          })}
+        </nav>
+      </Panel>
+      <div className="min-w-0">
+        {current.key === "team" ? <Team /> : current.key === "audit" ? <Audit /> : current.key === "health" ? <Ops />
+          : current.key === "profile" ? <Profile />
+          : current.key === "appearance" ? <Appearance /> : current.key === "integrations" ? <Integrations />
+          : <BusinessSettings key={current.key} section={current.key} />}
+      </div>
+    </div>
+  );
+}
+
+/** Business, Reminder rules and Sending: the same settings record, one part per section. */
+function BusinessSettings({ section }: { section: "business" | "rules" | "sending" }) {
   const { me, refreshMe } = useAuth();
   const isAdmin = me?.membership?.role === "admin";
   const [s, setS] = useState<S | null>(null);
@@ -28,6 +89,7 @@ export function Settings() {
   useEffect(() => {
     api<S>("/settings").then(setS).catch((e) => setError(e instanceof Error ? e.message : "Could not load settings"));
   }, []);
+  useEffect(() => { setSaved(false); setError(null); setConfirmKill(false); }, [section]);
 
   async function save(changes: Partial<S>) {
     setBusy(true);
@@ -44,37 +106,54 @@ export function Settings() {
     }
   }
 
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!s) return;
-    const empty = NUMBERS.filter((n) => Number.isNaN(s[n.key] as number));
-    if (empty.length) {
-      setError(`Please fill in: ${empty.map((n) => n.label).join(", ")}.`);
-      return;
-    }
-    const { sending_enabled: _ks, ...rest } = s;
-    void save(rest);
-  }
-
   if (!s) return <Panel>{error ? <ErrorNote>{error}</ErrorNote> : <p className="text-muted">Loading settings…</p>}</Panel>;
+  const roleNote = isAdmin ? "Admin" : "Read-only for your role";
+  const footer = (
+    <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+      {isAdmin ? <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button> : null}
+      {saved ? <span className="text-[12px] text-ok" role="status">Saved. Changes apply at the next evaluation.</span> : null}
+      {error ? <div className="w-full"><ErrorNote>{error}</ErrorNote></div> : null}
+    </div>
+  );
 
-  return (
-    <div className="grid gap-2.5 lg:grid-cols-[2fr_1fr]">
+  if (section === "business") {
+    const submit = (e: FormEvent) => { e.preventDefault(); void save({ name: s.name, time_zone: s.time_zone, home_currency: s.home_currency, reply_to_email: s.reply_to_email }); };
+    return (
       <Panel>
-        <PanelTitle aside={isAdmin ? "Admin" : "Read-only for your role"}>Business settings</PanelTitle>
-        <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
+        <PanelTitle aside={roleNote}>Business</PanelTitle>
+        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
           <Field label="Business name" htmlFor="name"><Input id="name" disabled={!isAdmin} value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} /></Field>
-          <Field label="Time zone" htmlFor="tz">
+          <Field label="Time zone" htmlFor="tz" hint="Decides what 'today' means for due dates and the daily check.">
             <select id="tz" className={selectClass} disabled={!isAdmin} value={s.time_zone} onChange={(e) => setS({ ...s, time_zone: e.target.value })}>
               {timeZones(s.time_zone).map((z) => <option key={z} value={z}>{z.replaceAll("_", " ")}</option>)}
             </select>
           </Field>
-          <Field label="Home currency" htmlFor="hc">
+          <Field label="Home currency" htmlFor="hc" hint="The dashboard shows totals converted into this currency (approximate, daily rates).">
             <select id="hc" className={selectClass} disabled={!isAdmin} value={s.home_currency} onChange={(e) => setS({ ...s, home_currency: e.target.value })}>
               {currencies().map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
             </select>
           </Field>
-          <Field label="Reply-to email" htmlFor="rt"><Input id="rt" type="email" disabled={!isAdmin} value={s.reply_to_email ?? ""} onChange={(e) => setS({ ...s, reply_to_email: e.target.value || null })} /></Field>
+          <Field label="Reply-to email" htmlFor="rt" hint="Client replies go here. Required before any reminder is sent.">
+            <Input id="rt" type="email" disabled={!isAdmin} value={s.reply_to_email ?? ""} onChange={(e) => setS({ ...s, reply_to_email: e.target.value || null })} />
+          </Field>
+          {footer}
+        </form>
+      </Panel>
+    );
+  }
+
+  if (section === "rules") {
+    const submit = (e: FormEvent) => {
+      e.preventDefault();
+      const empty = NUMBERS.filter((n) => Number.isNaN(s[n.key] as number));
+      if (empty.length) { setError(`Please fill in: ${empty.map((n) => n.label).join(", ")}.`); return; }
+      void save({ ...Object.fromEntries(NUMBERS.map((n) => [n.key, s[n.key]])), admin_only_approval: s.admin_only_approval } as Partial<S>);
+    };
+    return (
+      <Panel>
+        <PanelTitle aside={roleNote}>Reminder rules</PanelTitle>
+        <p className="mb-4 text-[12px] text-muted">These numbers decide when NoChase may prepare a reminder. Every reminder still needs a person's approval.</p>
+        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
           {NUMBERS.map((n) => (
             <Field key={n.key} label={n.label} htmlFor={n.key} hint={`${n.hint} (${n.min}–${n.max})`}>
               <Input id={n.key} type="number" min={n.min} max={n.max} step={1} required disabled={!isAdmin}
@@ -86,40 +165,133 @@ export function Settings() {
             <input type="checkbox" className="h-6 w-6 accent-accent" disabled={!isAdmin} checked={s.admin_only_approval} onChange={(e) => setS({ ...s, admin_only_approval: e.target.checked })} />
             Only Admins can approve reminders
           </label>
-          <div className="flex items-center gap-3 sm:col-span-2">
-            {isAdmin ? <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save settings"}</Button> : null}
-            {saved ? <span className="text-[12px] text-ok" role="status">Saved. Changes apply at the next evaluation.</span> : null}
-          </div>
-          {error ? <div className="sm:col-span-2"><ErrorNote>{error}</ErrorNote></div> : null}
+          {footer}
         </form>
       </Panel>
-      <Panel>
-        <PanelTitle>Sending (kill switch)</PanelTitle>
-        <div className="mb-3 flex items-center gap-2">
-          <span className="text-[13px]">Status:</span>
-          {s.sending_enabled ? <Pill tone="ok">Sending on</Pill> : <Pill tone="warn">Sending off</Pill>}
-        </div>
-        <p className="mb-4 text-[12px] text-muted">
-          When off, nothing is sent. Approved reminders wait: after switching it on, press Send on each one again. Even when on, every email needs a
-          person's approval and passes the final re-check, and in the demo only test inboxes can receive it.
-        </p>
-        {isAdmin ? (
-          confirmKill ? (
-            // On-page confirmation (browser pop-ups are blocked in some embedded browsers, so window.confirm is not used).
-            <div role="group" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2 text-[12.5px]">
-              <span>{s.sending_enabled ? "Turn sending OFF? Nothing will be sent until it is turned back on." : "Turn sending ON? Approved reminders can then be sent (to test inboxes only)."}</span>
-              <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => { setConfirmKill(false); void save({ sending_enabled: !s.sending_enabled }); }}>Yes</Button>
-              <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setConfirmKill(false)}>No</Button>
-            </div>
-          ) : (
-            <Button variant={s.sending_enabled ? "accent" : "ghost"} disabled={busy} onClick={() => setConfirmKill(true)}>
-              {s.sending_enabled ? "Turn sending off" : "Turn sending on"}
-            </Button>
-          )
+    );
+  }
+
+  return (
+    <Panel>
+      <PanelTitle>Sending (kill switch)</PanelTitle>
+      <div className="mb-3 flex items-center gap-2">
+        <span className="text-[13px]">Status:</span>
+        {s.sending_enabled ? <Pill tone="ok">Sending on</Pill> : <Pill tone="warn">Sending off</Pill>}
+      </div>
+      <p className="mb-4 max-w-2xl text-[12px] text-muted">
+        When off, nothing is sent. Approved reminders wait: after switching it on, press Send on each one again. Even when on, every email needs a
+        person's approval and passes the final re-check, and in the demo only test inboxes can receive it.
+      </p>
+      {isAdmin ? (
+        confirmKill ? (
+          // On-page confirmation (browser pop-ups are blocked in some embedded browsers, so window.confirm is not used).
+          <div role="group" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2 text-[12.5px]">
+            <span>{s.sending_enabled ? "Turn sending OFF? Nothing will be sent until it is turned back on." : "Turn sending ON? Approved reminders can then be sent (to test inboxes only)."}</span>
+            <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => { setConfirmKill(false); void save({ sending_enabled: !s.sending_enabled }); }}>Yes</Button>
+            <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setConfirmKill(false)}>No</Button>
+          </div>
         ) : (
-          <p className="text-[12px] text-dim">Only Admins can change this.</p>
-        )}
-      </Panel>
+          <Button variant={s.sending_enabled ? "accent" : "ghost"} disabled={busy} onClick={() => setConfirmKill(true)}>
+            {s.sending_enabled ? "Turn sending off" : "Turn sending on"}
+          </Button>
+        )
+      ) : (
+        <p className="text-[12px] text-dim">Only Admins can change this.</p>
+      )}
+      {saved ? <p className="mt-3 text-[12px] text-ok" role="status">Saved.</p> : null}
+      {error ? <div className="mt-3"><ErrorNote>{error}</ErrorNote></div> : null}
+    </Panel>
+  );
+}
+
+/** Your own name (shown on the account card). Saved on your sign-in account, not on the business. */
+function Profile() {
+  const { me, session } = useAuth();
+  const [name, setName] = useState(() => personName(session));
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const v = name.trim();
+    if (v.length > 80) { setError("Keep the name under 80 characters."); return; }
+    setBusy(true); setError(null); setSaved(false);
+    const { error: err } = await supabase.auth.updateUser({ data: { full_name: v } });
+    setBusy(false);
+    if (err) setError("Couldn't save your name. Try again."); else setSaved(true);
+  }
+  return (
+    <Panel>
+      <PanelTitle aside="Only you can change this">Profile</PanelTitle>
+      <form onSubmit={submit} className="grid max-w-md gap-4">
+        <Field label="Your name" htmlFor="pname" hint="Shown when you open the round initial at the top right.">
+          <Input id="pname" maxLength={80} autoComplete="name" value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} />
+        </Field>
+        <Field label="Email" htmlFor="pemail" hint="Your sign-in email. NoChase can't change it.">
+          <Input id="pemail" value={me?.user.email ?? ""} disabled readOnly />
+        </Field>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="submit" disabled={busy}>{busy ? "Saving\u2026" : "Save name"}</Button>
+          {saved ? <span className="text-[12px] text-ok" role="status">Saved.</span> : null}
+        </div>
+        {error ? <ErrorNote>{error}</ErrorNote> : null}
+      </form>
+    </Panel>
+  );
+}
+
+/** Theme and menu: remembered in this browser only. */
+function Appearance() {
+  const [folded, setFolded] = useState(() => navFolded());
+  useEffect(() => {
+    const on = (e: Event) => setFolded(Boolean((e as CustomEvent<boolean>).detail));
+    window.addEventListener(NAV_EVENT, on);
+    return () => window.removeEventListener(NAV_EVENT, on);
+  }, []);
+  return (
+    <Panel>
+      <PanelTitle aside="This browser only">Appearance</PanelTitle>
+      <div className="flex flex-col gap-5">
+        <Row title="Theme" text="Light or dark. Both use the midnight blue and gold colours."><ThemeSwitch /></Row>
+        <Row title="Side menu" text="Fold the menu to icons for more room; hover an icon to see its name. On phones the menu always starts folded.">
+          <label className="flex min-h-11 items-center gap-2.5 text-[13px]">
+            <input type="checkbox" className="h-6 w-6 accent-accent" checked={folded} onChange={(e) => setNavFolded(e.target.checked)} />
+            Show icons only
+          </label>
+        </Row>
+      </div>
+    </Panel>
+  );
+}
+
+function Row({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 first:border-t-0 first:pt-0">
+      <div className="min-w-0 max-w-md"><p className="text-[13px] font-semibold">{title}</p><p className="text-[12px] text-muted">{text}</p></div>
+      <div className="ml-auto">{children}</div>
     </div>
+  );
+}
+
+/** What can be connected, and what is coming (D60). Nothing here connects yet. */
+function Integrations() {
+  const items: Array<{ name: string; what: string; state: ReactNode }> = [
+    { name: "Gmail and Outlook", what: "Read client replies and send reminders from your own mailbox, inside NoChase (through Composio).", state: <Pill>Coming in M10</Pill> },
+    { name: "Xero, QuickBooks and Zoho Books", what: "Bring invoices and payments in automatically instead of uploading CSV files.", state: <Pill>Coming in M11</Pill> },
+    { name: "WhatsApp", what: "Send reminders and receive replies on WhatsApp.", state: <Pill tone="warn">On hold</Pill> },
+    { name: "Exchange rates", what: "Daily rates for the dashboard's totals in your home currency. Rates by Exchange Rate API.", state: <Pill tone="ok">On</Pill> },
+  ];
+  return (
+    <Panel>
+      <PanelTitle>Integrations</PanelTitle>
+      <ul className="flex flex-col">
+        {items.map((i) => (
+          <li key={i.name} className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0">
+            <div className="min-w-0 max-w-xl"><p className="text-[13px] font-semibold">{i.name}</p><p className="text-[12px] text-muted">{i.what}</p></div>
+            {i.state}
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }

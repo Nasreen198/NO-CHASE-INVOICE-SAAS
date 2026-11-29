@@ -1,21 +1,27 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { useEffect, useState } from "react";
-import { Activity, Moon, Sun, CheckSquare, UserCog, ListOrdered, ClipboardList, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, Settings, Upload, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Moon, Sun, CheckSquare, ListOrdered, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Upload, Users } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
 import { cn } from "../lib/cn";
-import { applyTheme, storedTheme, type Theme } from "../lib/theme";
+import { applyTheme, storedTheme, THEME_EVENT, type Theme } from "../lib/theme";
+import { NAV_EVENT, navFolded, setNavFolded } from "../lib/nav";
 import { Logo } from "./Logo";
 
 /** How each role is shown in the header. */
 export const ROLE_LABEL: Record<"admin" | "member" | "viewer", string> = { admin: "Admin", member: "Accounts team", viewer: "Viewer (read-only)" };
 
-/** By the business's clock, like the date next to it. */
-function greeting(timeZone?: string) {
+/**
+ * By the business's clock, like the date next to it. Each word capitalised (Nasreen, 2026-11-29); with the person's
+ * first name when they have set one in Settings > Profile, e.g. "Good Morning, Nasreen".
+ */
+function greeting(timeZone?: string, name?: string) {
   let h = new Date().getHours();
   try { h = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone }).format(new Date())); } catch { /* unknown zone: browser clock */ }
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const g = h < 12 ? "Good Morning" : h < 18 ? "Good Afternoon" : "Good Evening";
+  const first = (name ?? "").trim().split(/\s+/)[0] ?? "";
+  return first ? `${g}, ${first}` : g;
 }
 /** Today's date in the business's time zone, e.g. "Tue 24 Nov 2026". */
 function today(timeZone: string | undefined) {
@@ -27,12 +33,92 @@ function today(timeZone: string | undefined) {
 }
 
 /** Light/dark switch (design v7). Light is the default; the choice is remembered in this browser. */
-export function ThemeSwitch() {
+function useTheme(): [Theme, (t: Theme) => void] {
   const [theme, setTheme] = useState<Theme>(() => storedTheme());
   useEffect(() => { applyTheme(theme, false); }, [theme]);
-  const pick = (t: Theme) => { setTheme(t); applyTheme(t); };
+  useEffect(() => {
+    const on = (e: Event) => setTheme((e as CustomEvent<Theme>).detail);
+    window.addEventListener(THEME_EVENT, on);
+    return () => window.removeEventListener(THEME_EVENT, on);
+  }, []);
+  return [theme, (t: Theme) => { setTheme(t); applyTheme(t); }];
+}
+
+/** Light/dark in the side menu (Nasreen, 2026-11-29). Folded: one button that switches to the other theme. */
+function SideThemeSwitch({ iconsOnly }: { iconsOnly: boolean }) {
+  const [theme, pick] = useTheme();
+  if (iconsOnly) {
+    const next = theme === "light" ? "dark" : "light";
+    return (
+      <button type="button" onClick={() => pick(next)} title={next === "dark" ? "Dark theme" : "Light theme"}
+        aria-label={next === "dark" ? "Switch to the dark theme" : "Switch to the light theme"}
+        className="flex justify-center rounded-lg py-2 text-side-muted hover:bg-side2 hover:text-side-ink">
+        {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
+      </button>
+    );
+  }
   return (
-    <div className="ml-auto flex rounded-[10px] bg-card p-[3px]" role="group" aria-label="Colour theme">
+    <div className="mb-1 flex rounded-[10px] bg-side2 p-[3px]" role="group" aria-label="Colour theme">
+      {(["light", "dark"] as const).map((t) => (
+        <button key={t} type="button" aria-pressed={theme === t} onClick={() => pick(t)}
+          className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs text-side-muted hover:text-side-ink",
+            theme === t && "bg-side-on font-semibold text-side-gold hover:text-side-gold")}>
+          {t === "light" ? <Sun size={13} /> : <Moon size={13} />} {t === "light" ? "Light" : "Dark"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The round initial at the top right opens a small card with the person's name and email, nothing else
+ * (Nasreen, 2026-11-29). The name is set in Settings > Profile. Closes on a tap outside or Esc.
+ */
+function AccountMenu() {
+  const { me, session } = useAuth();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => { setOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
+  }, [open]);
+  const email = me?.user.email ?? "";
+  const name = personName(session);
+  const initial = (name || email || "N").slice(0, 1).toUpperCase();
+  return (
+    <div ref={box} className="relative">
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="dialog" aria-expanded={open} aria-controls="account-card"
+        aria-label={`Your account: ${name ? `${name}, ` : ""}${email}`} title={name || email}
+        className="grid h-[34px] w-[34px] place-items-center rounded-full bg-ink font-bold text-panel ring-accent hover:ring-2 focus-visible:ring-2">
+        {initial}
+      </button>
+      {open ? (
+        <div id="account-card" className="absolute right-0 top-[42px] z-30 w-[min(280px,calc(100vw-90px))] rounded-[var(--radius-panel)] border border-line bg-panel p-3 shadow-xl">
+          {name ? <p className="break-words text-[14px] font-semibold">{name}</p> : null}
+          <p className={cn("break-all", name ? "mt-0.5 text-[12px] text-muted" : "text-[13px] font-semibold")}>{email}</p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The person's own name, kept on their sign-in account (Settings > Profile). Empty if not set. */
+export function personName(session: { user?: { user_metadata?: Record<string, unknown> } } | null): string {
+  const v = session?.user?.user_metadata?.full_name;
+  return typeof v === "string" ? v.trim() : "";
+}
+
+export function ThemeSwitch() {
+  const [theme, pickTheme] = useTheme();
+  const pick = pickTheme;
+  return (
+    <div className="flex rounded-[10px] bg-card p-[3px]" role="group" aria-label="Colour theme">
       {(["light", "dark"] as const).map((t) => (
         <button
           key={t}
@@ -59,7 +145,7 @@ export interface NavCounts {
   total_invoices: number; open_invoices: number; ready_clients: number; drafts_open: number; drafts_blocked: number;
   payments_stale: boolean; payments_fresh_on: string | null;
 }
-/** A small badge beside a menu item; "hot" (coral) means something waits for a person. Screen readers get the words. */
+/** A small badge beside a menu item; "hot" (gold) means something waits for a person. Screen readers get the words. */
 interface Badge { text: string; hot: boolean; words: string }
 function badgeFor(to: string, c: NavCounts | null): Badge | null {
   if (!c) return null;
@@ -78,50 +164,86 @@ const NAV: NavItem[] = [
   { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: true },
   { to: "/clients", label: "Clients", icon: Users, ready: true },
   { to: "/replies", label: "Replies", icon: MessageSquare, ready: true },
-  { to: "/audit", label: "Audit log", icon: ClipboardList, ready: true },
 ];
+// Team, Audit log and NoChase health live inside Settings (D59).
 
-function Item({ item, badge }: { item: NavItem; badge: Badge | null }) {
+/** One sidebar link (midnight-blue sidebar, D58). Folded: icon only, the label is the tooltip and the accessible name. */
+function Item({ item, badge, folded, end = true }: { item: NavItem; badge: Badge | null; folded: boolean; end?: boolean }) {
   const Icon = item.icon;
-  if (!item.ready) {
-    return (
-      <span className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-dim" aria-disabled="true">
-        <Icon size={16} /> {item.label}
-        <span className="ml-auto rounded bg-card px-1.5 text-[10px] text-dim">Soon</span>
-      </span>
-    );
-  }
   return (
     <NavLink
       to={item.to}
-      end
+      end={end}
+      title={folded ? item.label : undefined}
       className={({ isActive }) =>
-        cn("flex items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")
+        cn("relative flex items-center gap-2.5 whitespace-nowrap rounded-lg py-2 text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink",
+          folded ? "justify-center px-0" : "px-2.5",
+          isActive && "bg-side-on font-semibold text-side-gold hover:text-side-gold")
       }
     >
-      <Icon size={16} className="shrink-0" /> {item.label}
+      <Icon size={folded ? 18 : 16} className="shrink-0" />
+      <span className={folded ? "sr-only" : undefined}>{item.label}</span>
       {badge ? (
-        <>
-          <span aria-hidden className={cn("ml-auto rounded-full px-[7px] text-[11px] tabular-nums", badge.hot ? "bg-c1 font-bold text-on-rank" : "bg-card2 text-muted")}>{badge.text}</span>
-          <span className="sr-only">({badge.words})</span>
-        </>
+        folded ? (
+          <>
+            {badge.hot ? <span aria-hidden className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-side" /> : null}
+            <span className="sr-only">({badge.words})</span>
+          </>
+        ) : (
+          <>
+            <span aria-hidden className={cn("ml-auto rounded-full px-[7px] text-[11px] tabular-nums", badge.hot ? "bg-accent font-bold text-on-accent" : "bg-side-on text-side-muted")}>{badge.text}</span>
+            <span className="sr-only">({badge.words})</span>
+          </>
+        )
       ) : null}
     </NavLink>
   );
 }
 
 export function AppShell() {
-  const { me, signOut } = useAuth();
+  const { me, signOut, session } = useAuth();
   const { pathname } = useLocation();
   const [counts, setCounts] = useState<NavCounts | null>(null);
+  const [folded, setFolded] = useState(() => navFolded());
+  // Phones (< 768 px): the same side menu, folded to icons by default (Nasreen, 2026-11-29: "the navigation should be
+  // side as laptop one… foldable"). Unfolding there slides the full menu over the page; a link, a tap outside or Esc
+  // folds it again. That choice isn't remembered: the saved setting is for tablets and laptops.
+  const [narrow, setNarrow] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 767px)").matches);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => setFolded(Boolean((e as CustomEvent<boolean>).detail));
+    window.addEventListener(NAV_EVENT, on);
+    if (typeof window.matchMedia !== "function") return () => window.removeEventListener(NAV_EVENT, on);
+    const mq = window.matchMedia("(max-width: 767px)");
+    const onMq = () => { setNarrow(mq.matches); setOpen(false); };
+    // Older Safari (< 14) only has addListener (audit V8-W9).
+    if (mq.addEventListener) mq.addEventListener("change", onMq); else mq.addListener(onMq);
+    return () => { window.removeEventListener(NAV_EVENT, on); if (mq.removeEventListener) mq.removeEventListener("change", onMq); else mq.removeListener(onMq); };
+  }, []);
+  useEffect(() => { setOpen(false); }, [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
+  // The page behind the open phone menu doesn't scroll (audit V8-W3).
+  useEffect(() => {
+    if (!(narrow && open)) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [narrow, open]);
+  const iconsOnly = narrow ? !open : folded;
+  const overlay = narrow && open;
+  const toggle = () => (narrow ? setOpen(!open) : setNavFolded(!folded));
+
   // Refreshed when the section changes (e.g. after an import you move to Invoices) and when the tab gets focus,
-  // not on every invoice opened; skipped on phones, where the sidebar is hidden (audit V8-05). A failure just hides the numbers.
+  // not on every invoice opened. A failure just hides the numbers.
   const section = pathname.split("/")[1] ?? "";
   useEffect(() => {
     let live = true;
-    const wide = () => typeof window.matchMedia !== "function" || window.matchMedia("(min-width: 768px)").matches;
     const load = () => {
-      if (!wide()) return;
       api<NavCounts>("/nav-counts").then((c) => { if (live) setCounts(c); }).catch(() => { if (live) setCounts(null); });
     };
     load();
@@ -130,71 +252,60 @@ export function AppShell() {
     return () => { live = false; window.removeEventListener("focus", load); window.removeEventListener("nochase:refresh", load); };
   }, [section]);
   return (
-    <div className="grid min-h-full grid-cols-1 gap-2.5 p-2.5 md:grid-cols-[230px_minmax(0,1fr)]">
-      <aside className="hidden flex-col gap-1 rounded-[var(--radius-panel)] bg-panel px-4 py-5 md:flex" aria-label="Main navigation">
-        <div className="mb-6 px-1"><Logo /></div>
-        <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} badge={badgeFor(n.to, counts)} />)}</nav>
-        {/* Imports: their own highlighted section after the menu, one kind per page (viewers can't import). */}
+    <div className={cn("grid min-h-full gap-2.5 p-2.5", narrow ? "grid-cols-[56px_minmax(0,1fr)]" : folded ? "grid-cols-[68px_minmax(0,1fr)]" : "grid-cols-[232px_minmax(0,1fr)]")}>
+      {/* Phones: keeps the folded menu's place in the layout while the full menu slides over the page. */}
+      {overlay ? <div aria-hidden /> : null}
+      {overlay ? <button type="button" aria-label="Close the menu" onClick={() => setOpen(false)} className="fixed inset-0 z-30 cursor-default bg-black/40" /> : null}
+      {/* Fixed while the page scrolls (D58); scrolls on its own if the window is short. */}
+      <aside className={cn("flex flex-col gap-1 overflow-y-auto rounded-[var(--radius-panel)] bg-side py-4 text-side-ink",
+        overlay ? "fixed left-2.5 top-2.5 z-40 h-[calc(100dvh-20px)] w-[248px] px-3 shadow-2xl" : "sticky top-2.5 h-[calc(100dvh-20px)]",
+        !overlay && (iconsOnly ? (narrow ? "px-1.5" : "px-2") : "px-3"))} aria-label="Main navigation"
+        // Phones: tapping any link (even the page you're on) folds the menu again (audit V8-W10).
+        onClick={(e) => { if (overlay && (e.target as HTMLElement).closest("a")) setOpen(false); }}>
+        <div className={cn("mb-5 flex items-center gap-2", iconsOnly ? "flex-col" : "justify-between px-1")}>
+          <Logo onDark markOnly={iconsOnly} size={narrow && iconsOnly ? 28 : 30} />
+          <button type="button" onClick={toggle} aria-expanded={!iconsOnly}
+            aria-label={iconsOnly ? "Show the menu with labels" : "Fold the menu to icons"} title={iconsOnly ? "Show labels" : "Fold to icons"}
+            className="grid h-8 w-8 place-items-center rounded-lg text-side-muted hover:bg-side2 hover:text-side-ink">
+            {iconsOnly ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
+        </div>
+        <nav className="flex flex-col gap-0.5">{NAV.map((n) => <Item key={n.to} item={n} folded={iconsOnly} badge={badgeFor(n.to, counts)} />)}</nav>
+        {/* Imports: their own section after the menu, one kind per page (viewers can't import). */}
         {me?.membership?.role !== "viewer" ? (
-          <section aria-labelledby="nav-import" className="-mx-2 mt-4 rounded-xl bg-need px-1 py-2 shadow-[inset_0_0_0_1px_var(--color-need-line)]">
-            <h2 id="nav-import" className="px-2 pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-accent2">Import</h2>
+          <section aria-labelledby="nav-import" className={cn("mt-4 rounded-xl border border-side-line py-2", iconsOnly ? "px-0" : "-mx-1 px-1")}>
+            <h2 id="nav-import" className={cn("pb-1 pt-0.5 text-[11px] font-semibold uppercase tracking-wide text-side-gold", iconsOnly ? "sr-only" : "px-2")}>Import</h2>
             <nav className="flex flex-col gap-0.5" aria-label="Import">
-              {IMPORTS.map((n) => <Item key={n.to} item={n} badge={badgeFor(n.to, counts)} />)}
+              {IMPORTS.map((n) => <Item key={n.to} item={n} folded={iconsOnly} badge={badgeFor(n.to, counts)} />)}
             </nav>
           </section>
         ) : null}
-        <div className="mt-auto flex flex-col gap-0.5">
-          <div className="mb-2.5 rounded-xl bg-card p-3 text-[11px] text-muted">
-            <b className="mb-0.5 block text-xs text-ink">Demo mode</b>
-            Test inboxes and sandbox phones only. Synthetic data.
-          </div>
-          {me?.user.is_staff ? (
-            <NavLink to="/ops" className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}>
-              <Activity size={16} /> NoChase health
-            </NavLink>
+        <div className="mt-auto flex flex-col gap-0.5 pt-4">
+          {!iconsOnly ? (
+            <div className="mb-2.5 rounded-xl bg-side2 p-3 text-[11px] text-side-muted">
+              <b className="mb-0.5 block text-xs text-side-ink">Demo mode</b>
+              Test inboxes and sandbox phones only. Synthetic data.
+            </div>
           ) : null}
-          <NavLink to="/team" className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}>
-            <UserCog size={16} /> Team
-          </NavLink>
-          <NavLink
-            to="/settings"
-            className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:text-ink", isActive && "bg-card2 text-ink")}
-          >
-            <Settings size={16} /> Settings
-          </NavLink>
-          <button onClick={signOut} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted hover:text-ink">
-            <LogOut size={16} /> Log out
+          <SideThemeSwitch iconsOnly={iconsOnly} />
+          <Item item={{ to: "/settings", label: "Settings", icon: Settings, ready: true }} folded={iconsOnly} badge={null} end={false} />
+          <button onClick={signOut} title={iconsOnly ? "Log out" : undefined}
+            className={cn("flex items-center gap-2.5 rounded-lg py-2 text-left text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink", iconsOnly ? "justify-center" : "px-2.5")}>
+            <LogOut size={iconsOnly ? 18 : 16} /> <span className={iconsOnly ? "sr-only" : undefined}>Log out</span>
           </button>
         </div>
       </aside>
       {/* Capped at 1600 px so fields and cards stay readable on very wide screens (audit P4). */}
-      <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5">
+      {/* While the phone menu is open the page behind is inert: no focus, no screen reader, no clicks (audit V8-W3). */}
+      <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5" inert={overlay || undefined}>
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[17px] font-semibold">{greeting(me?.business?.time_zone)}</h1>
+            <h1 className="truncate text-[17px] font-semibold">{greeting(me?.business?.time_zone, personName(session))}</h1>
             <p className="truncate text-xs text-muted">
-              {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" · ")}
+              {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" \u00b7 ")}
             </p>
           </div>
-          {/* Phones: the menu gets its own full-width row under the title, with 36 px tall buttons. */}
-          {/* Wraps onto a second row on narrow phones so every item (incl. Log out) stays visible. */}
-          <nav className="flex w-full flex-wrap gap-2 md:hidden" aria-label="Mobile navigation">
-            <NavLink to="/" end className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Dashboard</NavLink>
-            <NavLink to="/invoices" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Invoices</NavLink>
-            {me?.membership?.role !== "viewer" ? <NavLink to="/import" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import invoices</NavLink> : null}
-            {me?.membership?.role !== "viewer" ? <NavLink to="/payments" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Import payments</NavLink> : null}
-            <NavLink to="/clients" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Clients</NavLink>
-            <NavLink to="/replies" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Replies</NavLink>
-            <NavLink to="/audit" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Audit log</NavLink>
-            <NavLink to="/team" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Team</NavLink>
-            {me?.user.is_staff ? <NavLink to="/ops" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">NoChase health</NavLink> : null}
-            <NavLink to="/settings" className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-center text-xs">Settings</NavLink>
-            <button onClick={signOut} className="min-w-[30%] flex-1 whitespace-nowrap rounded-lg bg-card2 px-3 py-2 text-xs">Log out</button>
-          </nav>
-          <ThemeSwitch />
-          <div className="hidden h-[34px] w-[34px] place-items-center rounded-full bg-c1 font-bold text-on-rank md:grid" aria-hidden title={me?.user.email ?? undefined}>
-            {(me?.user.email ?? "N").slice(0, 1).toUpperCase()}
-          </div>
+          <AccountMenu />
         </header>
         <Outlet />
       </div>

@@ -13,7 +13,13 @@ import { cn } from "../lib/cn";
 interface Bucket { total_minor: string; invoices: number }
 type BucketKey = "not_due" | "d1_30" | "d31_60" | "d61_90" | "d90_plus";
 interface CurrencyOutstanding { currency: string; exponent: number; total_minor: string; invoices: number; buckets: Record<BucketKey, Bucket> }
-export interface Outstanding { today: string; home_currency: string; invoice_count: number; currencies: CurrencyOutstanding[] }
+/** M8 (CHG-20): display-only conversion into the home currency; `available: false` when there are no usable rates. */
+type Unavailable = { available: false; reason: "no_rates" | "stale_rates" | "home_not_listed"; rates_as_of: string | null };
+interface ConvBase { available: true; home_currency: string; exponent: number; rates_as_of: string; source: string; source_url: string; total_minor: string; not_converted: string[] }
+export interface Outstanding {
+  today: string; home_currency: string; invoice_count: number; currencies: CurrencyOutstanding[];
+  converted?: (ConvBase & { invoices: number; buckets: Record<BucketKey, string> }) | Unavailable;
+}
 interface NeedsYou {
   today: string;
   payments_fresh_on: string | null;
@@ -32,6 +38,7 @@ export interface Overview {
   overdue_invoices: number;
   received_from: string;
   received: Array<{ currency: string; exponent: number; total_minor: string; days: Array<{ date: string; amount_minor: string }> }>;
+  received_converted?: (ConvBase & { days: Array<{ date: string; amount_minor: string }> }) | Unavailable;
 }
 
 const BUCKETS: Array<[BucketKey, string, string]> = [
@@ -46,16 +53,18 @@ const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) 
 const short = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
 const long = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const sumMinor = (xs: string[]) => xs.reduce((s, x) => s + BigInt(x), 0n);
-/** Rank colour: deeper coral = later. Always shown with the days late as text. */
+/** Rank colour: gold to red, deeper = later. Always shown with the days late as text. */
 const lateColor = (days: number) => (days >= 90 ? "var(--color-c5)" : days >= 60 ? "var(--color-c4)" : days >= 30 ? "var(--color-c3)" : days >= 15 ? "var(--color-c2)" : "var(--color-c1)");
 /** Number colour on a rank dot: the deeper dots (30+ days) are light in dark mode, so they take dark text. */
-const lateText = (days: number) => (days >= 30 ? "#000000" : "var(--color-on-rank)");
+// 90+ (the red dot) takes its own token: white in light theme (6.5:1), black in dark (audit V8-W1).
+const lateText = (days: number) => (days >= 90 ? "var(--color-on-c5)" : days >= 30 ? "#000000" : "var(--color-on-rank)");
 const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /**
  * Dashboard, design v7 (approved 2026-11-24). Everything a person needs on one page, in plain words:
  * key figures, what needs them today, where the invoices stand, who to chase first, what is owed by age,
- * and money coming in. Amounts stay in their own currency: never added across currencies or converted.
+ * and money coming in. M8 (CHG-20): totals are shown converted into the home currency (approximate, daily rates), with
+ * each currency's own amount under them. Without usable rates it falls back to one currency at a time (the old switch).
  */
 export function Dashboard() {
   const { me } = useAuth();
@@ -89,13 +98,20 @@ export function Dashboard() {
   const figList = [...new Set([home, ...(data?.currencies.map((c) => c.currency) ?? []), ...(overview?.received.map((r) => r.currency) ?? [])])]
     .filter((c) => c === home || data?.currencies.some((x) => x.currency === c) || overview?.received.some((x) => x.currency === c))
     .sort((a, b) => (a === home ? -1 : b === home ? 1 : a.localeCompare(b)));
-  const cur = figCur && figList.includes(figCur) ? figCur : home;
+  // M8: converted figures when rates are available; otherwise the per-currency switch (D44) as a fallback.
+  // Rates exist but no currency could be converted (e.g. the home currency has no rate): use the fallback (V8-W5).
+  const conv = data?.converted?.available && (data.currencies.length === 0 || data.converted.not_converted.length < data.currencies.length) ? data.converted : null;
+  // Converted receipts only together with converted totals, so the label, amounts and symbol always agree (V8-W6).
+  const recConv = conv && overview?.received_converted?.available ? overview.received_converted : null;
+  const convDown = data?.converted && !data.converted.available ? data.converted : null;
+  const cur = conv ? home : figCur && figList.includes(figCur) ? figCur : home;
   const homeRow = data?.currencies.find((c) => c.currency === cur);
   const hasInvoices = (data?.invoice_count ?? 0) > 0;
   const ageRow = data?.currencies.find((c) => c.currency === (ageCur ?? data.currencies[0]?.currency)) ?? null;
 
   // money received: a full day-by-day series for the chosen window, in one currency
-  const recRow = overview?.received.find((r) => r.currency === cur) ?? null;
+  const recRow = recConv ? { currency: home, exponent: recConv.exponent, total_minor: recConv.total_minor, days: recConv.days }
+    : overview?.received.find((r) => r.currency === cur) ?? null;
   const recCurrency = cur;
   const series = useMemo(() => {
     if (!overview) return [];
@@ -127,34 +143,56 @@ export function Dashboard() {
   // weekly running totals for the "Received" sparkline
   const spark = series.filter((_, i) => i % Math.max(1, Math.floor(days / 10)) === 0 || i === series.length - 1).map((s) => Number(s.run));
 
-  const overdueMinor = homeRow ? sumMinor(BUCKETS.filter(([k]) => k !== "not_due").map(([k]) => homeRow.buckets[k].total_minor)) : 0n;
-  const homeTotal = homeRow ? BigInt(homeRow.total_minor) : 0n;
+  const overdueMinor = conv ? sumMinor(BUCKETS.filter(([k]) => k !== "not_due").map(([k]) => conv.buckets[k]))
+    : homeRow ? sumMinor(BUCKETS.filter(([k]) => k !== "not_due").map(([k]) => homeRow.buckets[k].total_minor)) : 0n;
+  const homeTotal = conv ? BigInt(conv.total_minor) : homeRow ? BigInt(homeRow.total_minor) : 0n;
   const overdueShare = homeTotal > 0n ? Number((overdueMinor * 1000n) / homeTotal) / 1000 : 0;
   const others = (data?.currencies.length ?? 0) - (homeRow ? 1 : 0);
-  const figExp = homeRow?.exponent ?? exp;
+  const figExp = conv?.exponent ?? homeRow?.exponent ?? exp;
+  const approx = conv ? "≈ " : "";
+  const ownTotals = (data?.currencies ?? []).map((c) => ({ currency: c.currency, text: formatMoney(c.total_minor, c.currency, c.exponent), converted: !conv?.not_converted.includes(c.currency) }));
   const sc = overview?.status_counts;
 
   return (
     <div className="flex flex-col gap-2.5">
-      {/* key figures: one currency at a time (D44) */}
-      {figList.length > 1 ? (
+      {/* key figures: converted into the home currency (M8, CHG-20); per-currency switch only when rates are missing */}
+      {!conv && figList.length > 1 ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] text-dim">Show amounts in</span>
           <CurrencyChips list={figList} value={cur} onChange={setFigCur} label="Currency for the key figures and money coming in" />
         </div>
       ) : null}
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Kpi title={`Outstanding (${cur})`} value={data ? fmt(homeTotal, cur, figExp) : "–"}
-          note={data ? `${homeRow?.invoices ?? 0} invoice${homeRow?.invoices === 1 ? "" : "s"}${others ? ` · ${others} other currenc${others === 1 ? "y" : "ies"} (switch above)` : ""}` : errors.outstanding ?? "Loading…"} />
-        <Kpi title={`Overdue (${cur})`} value={homeTotal > 0n ? `${Math.round(overdueShare * 100)}%` : "–"} valueClass="text-accent2"
-          note={!data ? errors.outstanding ?? "Loading…" : homeRow ? `${fmt(overdueMinor, cur, homeRow.exponent)} of ${fmt(homeTotal, cur, homeRow.exponent)}` : `Nothing owed in ${cur}`}
+      <div className="grid grid-cols-1 gap-2.5 min-[520px]:grid-cols-2 lg:grid-cols-4">
+        <Kpi title={`Outstanding (${conv ? `in ${home}` : cur})`} value={data ? `${approx}${fmt(homeTotal, cur, figExp)}` : "–"}
+          note={!data ? errors.outstanding ?? "Loading…" : conv ? `${conv.invoices} invoice${conv.invoices === 1 ? "" : "s"}${ownTotals.length > 1 ? ` in ${ownTotals.length} currencies` : ""}`
+            : `${homeRow?.invoices ?? 0} invoice${homeRow?.invoices === 1 ? "" : "s"}${others ? ` · ${others} other currenc${others === 1 ? "y" : "ies"} (switch above)` : ""}`}
+          extra={conv && ownTotals.length > 1 ? (
+            <ul className="mt-1.5 flex flex-wrap gap-1" aria-label="Outstanding in each currency">
+              {ownTotals.map((t) => <li key={t.currency} className={cn("rounded-md px-1.5 py-0.5 text-[11px] tabular-nums", t.converted ? "bg-c1 text-on-rank" : "bg-card2 text-muted")}>{t.text}{t.converted ? "" : " (not converted)"}</li>)}
+            </ul>
+          ) : null} />
+        <Kpi title={`Overdue (${conv ? `in ${home}` : cur})`} value={homeTotal > 0n ? `${Math.round(overdueShare * 100)}%` : "–"} valueClass="text-accent2"
+          note={!data ? errors.outstanding ?? "Loading…" : homeTotal > 0n ? `${approx}${fmt(overdueMinor, cur, figExp)} of ${approx}${fmt(homeTotal, cur, figExp)}` : `Nothing owed in ${cur}`}
           side={homeTotal > 0n ? <ShareRing share={overdueShare} /> : null} />
-        <Kpi title={`Received (${recCurrency})`} value={overview ? fmt(receivedTotal) : "–"} valueClass="text-ok"
+        <Kpi title={`Received (${recConv ? `in ${home}` : recCurrency})`} value={overview ? `${recConv ? "≈ " : ""}${fmt(receivedTotal)}` : "–"} valueClass="text-ok"
           note={overview ? `last ${days} days${hasReversal ? " · after bounced payments" : ""}` : errors.overview ?? "Loading…"}
           side={<Spark values={spark} color="var(--color-teal)" fill="color-mix(in srgb, var(--color-teal) 16%, transparent)" />} />
         <Kpi title="Average days late" value={overview?.avg_days_late != null ? String(overview.avg_days_late) : "–"}
           note={overview ? (overview.overdue_invoices ? `across ${overview.overdue_invoices} overdue invoice${overview.overdue_invoices === 1 ? "" : "s"}` : "Nothing is overdue") : errors.overview ?? "Loading…"} />
       </div>
+      {conv ? (
+        <p className="-mt-1 px-1 text-[11px] text-dim">
+          {"≈"} Converted into {home} at the rates of {long(conv.rates_as_of)}, for an overview only. Every invoice, reminder and payment stays in its own currency.
+          {(() => { const left = [...new Set([...conv.not_converted, ...(recConv?.not_converted ?? [])])].sort(); return left.length ? ` Not converted (no rate), so not in the totals: ${left.join(", ")}.` : ""; })()}{" "}
+          <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">Rates by Exchange Rate API</a>
+        </p>
+      ) : convDown && (data?.currencies.length ?? 0) > 1 ? (
+        <p className="-mt-1 px-1 text-[11px] text-dim">
+          {convDown.reason === "stale_rates" ? `Exchange rates are out of date (last ${convDown.rates_as_of}), so`
+            : convDown.reason === "home_not_listed" ? `The rates source has no rate for ${home}, so`
+            : "Exchange rates aren't loaded yet, so"} totals are shown one currency at a time.
+        </p>
+      ) : null}
 
       {/* this week, and the daily job (D39 / FR-19) */}
       <ActivityRow />
@@ -288,7 +326,28 @@ export function Dashboard() {
               <p>{hasInvoices ? "Nothing is outstanding." : "No invoices yet. Use Import invoices in the menu to see what's owed."}</p>
             </div>
           ) : null}
-          {data && ageRow ? (
+          {data && conv && data.currencies.length ? (
+            <>
+              <Rings label={`Outstanding by age in ${home} (approximate)`} center={`≈ ${formatMoney(conv.total_minor, home, conv.exponent)}`}
+                rings={BUCKETS.map(([k, label, color]) => {
+                  const tot = BigInt(conv.total_minor);
+                  const n = data.currencies.filter((c) => !conv.not_converted.includes(c.currency)).reduce((a, c) => a + c.buckets[k].invoices, 0);
+                  return {
+                    key: k, color, label: `${label} · ${n}`,
+                    share: tot > 0n ? Number((BigInt(conv.buckets[k]) * 1000n) / tot) / 1000 : 0,
+                    right: `≈ ${formatMoney(conv.buckets[k], home, conv.exponent)}`,
+                  };
+                })} />
+              {data.currencies.length > 1 ? (
+                <div className="mt-3">
+                  <p className="text-[11px] text-dim">In each currency</p>
+                  <ul className="mt-1 flex flex-wrap gap-1.5">
+                    {ownTotals.map((t) => <li key={t.currency} className="rounded-md bg-card px-2 py-1 text-[12px] tabular-nums">{t.text}{t.converted ? "" : " (not converted)"}</li>)}
+                  </ul>
+                </div>
+              ) : null}
+            </>
+          ) : data && ageRow ? (
             <>
               <CurrencyChips list={data.currencies.map((c) => c.currency)} value={ageRow.currency} onChange={setAgeCur} label="Currency for outstanding by age" />
               <div className="mt-3">
@@ -303,7 +362,7 @@ export function Dashboard() {
                     };
                   })} />
               </div>
-              <p className="mt-3 text-[11px] text-dim">One currency at a time: amounts are never converted or added across currencies.</p>
+              <p className="mt-3 text-[11px] text-dim">One currency at a time (exchange rates not available).</p>
             </>
           ) : null}
         </Panel>
@@ -311,10 +370,10 @@ export function Dashboard() {
         {/* money coming in */}
         <Panel className="lg:col-span-3">
           <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-xs font-medium text-muted">Money coming in ({recCurrency})</h2>
-            <label className="flex items-center gap-3 rounded-[10px] bg-card px-3 py-1.5 text-xs text-muted">
+            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />Money coming in ({recConv ? `≈ ${home}` : recCurrency})</h2>
+            <label className="flex min-w-0 max-w-full items-center gap-3 rounded-[10px] bg-card px-3 py-1.5 text-xs text-muted">
               <span className="whitespace-nowrap">Show the last <b className="inline-block min-w-[52px] text-ink">{days} days</b></span>
-              <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-32 accent-[var(--color-c4)] sm:w-44" aria-label="Number of days to show (also sets the Received figure)" />
+              <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-24 min-w-0 flex-1 accent-[var(--color-accent)] sm:w-44 sm:flex-none" aria-label="Number of days to show (also sets the Received figure)" />
             </label>
           </div>
           {errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load payments: {errors.overview}</p> : null}
@@ -351,15 +410,17 @@ export function Dashboard() {
   );
 }
 
-function Kpi({ title, value, note, side, valueClass }: { title: string; value: string; note: string; side?: React.ReactNode; valueClass?: string }) {
+function Kpi({ title, value, note, side, valueClass, extra }: { title: string; value: string; note: string; side?: React.ReactNode; valueClass?: string; extra?: React.ReactNode }) {
   return (
-    <Panel className="flex items-end justify-between gap-2.5 px-4 py-3.5">
+    // Titles line up at the top of every box, whatever is under them (Nasreen, 2026-11-29); the small chart sits bottom-right.
+    <Panel className="flex items-start justify-between gap-2.5 px-4 py-3.5">
       <div className="min-w-0">
-        <p className="text-[11px] text-dim">{title}</p>
+        <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink"><span aria-hidden className="h-3 w-1 shrink-0 rounded-full bg-accent" />{title}</p>
         <p className={cn("mt-1 whitespace-nowrap font-semibold tracking-tight", value.length > 13 ? "text-[17px]" : value.length > 10 ? "text-[19px]" : "text-[22px]", valueClass)} title={value}>{value}</p>
         <p className="mt-0.5 text-[11px] text-muted">{note}</p>
+        {extra}
       </div>
-      {side}
+      {side ? <div className="shrink-0 self-end">{side}</div> : null}
     </Panel>
   );
 }
