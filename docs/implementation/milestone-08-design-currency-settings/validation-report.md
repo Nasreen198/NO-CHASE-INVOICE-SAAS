@@ -198,3 +198,13 @@ V8-A5, A6, A10, W16, W18 (P4) and V2-01 (known). D61 and D62 to confirm. None bl
 2. Nasreen deploys the function (test, then demo).
 3. Queue one rates job on demo (`select private.enqueue_fx_refresh()`) and check the dashboard shows converted totals.
 4. Merge to `main`.
+
+## Rollout (2026-11-29)
+Milestone 8 is live.
+1. **Backup of demo** before any change: 333 rows; restore check PASS (39 links).
+2. **Migrations 2400 and 2500 applied to demo.** Demo and test have identical migrations and policy counts.
+3. **Function deployed by Nasreen:** test, then demo. On test, a queued rates job was run by the deployed server itself (166 currencies, 2026-11-29).
+4. **Rates loaded on demo** the same way (166 currencies). Read-only check: all 8 currencies of the demo business (AUD, EUR, GBP, INR, JPY, KWD, SGD, USD) have a rate; home currency USD. Health 200; dashboard routes need sign-in (401).
+5. **Merged to `main`** (ab34584). Cloudflare Pages served the new build about a minute later.
+
+Still open: D61 and D62 to confirm (D62 also Razeen); M9 to plan next.
