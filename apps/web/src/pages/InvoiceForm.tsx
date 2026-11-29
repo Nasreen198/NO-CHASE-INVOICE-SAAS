@@ -1,0 +1,210 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { Button, ErrorNote, Field, Input, Panel, PanelTitle } from "../components/ui";
+import { useAuth } from "../auth/AuthProvider";
+import { api, ApiError, type InvoiceDetail } from "../lib/api";
+import { currencies } from "../lib/locale";
+import { ISO_CURRENCIES } from "../lib/currencies";
+import { formatMoney } from "../lib/money";
+import { lineTotal, minorToInput, priceMinor, quantityMilli, rateHundredths, taxOf, trimQty } from "../lib/invoiceMath";
+import { todayIn } from "./Invoices";
+
+const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
+const areaClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+interface Client { id: string; name: string; email: string | null }
+interface Line { description: string; quantity: string; unit_price: string }
+const blankLine = (): Line => ({ description: "", quantity: "1", unit_price: "" });
+
+/**
+ * M9 (D63, D64): make or edit a DRAFT invoice. Lines + one tax rate; the totals update while typing (the API
+ * recomputes and stores them). Saving keeps it a draft; issuing is a separate step on the invoice page.
+ */
+export function InvoiceForm() {
+  const { id } = useParams();
+  const editing = Boolean(id);
+  const { me } = useAuth();
+  const nav = useNavigate();
+  const home = me?.business?.home_currency ?? "USD";
+  const [clients, setClients] = useState<Client[] | null>(null);
+  const [clientMode, setClientMode] = useState<"existing" | "new">("existing");
+  const [customerId, setCustomerId] = useState("");
+  const [nc, setNc] = useState({ name: "", contact_name: "", email: "", address: "" });
+  const [currency, setCurrency] = useState(home);
+  const [issueDate, setIssueDate] = useState(todayIn(me?.business?.time_zone));
+  const [dueMode, setDueMode] = useState<"terms" | "date">("terms");
+  const [terms, setTerms] = useState("30");
+  const [dueDate, setDueDate] = useState("");
+  const [po, setPo] = useState("");
+  const [notes, setNotes] = useState("");
+  const [rate, setRate] = useState("0");
+  const [number, setNumber] = useState("");
+  const [lines, setLines] = useState<Line[]>([blankLine()]);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(!editing);
+
+  useEffect(() => {
+    api<{ clients: Client[] }>("/clients").then((r) => {
+      setClients(r.clients);
+      if (!editing && r.clients.length === 0) setClientMode("new");
+    }).catch(() => setClients([]));
+    if (!editing) {
+      api<{ invoice_number: string }>("/invoices/next-number").then((r) => setNumber((n) => n || r.invoice_number)).catch(() => undefined);
+      return;
+    }
+    api<InvoiceDetail>(`/invoices/${id}/detail`).then((d) => {
+      if (d.source !== "created" || d.lifecycle !== "draft") { nav(`/invoices/${id}`, { replace: true }); return; }
+      setCustomerId(d.customer_id); setClientMode("existing");
+      setCurrency(d.currency); setIssueDate(d.issue_date ?? todayIn(me?.business?.time_zone));
+      setDueMode("date"); setDueDate(d.due_date ?? ""); setPo(d.po_number ?? ""); setNotes(d.notes ?? "");
+      setRate(d.tax_rate ? trimQty(d.tax_rate) : "0"); setNumber(d.invoice_number);
+      setLines((d.lines ?? []).map((l) => ({ description: l.description, quantity: trimQty(l.quantity), unit_price: minorToInput(l.unit_price_minor, d.currency_exponent) })));
+      setLoaded(true);
+    }).catch((e) => { setError(e instanceof Error ? e.message : "Could not load the invoice"); setLoaded(true); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing, id]);
+
+  const exp = ISO_CURRENCIES[currency] ?? 2;
+  const money = (v: bigint) => formatMoney(v.toString(), currency, exp);
+  const calc = useMemo(() => {
+    const r = rateHundredths(rate);
+    const each = lines.map((l) => {
+      const q = quantityMilli(l.quantity);
+      const p = priceMinor(l.unit_price, exp);
+      return q !== null && p !== null ? lineTotal(q, p) : null;
+    });
+    if (r === null || each.some((x) => x === null)) return { each, ok: false as const };
+    const subtotal = (each as bigint[]).reduce((a, b) => a + b, 0n);
+    const tax = taxOf(subtotal, r);
+    return { each, ok: true as const, subtotal, tax, total: subtotal + tax };
+  }, [lines, rate, exp]);
+
+  const setLine = (i: number, k: keyof Line, v: string) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (clientMode === "existing" && !customerId) { setError("Choose a client, or add a new one."); return; }
+    const body: Record<string, unknown> = {
+      currency, issue_date: issueDate, tax_rate: rate.trim() || "0", po_number: po || null, notes: notes || null,
+      invoice_number: number || null,
+      lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unit_price: l.unit_price })),
+      ...(dueMode === "terms" ? { terms_days: Number(terms) } : { due_date: dueDate }),
+      ...(clientMode === "existing" ? { customer_id: customerId }
+        : { new_client: { name: nc.name, email: nc.email, contact_name: nc.contact_name || undefined, address: nc.address || undefined } }),
+    };
+    setBusy(true);
+    try {
+      const r = editing
+        ? await api<{ id: string }>(`/invoices/${id}`, { method: "PATCH", body })
+        : await api<{ id: string }>("/invoices", { method: "POST", body });
+      nav(`/invoices/${r.id}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save the invoice.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (me?.membership?.role === "viewer") {
+    return <Panel><p className="text-[13px]">Your role (Viewer) can read invoices but not make or change them.</p><p className="mt-2 text-[12.5px]"><Link to="/invoices" className="text-accent2 underline">Back to invoices</Link></p></Panel>;
+  }
+  if (!loaded) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading invoice…</p></Panel>;
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-2.5" aria-label={editing ? "Edit draft invoice" : "New invoice"}>
+      <Panel>
+        <Link to={editing ? `/invoices/${id}` : "/invoices"} className="mb-3 inline-flex items-center gap-1.5 text-[12px] text-muted hover:text-ink"><ArrowLeft size={14} /> {editing ? "Back to the invoice" : "Invoices"}</Link>
+        <PanelTitle aside="Saved as a draft until you issue it">{editing ? `Edit draft ${number}` : "New invoice"}</PanelTitle>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <fieldset className="flex flex-col gap-2 sm:col-span-2">
+            <legend className="mb-1.5 text-xs font-medium text-muted">Client</legend>
+            <div className="flex flex-wrap gap-4 text-[13px]">
+              <label className="flex min-h-11 items-center gap-2"><input type="radio" name="clientMode" checked={clientMode === "existing"} onChange={() => setClientMode("existing")} disabled={!clients?.length} /> Existing client</label>
+              <label className="flex min-h-11 items-center gap-2"><input type="radio" name="clientMode" checked={clientMode === "new"} onChange={() => setClientMode("new")} /> New client</label>
+            </div>
+            {clientMode === "existing" ? (
+              <select aria-label="Client" className={selectClass} value={customerId} onChange={(e) => setCustomerId(e.target.value)} required>
+                <option value="">{clients === null ? "Loading clients…" : "Choose a client"}</option>
+                {clients?.map((c) => <option key={c.id} value={c.id}>{c.name}{c.email ? ` (${c.email})` : ""}</option>)}
+              </select>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Client name" htmlFor="nc-name"><Input id="nc-name" required maxLength={200} value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} /></Field>
+                <Field label="Billing email" htmlFor="nc-email" hint="Reminders go here (test inboxes only in the demo)."><Input id="nc-email" type="email" required maxLength={254} value={nc.email} onChange={(e) => setNc({ ...nc, email: e.target.value })} /></Field>
+                <Field label="Contact name (optional)" htmlFor="nc-contact"><Input id="nc-contact" maxLength={200} value={nc.contact_name} onChange={(e) => setNc({ ...nc, contact_name: e.target.value })} /></Field>
+                <Field label="Client address (optional)" htmlFor="nc-address"><Input id="nc-address" maxLength={500} value={nc.address} onChange={(e) => setNc({ ...nc, address: e.target.value })} /></Field>
+              </div>
+            )}
+          </fieldset>
+          <Field label="Invoice number" htmlFor="inv-number" hint="The next free number; you can change it while this is a draft.">
+            <Input id="inv-number" maxLength={40} pattern="[A-Za-z0-9\/_.\-]{1,40}" value={number} onChange={(e) => setNumber(e.target.value)} />
+          </Field>
+          <Field label="Currency" htmlFor="inv-currency">
+            <select id="inv-currency" className={selectClass} value={currency} onChange={(e) => setCurrency(e.target.value)}>
+              {currencies().map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+            </select>
+          </Field>
+          <Field label="Issue date" htmlFor="inv-issue"><Input id="inv-issue" type="date" required value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></Field>
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="mb-1.5 text-xs font-medium text-muted">Due</legend>
+            <div className="flex flex-wrap items-center gap-3 text-[13px]">
+              <label className="flex min-h-11 items-center gap-2"><input type="radio" name="dueMode" checked={dueMode === "terms"} onChange={() => setDueMode("terms")} /> In</label>
+              <Input aria-label="Payment terms in days" type="number" min={0} max={365} className="w-20" value={terms} disabled={dueMode !== "terms"} required={dueMode === "terms"} onChange={(e) => setTerms(e.target.value)} />
+              <span>days</span>
+              <label className="flex min-h-11 items-center gap-2"><input type="radio" name="dueMode" checked={dueMode === "date"} onChange={() => setDueMode("date")} /> On</label>
+              <Input aria-label="Due date" type="date" className="w-auto" value={dueDate} disabled={dueMode !== "date"} required={dueMode === "date"} onChange={(e) => setDueDate(e.target.value)} />
+            </div>
+          </fieldset>
+          <Field label="PO number (optional)" htmlFor="inv-po"><Input id="inv-po" maxLength={100} value={po} onChange={(e) => setPo(e.target.value)} /></Field>
+        </div>
+      </Panel>
+
+      <Panel>
+        <PanelTitle aside={currency}>Lines</PanelTitle>
+        <ol className="flex flex-col gap-3">
+          {lines.map((l, i) => (
+            <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl bg-card p-3 sm:grid-cols-[minmax(0,1fr)_90px_140px_120px_auto] sm:items-end">
+              <Field label={`Line ${i + 1}: description`} htmlFor={`l-d-${i}`}><Input id={`l-d-${i}`} required maxLength={500} value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} /></Field>
+              <div className="row-span-2 self-end sm:order-last sm:row-span-1">
+                <button type="button" aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
+                  className="grid h-10 w-10 place-items-center rounded-lg text-muted hover:bg-card2 hover:text-ink disabled:opacity-40"><Trash2 size={16} /></button>
+              </div>
+              <div className="col-span-1 grid grid-cols-3 gap-2 sm:contents">
+                <Field label="Qty" htmlFor={`l-q-${i}`}><Input id={`l-q-${i}`} aria-label={`Line ${i + 1}: Qty`} inputMode="decimal" required value={l.quantity} onChange={(e) => setLine(i, "quantity", e.target.value)} /></Field>
+                <Field label="Unit price" htmlFor={`l-p-${i}`}><Input id={`l-p-${i}`} aria-label={`Line ${i + 1}: Unit price`} inputMode="decimal" required placeholder={exp === 0 ? "1500" : exp === 3 ? "12.345" : "150.00"} value={l.unit_price} onChange={(e) => setLine(i, "unit_price", e.target.value)} /></Field>
+                <div className="flex flex-col gap-1.5"><span className="text-xs font-medium text-muted">Amount</span><span className="py-2 text-right text-[13px] tabular-nums">{calc.each[i] != null ? money(calc.each[i]!) : "–"}</span></div>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <Button type="button" variant="ghost" className="mt-3" onClick={() => setLines((ls) => [...ls, blankLine()])} disabled={lines.length >= 200}><Plus size={14} /> Add a line</Button>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,1fr)_280px]">
+          <Field label="Notes on the invoice (optional)" htmlFor="inv-notes">
+            <textarea id="inv-notes" rows={3} maxLength={2000} className={areaClass} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </Field>
+          <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 text-[13px] tabular-nums">
+            <dt className="text-muted">Subtotal</dt><dd className="text-right">{calc.ok ? money(calc.subtotal) : "–"}</dd>
+            <dt><label htmlFor="inv-rate" className="text-muted">Tax rate (%)</label></dt>
+            <dd className="text-right"><Input id="inv-rate" inputMode="decimal" className="w-24 text-right" value={rate} onChange={(e) => setRate(e.target.value)} /></dd>
+            <dt className="text-muted">Tax</dt><dd className="text-right">{calc.ok ? money(calc.tax) : "–"}</dd>
+            <dt className="border-t border-line pt-2 font-semibold">Total</dt><dd className="border-t border-line pt-2 text-right text-[16px] font-semibold">{calc.ok ? money(calc.total) : "–"}</dd>
+          </dl>
+        </div>
+        <p role="status" aria-live="polite" className="mt-3 text-[12px] font-semibold text-accent2">
+          {calc.ok ? "" : rateHundredths(rate) === null ? "Tax rate must be 0 to 100, with at most 2 decimals."
+            : `Check line ${calc.each.findIndex((x) => x === null) + 1}: quantity more than 0 (up to 3 decimals) and a price with ${exp === 0 ? `no decimals for ${currency}` : `at most ${exp} decimals for ${currency}`}.`}
+        </p>
+        <p className="mt-1 text-[11px] text-dim">No bank, card or UPI details go on NoChase invoices: the PDF asks the client to contact you for payment details.</p>
+      </Panel>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" disabled={busy}>{busy ? "Saving…" : editing ? "Save the draft" : "Save as draft"}</Button>
+        <Link to={editing ? `/invoices/${id}` : "/invoices"} className="text-[13px] text-muted underline">Cancel</Link>
+      </div>
+      {error ? <ErrorNote>{error}</ErrorNote> : null}
+    </form>
+  );
+}

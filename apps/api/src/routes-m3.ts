@@ -251,10 +251,16 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       const { rows } = await tx.query(
         `select i.id, i.invoice_number, i.customer_id, c.name as customer_name, i.currency::text, i.currency_exponent,
                 b.total_minor::text, b.paid_minor::text, b.credit_minor::text, b.reversed_minor::text, b.credit_reversed_minor::text,
-                b.balance_minor::text, i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text
+                b.balance_minor::text, i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text,
+                i.source::text, i.subtotal_minor::text, i.tax_rate::text, i.tax_minor::text, i.notes, i.issued_at::text, i.voided_reason,
+                c.address as customer_address
            from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
            join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
           where i.id = $1`, [id]);
+      // M9: lines of an invoice made in NoChase (imported invoices have a total only).
+      const { rows: lines } = await tx.query(
+        `select position, description, quantity::text, unit_price_minor::text, line_total_minor::text
+           from public.invoice_lines where invoice_id = $1 and business_id = $2 order by position`, [id, mm.businessId]);
       const [holds, dispute, promise, contact, ev] = await Promise.all([
         tx.query(`select id, type::text, reason, until_date::text as until, created_at::text from public.holds
                    where invoice_id = $1 and released_at is null order by created_at`, [id]),
@@ -265,7 +271,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
         evaluateInvoices(tx, mm.businessId, [id]),
       ]);
       return {
-        ...rows[0], ...evaluationJson(ev.get(id)!),
+        ...rows[0], ...evaluationJson(ev.get(id)!), lines,
         holds: holds.rows, dispute: dispute.rows[0] ?? null, promise: promise.rows[0] ?? null, contact: contact.rows[0] ?? null,
         timeline: await timeline(tx, id, mm.businessId),
       };

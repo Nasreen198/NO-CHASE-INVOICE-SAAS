@@ -3,7 +3,7 @@
  * jsdom cannot measure colour contrast, so contrast is checked separately against the design tokens
  * (see milestone-01 validation report).
  */
-import { within, render } from "@testing-library/react";
+import { fireEvent, within, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -123,6 +123,7 @@ const { Replies } = await import("./Replies");
 const { Audit } = await import("./Audit");
 const { Team } = await import("./Team");
 const { Clients, ClientDetail } = await import("./Clients");
+const { InvoiceForm } = await import("./InvoiceForm");
 
 async function violations(container: HTMLElement) {
   const r = await axe.run(container, {
@@ -241,6 +242,30 @@ describe("M1-T13 accessibility (axe-core)", () => {
       delete o.converted;
     }
   });
+
+  // M9-T12: the new-invoice form (lines, tax, totals) passes the accessibility checks.
+  it("M9-T12: the new-invoice form has no violations and shows live totals", async () => {
+    const { container, findByLabelText, unmount } = render(
+      <MemoryRouter initialEntries={["/invoices/new"]}><Routes><Route element={<AppShell />}><Route path="invoices/new" element={<InvoiceForm />} /></Route></Routes></MemoryRouter>);
+    const q = within(container);
+    await findByLabelText("Line 1: description");
+    expect(q.getByLabelText("Line 1: Qty")).toBeTruthy();
+    expect(q.getByLabelText("Line 1: Unit price")).toBeTruthy();
+    expect(q.getByText(/No bank, card or UPI details/)).toBeTruthy();
+    // live totals: 2.5 x 2,000.00 + 18% (V9-W6)
+    const type = (label: string, v: string) => fireEvent.change(q.getByLabelText(label), { target: { value: v } });
+    type("Line 1: description", "Support");
+    type("Line 1: Qty", "2.5");
+    type("Line 1: Unit price", "2000.00");
+    type("Tax rate (%)", "18");
+    await q.findByText(/5,900\.00/);
+    expect(q.getAllByText(/900\.00/).length).toBeGreaterThan(0);
+    // a wrong price says which line and why
+    type("Line 1: Unit price", "2000.123");
+    await q.findByText(/Check line 1/);
+    expect(await violations(container)).toEqual([]);
+    unmount();
+  }, 30_000);
 
   it("invoices page (with rows) inside the app shell has no violations", async () => {
     const { container, findByText } = render(inShell(<Invoices />));

@@ -3,11 +3,13 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
-import { api, ApiError, gmailSearchUrl, type InvoiceDetail as Detail, type ReplyAction } from "../lib/api";
+import { api, ApiError, gmailSearchUrl, pgTime, type InvoiceDetail as Detail, type ReplyAction } from "../lib/api";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll } from "../components/Activity";
 import { formatMoney } from "../lib/money";
 import { PaymentForm, StatusPill, todayIn } from "./Invoices";
+import { downloadInvoicePdf, openInvoiceTab } from "../lib/invoicePdf";
+import { trimQty } from "../lib/invoiceMath";
 
 const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
 const DISPUTE_REASONS: Array<[string, string]> = [
@@ -20,7 +22,7 @@ const HOLD_LABEL: Record<string, string> = {
   manual: "Paused", claimed_paid: "Client says paid", missing_po: "Missing PO", awaiting_client_approval: "Awaiting client approval",
   wrong_contact: "Wrong contact", reopened_needs_review: "Reopened: needs review",
 };
-type Action = "payment" | "claim" | "promise" | "hold" | "dispute" | "resolve" | "optout" | "contact" | "overpaid" | null;
+type Action = "payment" | "claim" | "promise" | "hold" | "dispute" | "resolve" | "optout" | "contact" | "overpaid" | "void" | "issue" | "discard" | null;
 
 /** A small form wrapper: runs the call, shows its error, reports success. */
 function ActionForm({ title, submit, onDone, onCancel, children, label = "Save" }: {
@@ -43,6 +45,86 @@ function ActionForm({ title, submit, onDone, onCancel, children, label = "Save" 
       </div>
       {error ? <div className="sm:col-span-2"><ErrorNote>{error}</ErrorNote></div> : null}
     </form>
+  );
+}
+
+/**
+ * M9 (D63, D64): an invoice made in NoChase: its lines and totals, and the draft / issue / void / PDF actions.
+ * Drafts are never chased; issuing puts the invoice under the normal rules; mistakes after issuing are voided.
+ */
+function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice, onDiscarded }: {
+  d: Detail; canWrite: boolean; action: Action; open: (a: Action) => void; onCancel: () => void; reload: () => Promise<void>;
+  onNotice: (m: string | null) => void; onDiscarded: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const m = (v: string) => formatMoney(v, d.currency, d.currency_exponent);
+  async function pdf() {
+    setPdfError(null);
+    // The tab must open during the click itself, or pop-up blockers stop it (audit V9-W1).
+    const w = openInvoiceTab();
+    if (!w) { setPdfError("Your browser blocked the new tab. Allow pop-ups for NoChase, then try again."); return; }
+    setPdfBusy(true);
+    try {
+      await downloadInvoicePdf(d, w);
+    } catch (e) { setPdfError(e instanceof Error ? e.message : "Could not make the PDF."); } finally { setPdfBusy(false); }
+  }
+  const draft = d.lifecycle === "draft";
+  const { me } = useAuth();
+  const tz = me?.business?.time_zone ?? "UTC";
+  return (
+    <Panel>
+      <PanelTitle aside={draft ? "Draft: not chased until issued" : d.lifecycle === "void" ? "Voided" : `Issued${d.issued_at ? ` ${new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(pgTime(d.issued_at))}` : ""}`}>Invoice lines</PanelTitle>
+      {d.lifecycle === "void" && d.voided_reason ? <p className="mb-3 rounded-lg bg-card px-3 py-2 text-[12.5px]">Voided: {d.voided_reason}</p> : null}
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Lines of ${d.invoice_number} (scrolls sideways on small screens)`}>
+        <table className="w-full min-w-[480px] text-left text-[13px] tabular-nums">
+          <caption className="sr-only">Lines of invoice {d.invoice_number}</caption>
+          <thead><tr className="text-[11px] text-dim"><th scope="col" className="py-1.5 font-medium">Description</th><th scope="col" className="py-1.5 text-right font-medium">Qty</th><th scope="col" className="py-1.5 text-right font-medium">Unit price</th><th scope="col" className="py-1.5 text-right font-medium">Amount</th></tr></thead>
+          <tbody>
+            {(d.lines ?? []).map((l) => (
+              <tr key={l.position} className="border-t border-line"><td className="py-2 pr-3">{l.description}</td><td className="py-2 text-right">{trimQty(l.quantity)}</td><td className="py-2 text-right">{m(l.unit_price_minor)}</td><td className="py-2 text-right">{m(l.line_total_minor)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <dl className="ml-auto mt-3 grid max-w-xs grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[13px] tabular-nums">
+        <dt className="text-muted">Subtotal</dt><dd className="text-right">{d.subtotal_minor ? m(d.subtotal_minor) : "–"}</dd>
+        <dt className="text-muted">Tax {d.tax_rate ? `${trimQty(d.tax_rate)}%` : ""}</dt><dd className="text-right">{d.tax_minor ? m(d.tax_minor) : "–"}</dd>
+        <dt className="font-semibold">Total</dt><dd className="text-right font-semibold">{m(d.total_minor)}</dd>
+      </dl>
+      {d.notes ? <p className="mt-3 whitespace-pre-line text-[12.5px] text-muted">Notes: {d.notes}</p> : null}
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button variant="ghost" disabled={pdfBusy} onClick={() => void pdf()}>{pdfBusy ? "Making the PDF…" : draft ? "Download draft PDF" : "Download PDF"}</Button>
+        {canWrite && draft ? (
+          <>
+            <Link to={`/invoices/${d.id}/edit`} className="rounded-lg bg-card2 px-3 py-2 text-[13px] font-semibold hover:opacity-90">Edit</Link>
+            <Button variant="accent" onClick={() => open("issue")}>Issue the invoice</Button>
+            <Button variant="ghost" onClick={() => open("discard")}>Discard the draft</Button>
+          </>
+        ) : null}
+        {canWrite && d.lifecycle === "open" ? <Button variant="ghost" onClick={() => { setReason(""); open("void"); }}>Void the invoice</Button> : null}
+      </div>
+      {pdfError ? <div className="mt-2"><ErrorNote>{pdfError}</ErrorNote></div> : null}
+
+      {action === "issue" ? (
+        <div className="mt-3"><ActionForm title={`Issue ${d.invoice_number}? It is then locked and chased like any other invoice when it's overdue.`} label="Issue it"
+          submit={() => api(`/invoices/${d.id}/issue`, { method: "POST" })} onCancel={onCancel}
+          onDone={() => { onCancel(); onNotice(`${d.invoice_number} is issued.`); void reload(); refreshAll(); }}><span /></ActionForm></div>
+      ) : null}
+      {action === "discard" ? (
+        <div className="mt-3"><ActionForm title={`Discard the draft ${d.invoice_number}? This can't be undone.`} label="Discard it"
+          submit={() => api(`/invoices/${d.id}`, { method: "DELETE" })} onCancel={onCancel} onDone={onDiscarded}><span /></ActionForm></div>
+      ) : null}
+      {action === "void" ? (
+        <div className="mt-3"><ActionForm title={`Void ${d.invoice_number}`} label="Void it"
+          submit={() => api(`/invoices/${d.id}/void`, { method: "POST", body: { reason } })} onCancel={onCancel}
+          onDone={() => { onCancel(); onNotice(`${d.invoice_number} is voided. Make a new invoice if it needs to be sent again.`); void reload(); refreshAll(); }}>
+          <div className="sm:col-span-2"><Field label="Reason (required)" htmlFor="void-reason" hint="Kept in the audit log."><Input id="void-reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div>
+        </ActionForm></div>
+      ) : null}
+    </Panel>
   );
 }
 
@@ -119,6 +201,11 @@ export function InvoiceDetail() {
           ) : null}
         </div>
       </Panel>
+
+      {d.source === "created" ? (
+        <CreatedInvoice d={d} canWrite={canWrite} action={action} open={open} onCancel={() => setAction(null)} reload={load} onNotice={setNotice}
+          onDiscarded={() => nav("/invoices")} />
+      ) : null}
 
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Panel>

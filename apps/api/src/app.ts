@@ -15,6 +15,7 @@ import { registerDashboard } from "./routes-dash.js";
 import { registerM5 } from "./routes-m5.js";
 import { registerM6 } from "./routes-m6.js";
 import { registerM7 } from "./routes-m7.js";
+import { registerM9 } from "./routes-m9.js";
 import type { AiConfig } from "./ai.js";
 import type { EmailConfig } from "./email.js";
 import { recheckAllDrafts } from "./reminders.js";
@@ -80,6 +81,11 @@ const SETTINGS_FIELDS = {
   escalation_after: { type: "integer", minimum: 1, maximum: 10 },
   admin_only_approval: { type: "boolean" },
   sending_enabled: { type: "boolean" },
+  // M9 (D63 #2, #4): shown on created invoices
+  address: { anyOf: [{ type: "string", maxLength: 500 }, { type: "null" }] },
+  tax_number: { anyOf: [{ type: "string", maxLength: 50 }, { type: "null" }] },
+  billing_email: { anyOf: [{ type: "string", format: "email", maxLength: 254 }, { type: "null" }] },
+  invoice_prefix: { type: "string", pattern: "^[A-Za-z0-9/_.-]{0,12}$" },
 } as const;
 const SETTINGS_COLUMNS = Object.keys(SETTINGS_FIELDS);
 
@@ -89,6 +95,7 @@ const FIELD_LABELS: Record<string, string> = {
   grace_days: "Promise grace", min_gap_days: "Minimum gap", claim_check_days: "'Client says paid' check",
   freshness_days: "Payment data freshness", escalation_after: "Escalate after",
   admin_only_approval: "Admin-only approval", sending_enabled: "Sending",
+  address: "Address", tax_number: "Tax number", billing_email: "Billing email", invoice_prefix: "Invoice number prefix",
 };
 
 function validateBusinessFields(body: Record<string, unknown>) {
@@ -103,6 +110,10 @@ function validateBusinessFields(body: Record<string, unknown>) {
     throw new ApiError(400, "validation_failed", "Home currency is not a recognised currency.", { field: "home_currency" });
   }
   if (typeof body.name === "string") body.name = body.name.trim();
+  // Optional text fields: trimmed, and empty means "not set".
+  for (const k of ["address", "tax_number", "billing_email"]) {
+    if (typeof body[k] === "string") body[k] = (body[k] as string).trim() || null;
+  }
 }
 
 /** Postgres error codes mapped to client errors (anything else stays a 500). */
@@ -372,6 +383,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---- Milestone 6: replies, daily job, tasks, audit log, team, dashboard activity, staff health ----
   registerM6(app, { asUser, requireRole });
   registerM7(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } });
+  registerM9(app, { asUser, requireRole });
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>
