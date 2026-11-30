@@ -4,6 +4,8 @@
  * - Client emails: fetched live for the client's contact emails; never stored.
  * - New client emails: the signed webhook stores a small marker (no content); people record a reply or dismiss it.
  * Roles are checked before the body is read; another business's ids answer 404 and are logged.
+ * Calls to the mailbox service never run while a database connection is held (audit V10-A1): each route reads what
+ * it needs in one short transaction, calls the service, then writes in a second short transaction if needed.
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Db, Tx } from "./db.js";
@@ -27,8 +29,20 @@ const READ_LIMIT = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } 
 const bad = (message: string, field?: string) => new ApiError(400, "validation_failed", message, field ? { field } : undefined);
 const mailOff = () => new ApiError(503, "mail_off", "Email isn't set up for NoChase yet. Everything else works as usual.");
 const mailDown = () => new ApiError(502, "mail_unavailable", "The mailbox couldn't be reached right now. Try again, or reconnect it in Settings.");
-/** Emails in a Gmail search are limited to plain addresses (no spaces, quotes or brackets). */
-const SAFE_EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+/** Set-up calls only: the service's own short reason (no mail data, no keys). */
+const setupError = (what: string, e: unknown) =>
+  e instanceof MailServiceError
+    ? new ApiError(502, "mail_unavailable", `The mailbox service ${what} (${e.status}${e.reason ? `: ${e.reason}` : ""}).`, { provider_status: e.status })
+    : mailDown();
+/**
+ * Addresses allowed into a Gmail search: letters or digits first in both parts (a leading "-" would mean NOT in
+ * Gmail's search), then the usual characters; each one is quoted in the query (audit V10-A2).
+ */
+export const SAFE_EMAIL = /^[A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/;
+export function clientQuery(emails: string[]): string {
+  const list = emails.map((e) => `"${e}"`).join(" OR ");
+  return `(from:(${list}) OR to:(${list})) newer_than:90d`;
+}
 
 function idParam(req: FastifyRequest): string {
   const id = (req.params as Record<string, string>).id ?? "";
@@ -36,10 +50,11 @@ function idParam(req: FastifyRequest): string {
   return id;
 }
 
-interface Conn { provider: string; connected_account_id: string; mailbox_email: string | null; status: string; connected_at: string | null; last_event_at: string | null }
-async function connection(tx: Tx, businessId: string): Promise<Conn | null> {
+interface Conn { provider: string; connected_account_id: string; pending_account_id: string | null; mailbox_email: string | null; status: string; connected_at: string | null; last_event_at: string | null }
+async function connection(tx: Tx, businessId: string, lock = false): Promise<Conn | null> {
   const { rows } = await tx.query<Conn>(
-    "select provider, connected_account_id, mailbox_email, status, connected_at::text, last_event_at::text from public.mail_connections where business_id = $1", [businessId]);
+    `select provider, connected_account_id, pending_account_id, mailbox_email, status, connected_at::text, last_event_at::text
+       from public.mail_connections where business_id = $1 ${lock ? "for update" : ""}`, [businessId]);
   return rows[0] ?? null;
 }
 
@@ -58,93 +73,120 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
     }),
   );
 
-  // ---- connect (Admin): a sign-in link; the connection is confirmed after the person comes back ----
-  app.post("/mail/connect", WRITE_LIMIT, async (req) =>
-    asUser(req, async (tx, user, m) => {
-      const mm = requireRole(m, ["admin"]);
-      if (!mail.provider || !mail.appUrl) throw mailOff();
-      let link: { redirectUrl: string; connectedAccountId: string };
-      try {
-        link = await mail.provider.connectLink(mm.businessId, `${mail.appUrl.replace(/\/$/, "")}/settings/integrations?mail=back`);
-      } catch (e) {
-        // Set-up only: show the service's own reason so a wrong setting can be found (it carries no mail data or keys).
-        if (e instanceof MailServiceError) {
-          throw new ApiError(502, "mail_unavailable", `The mailbox service refused to start the connection (${e.status}${e.reason ? `: ${e.reason}` : ""}).`, { provider_status: e.status });
-        }
-        throw mailDown();
+  // ---- connect (Admin): a sign-in link. A working mailbox keeps working until the new sign-in is confirmed (V10-A3). ----
+  app.post("/mail/connect", WRITE_LIMIT, async (req) => {
+    const mm = await asUser(req, async (_tx, _user, m) => requireRole(m, ["admin"]));
+    if (!mail.provider || !mail.appUrl) throw mailOff();
+    let link: { redirectUrl: string; connectedAccountId: string };
+    try {
+      link = await mail.provider.connectLink(mm.businessId, `${mail.appUrl.replace(/\/$/, "")}/settings/integrations?mail=back`);
+    } catch (e) { throw setupError("refused to start the connection", e); }
+    return asUser(req, async (tx, user) => {
+      const c = await connection(tx, mm.businessId, true);
+      if (c && c.status === "connected") {
+        await tx.query("update public.mail_connections set pending_account_id = $2 where business_id = $1", [mm.businessId, link.connectedAccountId]);
+      } else {
+        await tx.query(
+          `insert into public.mail_connections (business_id, provider, connected_account_id, status, connected_by)
+           values ($1, 'gmail', $2, 'pending', $3)
+           on conflict (business_id) do update set provider = 'gmail', connected_account_id = excluded.connected_account_id, pending_account_id = null,
+             mailbox_email = null, status = 'pending', connected_by = excluded.connected_by, connected_at = null, last_event_at = null`,
+          [mm.businessId, link.connectedAccountId, user.id]);
       }
-      await tx.query(
-        `insert into public.mail_connections (business_id, provider, connected_account_id, status, connected_by)
-         values ($1, 'gmail', $2, 'pending', $3)
-         on conflict (business_id) do update set provider = 'gmail', connected_account_id = excluded.connected_account_id,
-           mailbox_email = null, status = 'pending', connected_by = excluded.connected_by, connected_at = null, last_event_at = null`,
-        [mm.businessId, link.connectedAccountId, user.id]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: "mailbox_connect_started", after: { provider: "gmail" } });
       return { redirect_url: link.redirectUrl };
-    }),
-  );
+    });
+  });
 
-  // ---- confirm after the sign-in (Admin) ----
-  app.post("/mail/connection/confirm", WRITE_LIMIT, async (req) =>
-    asUser(req, async (tx, user, m) => {
+  // ---- confirm after the sign-in, or check the connection (Admin) ----
+  app.post("/mail/connection/confirm", WRITE_LIMIT, async (req) => {
+    const first = await asUser(req, async (tx, _user, m) => {
       const mm = requireRole(m, ["admin"]);
-      if (!mail.provider) throw mailOff();
-      const c = await connection(tx, mm.businessId);
-      if (!c || c.status === "disconnected") throw conflict("not_started", "Start with Connect Gmail.");
-      let s: { active: boolean; email: string | null };
-      try { s = await mail.provider.connectionStatus(c.connected_account_id, mm.businessId); } catch (e) {
-        if (e instanceof MailServiceError) throw new ApiError(502, "mail_unavailable", `The mailbox service couldn't confirm the connection (${e.status}${e.reason ? `: ${e.reason}` : ""}).`, { provider_status: e.status });
-        throw mailDown();
+      return { mm, c: await connection(tx, mm.businessId) };
+    });
+    const { mm, c } = first;
+    if (!mail.provider) throw mailOff();
+    if (!c || c.status === "disconnected") throw conflict("not_started", "Start with Connect Gmail.");
+    // a new sign-in waiting (reconnect), else the current one
+    const target = c.pending_account_id ?? c.connected_account_id;
+    let s: { active: boolean; email: string | null };
+    try { s = await mail.provider.connectionStatus(target, mm.businessId); } catch (e) { throw setupError("couldn't confirm the connection", e); }
+    let alerts = "off";
+    if (s.active) {
+      try { await mail.provider.ensureNewMailTrigger(target, mm.businessId); alerts = "on"; }
+      catch (e) { alerts = e instanceof MailServiceError ? `off (${e.status}${e.reason ? `: ${e.reason}` : ""})` : "off"; }
+    }
+    // the old sign-in is replaced only once the new one works
+    let oldToRevoke: string | null = null;
+    const result = await asUser(req, async (tx, user) => {
+      const now = await connection(tx, mm.businessId, true);
+      if (!now) throw conflict("not_started", "Start with Connect Gmail.");
+      if (c.pending_account_id && now.pending_account_id === c.pending_account_id) {
+        if (s.active) {
+          oldToRevoke = now.connected_account_id;
+          await tx.query(`update public.mail_connections set connected_account_id = pending_account_id, pending_account_id = null, status = 'connected',
+                            mailbox_email = coalesce($2, mailbox_email), connected_at = now(), connected_by = $3 where business_id = $1`, [mm.businessId, s.email, user.id]);
+        } else {
+          await tx.query("update public.mail_connections set pending_account_id = null where business_id = $1", [mm.businessId]);
+        }
+      } else {
+        const status = s.active ? "connected" : "failed";
+        await tx.query(`update public.mail_connections set status = $2, mailbox_email = coalesce($3, mailbox_email),
+                          connected_at = case when $2 = 'connected' and status <> 'connected' then now() else connected_at end where business_id = $1`,
+          [mm.businessId, status, s.email]);
       }
-      const status = s.active ? "connected" : "failed";
-      // New-email alerts: switched on here, so every connected mailbox gets them (repeating is harmless).
-      let alerts = "off";
-      if (s.active) {
-        try { await mail.provider.ensureNewMailTrigger(c.connected_account_id, mm.businessId); alerts = "on"; }
-        catch (e) { alerts = e instanceof MailServiceError ? `off (${e.status}${e.reason ? `: ${e.reason}` : ""})` : "off"; }
-      }
-      await tx.query("update public.mail_connections set status = $2, mailbox_email = $3, connected_at = case when $2 = 'connected' then now() else connected_at end where business_id = $1",
-        [mm.businessId, status, s.email]);
-      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: s.active ? "mailbox_connected" : "mailbox_connect_failed", after: { provider: c.provider, mailbox: s.email } });
-      return { status, mailbox_email: s.email, new_mail_alerts: alerts };
-    }),
-  );
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: s.active ? "mailbox_connected" : "mailbox_connect_failed", after: { provider: c.provider, mailbox: s.email, new_mail_alerts: alerts } });
+      const after = await connection(tx, mm.businessId);
+      return { status: after?.status ?? "failed", mailbox_email: after?.mailbox_email ?? null, new_mail_alerts: alerts };
+    });
+    if (oldToRevoke && oldToRevoke !== target) { try { await mail.provider.disconnect(oldToRevoke); } catch { /* the new one works; the old grant can be removed in Composio */ } }
+    return result;
+  });
 
   // ---- disconnect (Admin) ----
-  app.delete("/mail/connection", WRITE_LIMIT, async (req) =>
-    asUser(req, async (tx, user, m) => {
+  app.delete("/mail/connection", WRITE_LIMIT, async (req) => {
+    const { mm, c } = await asUser(req, async (tx, _user, m) => {
       const mm = requireRole(m, ["admin"]);
-      const c = await connection(tx, mm.businessId);
-      if (!c || c.status === "disconnected") return { status: "disconnected" };
-      if (mail.provider) { try { await mail.provider.disconnect(c.connected_account_id); } catch { /* still disconnected here; Composio's side can be removed later */ } }
-      await tx.query("update public.mail_connections set status = 'disconnected' where business_id = $1", [mm.businessId]);
-      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: "mailbox_disconnected", before: { mailbox: c.mailbox_email } });
-      return { status: "disconnected" };
-    }),
-  );
+      return { mm, c: await connection(tx, mm.businessId) };
+    });
+    if (!c || c.status === "disconnected") return { status: "disconnected" };
+    let revokeFailed = false;
+    if (mail.provider) {
+      for (const id of [c.connected_account_id, c.pending_account_id].filter((x): x is string => Boolean(x))) {
+        try { await mail.provider.disconnect(id); } catch { revokeFailed = true; }
+      }
+    }
+    return asUser(req, async (tx, user) => {
+      await tx.query("update public.mail_connections set status = 'disconnected', pending_account_id = null where business_id = $1", [mm.businessId]);
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: "mailbox_disconnected", before: { mailbox: c.mailbox_email }, after: { revoke_failed: revokeFailed } });
+      // the Admin is told when Composio couldn't be reached, so the access can be removed there (V10-A3)
+      return { status: "disconnected", revoke_failed: revokeFailed };
+    });
+  });
 
   // ---- a client's emails, live (every role; nothing stored) ----
-  app.get("/clients/:id/emails", READ_LIMIT, async (req) =>
-    asUser(req, async (tx, user, m) => {
+  app.get("/clients/:id/emails", READ_LIMIT, async (req) => {
+    const id = idParam(req);
+    const first = await asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
-      const id = idParam(req);
       const { rows: cust } = await tx.query("select id from public.customers where id = $1 and business_id = $2", [id, mm.businessId]);
       if (!cust[0]) await notFoundLogged(tx, "customer_business", id, mm.businessId, user.id);
       const c = await connection(tx, mm.businessId);
-      if (!mail.provider) return { state: "off", emails: [] };
-      if (!c || c.status !== "connected") return { state: "not_connected", emails: [] };
+      // the billing contact first, then by age, so the same 10 are searched every time (V10-A11)
       const { rows: contacts } = await tx.query<{ email: string }>(
-        "select distinct lower(email) as email from public.contacts where business_id = $1 and customer_id = $2 and email is not null", [mm.businessId, id]);
-      const emails = contacts.map((x) => x.email).filter((e) => SAFE_EMAIL.test(e)).slice(0, 10);
-      if (!emails.length) return { state: "no_contact_email", emails: [] };
-      const list = emails.join(" OR ");
-      const query = `(from:(${list}) OR to:(${list})) newer_than:90d`;
-      try {
-        const items = await mail.provider.search(c.connected_account_id, mm.businessId, query, 25);
-        return { state: "ok", mailbox_email: c.mailbox_email, emails: items };
-      } catch { throw mailDown(); }
-    }),
-  );
+        `select lower(email) as email from public.contacts where business_id = $1 and customer_id = $2 and email is not null
+          order by is_billing desc, created_at, id`, [mm.businessId, id]);
+      return { mm, c, contacts };
+    });
+    if (!mail.provider) return { state: "off", emails: [] };
+    if (!first.c || first.c.status !== "connected") return { state: "not_connected", emails: [] };
+    const emails = [...new Set(first.contacts.map((x) => x.email))].filter((e) => SAFE_EMAIL.test(e)).slice(0, 10);
+    if (!emails.length) return { state: "no_contact_email", emails: [] };
+    try {
+      const items = await mail.provider.search(first.c.connected_account_id, first.mm.businessId, clientQuery(emails), 25);
+      return { state: "ok", mailbox_email: first.c.mailbox_email, emails: items };
+    } catch { throw mailDown(); }
+  });
 
   // ---- new client emails waiting for a person (every role reads) ----
   app.get("/mail/new", async (req) =>
@@ -159,22 +201,22 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
   );
 
   // ---- one new email's text, live, to read it and get an AI suggestion (every role) ----
-  app.get("/mail/messages/:id", READ_LIMIT, async (req) =>
-    asUser(req, async (tx, user, m) => {
+  app.get("/mail/messages/:id", READ_LIMIT, async (req) => {
+    const id = idParam(req);
+    const first = await asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
-      const id = idParam(req);
       const { rows } = await tx.query<{ provider_message_id: string; customer_id: string; status: string }>(
         "select provider_message_id, customer_id, status from public.mail_messages where id = $1 and business_id = $2", [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "mail_message_business", id, mm.businessId, user.id);
-      const c = await connection(tx, mm.businessId);
-      if (!mail.provider) throw mailOff();
-      if (!c || c.status !== "connected") throw conflict("not_connected", "Connect the mailbox in Settings to read this email.");
-      try {
-        const msg = await mail.provider.message(c.connected_account_id, mm.businessId, rows[0]!.provider_message_id);
-        return { id, customer_id: rows[0]!.customer_id, status: rows[0]!.status, email: msg };
-      } catch { throw mailDown(); }
-    }),
-  );
+      return { mm, msg: rows[0]!, c: await connection(tx, mm.businessId) };
+    });
+    if (!mail.provider) throw mailOff();
+    if (!first.c || first.c.status !== "connected") throw conflict("not_connected", "Connect the mailbox in Settings to read this email.");
+    try {
+      const msg = await mail.provider.message(first.c.connected_account_id, first.mm.businessId, first.msg.provider_message_id);
+      return { id, customer_id: first.msg.customer_id, status: first.msg.status, email: msg };
+    } catch { throw mailDown(); }
+  });
 
   // ---- mark a new email handled: recorded (linked to the saved reply) or dismissed ----
   app.post("/mail/messages/:id/handled", WRITE_LIMIT, async (req) =>
@@ -186,7 +228,8 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       for (const k of Object.keys(b)) if (!["outcome", "response_id"].includes(k)) throw bad(`Unknown field: ${k}.`, k);
       const outcome = b.outcome;
       if (outcome !== "recorded" && outcome !== "dismissed") throw bad("outcome must be recorded or dismissed.", "outcome");
-      const responseId = typeof b.response_id === "string" ? b.response_id : null;
+      // a dismissed email keeps no link (V10-A6)
+      const responseId = outcome === "recorded" && typeof b.response_id === "string" ? b.response_id : null;
       if (outcome === "recorded" && (!responseId || !UUID.test(responseId))) throw bad("Give the saved reply's id.", "response_id");
       const { rows } = await tx.query<{ status: string; customer_id: string }>(
         "select status, customer_id from public.mail_messages where id = $1 and business_id = $2 for update", [id, mm.businessId]);
@@ -206,7 +249,8 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
   // Its own scope keeps the raw body for the signature check without changing how other routes read JSON.
   app.register(async (scope) => {
     scope.removeContentTypeParser("application/json");
-    scope.addContentTypeParser("application/json", { parseAs: "string", bodyLimit: 256 * 1024 }, (req, body, done) => {
+    // Gmail events are small: 64 KB is plenty, and unsigned requests are read only up to that (V10-A9)
+    scope.addContentTypeParser("application/json", { parseAs: "string", bodyLimit: 64 * 1024 }, (req, body, done) => {
       (req as unknown as { rawBody: string }).rawBody = body as string;
       try { done(null, body ? JSON.parse(body as string) : {}); } catch { done(null, {}); }
     });

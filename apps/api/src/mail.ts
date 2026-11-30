@@ -160,22 +160,29 @@ export function verifyWebhook(headers: Record<string, string | string[] | undefi
   return false;
 }
 
+/** An event time as ISO, from milliseconds, seconds or a date string; null when unreadable or more than a day ahead. */
+export function eventTime(ts: string, now = Date.now()): string | null {
+  if (!ts) return null;
+  const n = /^\d{9,11}$/.test(ts) ? Number(ts) * 1000 : /^\d{12,14}$/.test(ts) ? Number(ts) : Date.parse(ts);
+  if (!Number.isFinite(n) || n > now + 86_400_000 || n < 946_684_800_000) return null;
+  return new Date(n).toISOString();
+}
+
 /** Reads a Gmail new-message event; null for anything else. */
 export function readNewMailEvent(payload: unknown): NewMailEvent | null {
   if (!payload || typeof payload !== "object") return null;
   const p = payload as Record<string, unknown>;
   const meta = (p.metadata ?? {}) as Record<string, unknown>;
-  const slug = str(meta.trigger_slug ?? p.trigger_slug ?? p.type);
-  if (!/GMAIL_NEW_GMAIL_MESSAGE|composio\.trigger\.message/.test(slug)) return null;
+  const slug = str(meta.trigger_slug ?? p.trigger_slug);
+  if (slug !== "GMAIL_NEW_GMAIL_MESSAGE") return null; // only Gmail's new-message trigger (audit V10-A10)
   const data = (p.data ?? {}) as Record<string, unknown>;
   const connectedAccountId = str(meta.connected_account_id ?? data.connected_account_id ?? data.connection_id);
   const messageId = str(data.message_id ?? data.messageId ?? data.id);
   const from = emailOf(str(data.sender ?? data.from));
   if (!connectedAccountId || !messageId || !from.includes("@")) return null;
-  const ts = str(data.message_timestamp ?? data.messageTimestamp ?? data.internalDate);
   return {
     connectedAccountId, messageId, threadId: str(data.thread_id ?? data.threadId) || null, from,
-    receivedAt: /^\d{12,14}$/.test(ts) ? new Date(Number(ts)).toISOString() : ts || null,
+    receivedAt: eventTime(str(data.message_timestamp ?? data.messageTimestamp ?? data.internalDate)),
   };
 }
 

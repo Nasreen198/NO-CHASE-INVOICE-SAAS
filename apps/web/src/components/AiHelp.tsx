@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useId, useEffect } from "react";
 import { Sparkles } from "lucide-react";
 import { Button } from "./ui";
 import { api, ApiError, type ReplyCategory } from "../lib/api";
@@ -20,6 +20,9 @@ const note = (e: unknown, fallback: string) => (e instanceof ApiError ? { info: 
 /** customerId: lets the AI see this client's open balances and today's date (no names), to work out "half" or "the 20th". */
 export function AiReplySuggest({ onSuggest, customerId, initialText }: { onSuggest: (s: ReplySuggestion) => void; customerId?: string; initialText?: string }) {
   const [text, setText] = useState(initialText ?? "");
+  const aiId = useId(); // unique per form (two reply forms can be open on one page)
+  // The email's text can arrive after the form opened: fill the box while it is still empty (audit V10-W3).
+  useEffect(() => { if (initialText) setText((t) => t || initialText); }, [initialText]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ info: boolean; text: string } | null>(null);
   const [quote, setQuote] = useState<string | null>(null);
@@ -45,8 +48,8 @@ export function AiReplySuggest({ onSuggest, customerId, initialText }: { onSugge
 
   return (
     <div className="rounded-lg bg-panel p-3 sm:col-span-2">
-      <label htmlFor="ai-reply" className="text-xs font-medium text-muted">Paste the client's reply (optional, for an AI suggestion)</label>
-      <textarea autoFocus id="ai-reply" rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
+      <label htmlFor={aiId} className="text-xs font-medium text-muted">Paste the client's reply (optional, for an AI suggestion)</label>
+      <textarea autoFocus id={aiId} rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
         className="mt-1.5 w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2"
         placeholder="e.g. Thanks for the reminder, we will pay half by 5 December." />
       <div className="mt-2 flex flex-wrap items-center gap-3">

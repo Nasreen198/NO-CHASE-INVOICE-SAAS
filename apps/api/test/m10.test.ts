@@ -8,7 +8,8 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
-import { cleanPreview, emailOf, FakeMail, readNewMailEvent, verifyWebhook } from "../src/mail.js";
+import { cleanPreview, emailOf, eventTime, FakeMail, readNewMailEvent, verifyWebhook } from "../src/mail.js";
+import { clientQuery, SAFE_EMAIL } from "../src/routes-m10.js";
 import { createUser, localStack, ownerPool } from "./local.js";
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 });
@@ -99,7 +100,7 @@ describe("M10-T03/T07: a client's emails, live; nothing stored", () => {
     fake.messages = [{ id: "g1", threadId: "t1", from: "AP Team <ap@acme.example.com>", to: "billing@test.example.com", subject: "Re: invoice M-1", date: "2026-11-29T10:00:00Z", preview: "We will pay on Friday." }];
     const r = (await call(viewer, "GET", `/clients/${acme}/emails`)).json();
     expect(r).toMatchObject({ state: "ok", emails: [{ id: "g1", subject: "Re: invoice M-1", preview: "We will pay on Friday." }] });
-    expect(fake.lastQuery).toBe("(from:(ap@acme.example.com) OR to:(ap@acme.example.com)) newer_than:90d");
+    expect(fake.lastQuery).toBe('(from:("ap@acme.example.com") OR to:("ap@acme.example.com")) newer_than:90d');
     const cols = (await owner.query("select column_name from information_schema.columns where table_schema = 'public' and table_name in ('mail_messages', 'mail_connections')")).rows.map((x: J) => x.column_name);
     expect(cols.some((c: string) => /subject|body|text|preview|snippet/.test(c))).toBe(false);
   });
@@ -146,10 +147,63 @@ describe("M10-T04/T05: new client emails from the webhook", () => {
     expect(n).toBeGreaterThanOrEqual(1);
   });
   it("after disconnecting, new emails aren't kept and the client page asks to connect", async () => {
-    expect((await call(admin, "DELETE", "/mail/connection")).json()).toEqual({ status: "disconnected" });
+    expect((await call(admin, "DELETE", "/mail/connection")).json()).toEqual({ status: "disconnected", revoke_failed: false });
     expect(fake.disconnected).toContain(cid);
     const body = event(cid, "gmail-msg-9", "ap@acme.example.com");
     expect((await hook(body, sign(body))).json()).toEqual({ kept: false });
     expect((await call(admin, "GET", `/clients/${acme}/emails`)).json().state).toBe("not_connected");
+  });
+});
+
+describe("M10 audit (V10-A1..A12)", () => {
+  it("search addresses can't widen the search; times are read safely; only Gmail's trigger counts", () => {
+    for (const bad of ["-ap@acme.example.com", "ap@-acme.example.com", '"x"@y.com', "a b@c.com", "OR@x"]) expect(SAFE_EMAIL.test(bad), bad).toBe(false);
+    expect(SAFE_EMAIL.test("ap.team+inv@acme.example.com")).toBe(true);
+    expect(clientQuery(["a@x.com", "b@y.com"])).toBe('(from:("a@x.com" OR "b@y.com") OR to:("a@x.com" OR "b@y.com")) newer_than:90d');
+    const now = Date.parse("2026-11-30T10:00:00Z");
+    expect(eventTime("1795999999", now)).toBe(new Date(1795999999000).toISOString()); // seconds
+    expect(eventTime("1795999999000", now)).toBe(new Date(1795999999000).toISOString()); // milliseconds
+    expect(eventTime("Mon, 30 Nov 2026 09:00:00 +0000", now)).toBe("2026-11-30T09:00:00.000Z");
+    expect(eventTime("not a date", now)).toBeNull();
+    expect(eventTime(String(now + 3 * 86_400_000), now)).toBeNull(); // far in the future
+    expect(readNewMailEvent({ type: "composio.trigger.message", metadata: { connected_account_id: "x" }, data: { message_id: "m", sender: "a@b.com" } })).toBeNull();
+  });
+
+  it("connecting again keeps the working mailbox until the new sign-in is confirmed; the old grant is then revoked", async () => {
+    await call(admin, "POST", "/mail/connect");
+    await call(admin, "POST", "/mail/connection/confirm");
+    const before = (await owner.query("select connected_account_id from mail_connections where business_id = $1", [biz])).rows[0].connected_account_id;
+    await call(admin, "POST", "/mail/connect"); // a second sign-in starts
+    expect((await call(viewer, "GET", "/mail/connection")).json().connection.status).toBe("connected"); // still working
+    const r = await call(admin, "POST", "/mail/connection/confirm");
+    expect(r.json().status).toBe("connected");
+    const after = (await owner.query("select connected_account_id, pending_account_id from mail_connections where business_id = $1", [biz])).rows[0];
+    expect(after.connected_account_id).not.toBe(before);
+    expect(after.pending_account_id).toBeNull();
+    expect(fake.disconnected).toContain(before);
+    expect((await call(member, "POST", "/mail/connection/confirm")).statusCode).toBe(403);
+  });
+
+  it("handling is limited to the same business and the same client; a dismissed email keeps no link", async () => {
+    const cid = (await owner.query("select connected_account_id from mail_connections where business_id = $1", [biz])).rows[0].connected_account_id;
+    const body = event(cid, "gmail-msg-audit", "ap@acme.example.com");
+    expect((await hook(body, sign(body))).json()).toEqual({ kept: true });
+    const id = (await owner.query("select id from mail_messages where business_id = $1 and provider_message_id = 'gmail-msg-audit'", [biz])).rows[0].id;
+    expect((await call(other, "POST", `/mail/messages/${id}/handled`, { outcome: "dismissed" })).statusCode).toBe(404);
+    // a reply of another client of the same business can't be linked
+    const h = "invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status";
+    const p = await call(admin, "POST", "/imports/invoices", { csv: `${h}
+B-1,Beta Co,AP,ap@beta.example.com,INR,10.00,,2026-11-01,,,` });
+    await call(admin, "POST", `/imports/${p.json().batch_id}/commit`, {});
+    const beta = (await owner.query("select id from customers where business_id = $1 and name = 'Beta Co'", [biz])).rows[0].id;
+    const betaReply = (await call(member, "POST", "/responses", { customer_id: beta, category: "question", note: "x" })).json().id;
+    expect((await call(member, "POST", `/mail/messages/${id}/handled`, { outcome: "recorded", response_id: betaReply })).statusCode).toBe(400);
+    expect((await call(member, "POST", `/mail/messages/${id}/handled`, { outcome: "dismissed", response_id: betaReply })).json().status).toBe("dismissed");
+    expect((await owner.query("select response_id from mail_messages where id = $1", [id])).rows[0].response_id).toBeNull();
+  });
+
+  it("other routes still read JSON normally next to the webhook's own reader", async () => {
+    const r = await call(member, "POST", "/responses", { customer_id: acme, category: "other", note: "json still works" });
+    expect(r.statusCode).toBe(201);
   });
 });
