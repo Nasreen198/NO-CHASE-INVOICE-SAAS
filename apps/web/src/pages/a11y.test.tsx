@@ -193,7 +193,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
   }, 30_000);
 
   it("settings: reminder rules, sending, appearance and integrations have no violations", async () => {
-    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Business mailbox: Gmail"], ["company", "Company details"]] as const) {
+    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Business mailbox: Gmail"], ["business", "Business profile"]] as const) {
       const { container, findAllByText, unmount } = render(atSettings(section));
       await findAllByText(text);
       expect(await violations(container), section).toEqual([]);
@@ -260,6 +260,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const q = within(container);
     await findByLabelText("Item 1: service");
     await q.findByRole("option", { name: "Website design" });
+    expect(q.getByRole("option", { name: "Logo design" })).toBeTruthy(); // the common services (D74)
+    expect(q.getByRole("option", { name: "Other (type it)" })).toBeTruthy();
     expect(q.getByLabelText("Item 1: Qty")).toBeTruthy();
     expect(q.getByLabelText("Item 1: Unit price")).toBeTruthy();
     expect(q.getByText(/No bank, card or UPI details/)).toBeTruthy();

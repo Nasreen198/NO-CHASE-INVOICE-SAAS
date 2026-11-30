@@ -15,6 +15,7 @@ import { Ops } from "./Ops";
 import { MailboxCard } from "../components/Mailbox";
 import { AccountingCard } from "../components/Accounting";
 import { ServicesSettings } from "../components/Services";
+import { DIAL_CODES, defaultDialIso, toE164 } from "../lib/dialCodes";
 
 const selectClass =
   "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
@@ -27,11 +28,11 @@ const NUMBERS: Array<{ key: keyof S; label: string; min: number; max: number; hi
   { key: "escalation_after", label: "Escalate after (reminders)", min: 1, max: 10, hint: "Then a person takes over." },
 ];
 
-type SectionKey = "company" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
+type SectionKey = "business" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
 interface Section { key: SectionKey; label: string; hint: string; icon: typeof Building2; staffOnly?: boolean }
 const SECTIONS: Section[] = [
   // You, your company's details and what it sells, in one place (Nasreen, 2026-11-30)
-  { key: "company", label: "Your company", hint: "You, company details, services", icon: Building2 },
+  { key: "business", label: "Business profile", hint: "You, your company, services", icon: Building2 },
   { key: "rules", label: "Reminder rules", hint: "When NoChase may chase", icon: SlidersHorizontal },
   { key: "sending", label: "Sending", hint: "Kill switch", icon: Send },
   { key: "appearance", label: "Appearance", hint: "Theme and menu", icon: Palette },
@@ -46,25 +47,26 @@ export function SettingsArea() {
   const { section } = useParams();
   const { me } = useAuth();
   const visible = SECTIONS.filter((s) => !s.staffOnly || me?.user.is_staff);
-  // the old separate pages now live in "Your company"
-  if (section === "profile" || section === "business" || section === "services") return <Navigate to="/settings/company" replace />;
+  // the old separate pages now live in "Business profile"
+  if (section === "profile" || section === "company" || section === "services") return <Navigate to="/settings/business" replace />;
   const current = visible.find((s) => s.key === section);
-  if (!current) return <Navigate to="/settings/company" replace />;
+  if (!current) return <Navigate to="/settings/business" replace />;
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 lg:grid-cols-[230px_minmax(0,1fr)]">
-      {/* Laptops: the menu stays put while the page scrolls. Phones and tablets: every section visible at once, in a grid
-          that wraps, never a sideways slider (Nasreen, 2026-11-30). */}
-      <Panel className="h-fit min-w-0 p-2 lg:sticky lg:top-2.5 lg:max-h-[calc(100dvh-20px)] lg:overflow-y-auto">
-        <h2 className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted">Settings</h2>
-        <nav aria-label="Settings sections" className="grid grid-cols-2 gap-1 min-[560px]:grid-cols-3 lg:flex lg:flex-col">
+    // The Settings menu sits on the side at every size and stays put under the title bar while the page scrolls
+    // (Nasreen, 2026-12-01): icons only on phones, labels from tablets, labels and hints on laptops.
+    <div className="grid grid-cols-[52px_minmax(0,1fr)] items-start gap-2.5 sm:grid-cols-[180px_minmax(0,1fr)] lg:grid-cols-[230px_minmax(0,1fr)]">
+      <Panel className="sticky top-[94px] max-h-[calc(100dvh-104px)] min-w-0 overflow-y-auto p-1.5 sm:p-2">
+        <h2 className="sr-only px-2 pb-1.5 pt-1 text-xs font-medium text-muted sm:not-sr-only sm:block">Settings</h2>
+        <nav aria-label="Settings sections" className="flex flex-col gap-1">
           {visible.map((s) => {
             const Icon = s.icon;
             return (
               <NavLink key={s.key} to={`/settings/${s.key}`}
-                className={({ isActive }) => cn("flex min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-card hover:text-ink",
+                title={s.label}
+                className={({ isActive }) => cn("flex min-h-10 min-w-0 items-center justify-center gap-2.5 rounded-lg px-2 py-2 text-[13px] text-muted hover:bg-card hover:text-ink sm:justify-start sm:px-2.5",
                   isActive && "bg-card2 font-semibold text-ink")}>
-                <Icon size={16} className="shrink-0" />
-                <span className="flex min-w-0 flex-col">
+                <Icon size={17} className="shrink-0" />
+                <span className="sr-only flex min-w-0 flex-col sm:not-sr-only sm:flex">
                   <span className="break-words">{s.label}</span>
                   <span className="hidden truncate text-[11px] font-normal text-dim lg:block">{s.hint}</span>
                 </span>
@@ -75,7 +77,6 @@ export function SettingsArea() {
       </Panel>
       <div className="min-w-0">
         {current.key === "team" ? <Team /> : current.key === "audit" ? <Audit /> : current.key === "health" ? <Ops />
-          : current.key === "company" ? <YourCompany />
           : current.key === "appearance" ? <Appearance /> : current.key === "integrations" ? <Integrations />
           : <BusinessSettings key={current.key} section={current.key} />}
       </div>
@@ -92,6 +93,15 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmKill, setConfirmKill] = useState(false);
+  const { session } = useAuth();
+  const [personNameDraft, setPersonNameDraft] = useState(() => personName(session));
+  const [phone, setPhone] = useState<{ iso: string; number: string } | null>(null);
+  // a saved number split back into its country and the rest, for the two fields
+  const splitPhone = (e164: string | null | undefined) => {
+    if (!e164) return { iso: defaultDialIso(s?.home_currency), number: "" };
+    const d = [...DIAL_CODES].sort((a, b) => b.dial.length - a.dial.length).find((x) => e164.startsWith(`+${x.dial}`));
+    return d ? { iso: d.iso, number: e164.slice(d.dial.length + 1) } : { iso: defaultDialIso(s?.home_currency), number: e164 };
+  };
 
   useEffect(() => {
     api<S>("/settings").then(setS).catch((e) => setError(e instanceof Error ? e.message : "Could not load settings"));
@@ -124,16 +134,66 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
   );
 
   if (section === "business") {
-    const submit = (e: FormEvent) => {
+    const phoneTyped = phone ?? splitPhone(s.phone_e164);
+    const submit = async (e: FormEvent) => {
       e.preventDefault();
-      void save({ name: s.name, time_zone: s.time_zone, home_currency: s.home_currency, reply_to_email: s.reply_to_email,
-        address: s.address ?? null, tax_number: s.tax_number ?? null, billing_email: s.billing_email ? s.billing_email.trim() || null : null, invoice_prefix: s.invoice_prefix ?? "INV-" });
+      setError(null);
+      const v = personNameDraft.trim();
+      if (v.length > 80) { setError("Keep your name under 80 characters."); return; }
+      let phoneE164: string | null = null;
+      if (phoneTyped.number.trim()) {
+        phoneE164 = toE164(phoneTyped.iso, phoneTyped.number);
+        if (!phoneE164) { setError("Check the contact number: type it without the country code and choose the code from the list."); return; }
+      }
+      if (v !== personName(session)) {
+        const { error: err } = await supabase.auth.updateUser({ data: { full_name: v } });
+        if (err) { setError("Couldn't save your name. Try again."); return; }
+      }
+      if (isAdmin) {
+        await save({ name: s.name, time_zone: s.time_zone, home_currency: s.home_currency, reply_to_email: s.reply_to_email, phone_e164: phoneE164,
+          address: s.address ?? null, tax_number: s.tax_number ?? null, billing_email: s.billing_email ? s.billing_email.trim() || null : null, invoice_prefix: s.invoice_prefix ?? "INV-" });
+        setPhone(null);
+      } else setSaved(true);
     };
     return (
       <Panel>
-        <PanelTitle aside={roleNote}>Company details</PanelTitle>
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-          <Field label="Business name" htmlFor="name"><Input id="name" disabled={!isAdmin} value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} /></Field>
+        {/* D74 (Nasreen, 2026-12-01): one form for the business using NoChase: you, the company, its contact number,
+            and the services it sells. Clients' details are on their own pages. */}
+        <PanelTitle aside={roleNote}>Business profile</PanelTitle>
+        <p className="-mt-1 mb-4 max-w-2xl text-[12.5px] text-muted">Your own business, the one sending the invoices. Your clients' details are on each client's page.</p>
+        <form onSubmit={(e) => void submit(e)} className="grid gap-4 sm:grid-cols-2">
+          <Field label="Your name" htmlFor="pname" hint="Used in the greeting and the account menu. Only you can change it.">
+            <Input id="pname" maxLength={80} autoComplete="name" value={personNameDraft} onChange={(e) => { setPersonNameDraft(e.target.value); setSaved(false); }} />
+          </Field>
+          <Field label="Your sign-in email" htmlFor="pemail" hint="NoChase can't change it.">
+            <Input id="pemail" value={me?.user.email ?? ""} disabled readOnly />
+          </Field>
+          <Field label="Business name" htmlFor="name"><Input id="name" required disabled={!isAdmin} value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} /></Field>
+          <Field label="Contact number" htmlFor="bphone" hint="Printed on your invoices.">
+            <div className="flex gap-2">
+              <select aria-label="Country code" disabled={!isAdmin} className={`${selectClass.replace("w-full ", "")} w-[112px] shrink-0 sm:w-[150px]`} value={phoneTyped.iso}
+                onChange={(e) => setPhone({ ...phoneTyped, iso: e.target.value })}>
+                {DIAL_CODES.map((d) => <option key={d.iso} value={d.iso}>+{d.dial} {d.name}</option>)}
+              </select>
+              <Input id="bphone" className="min-w-0 flex-1" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} disabled={!isAdmin} placeholder="98765 43210"
+                value={phoneTyped.number} aria-invalid={phoneTyped.number !== "" && !toE164(phoneTyped.iso, phoneTyped.number)}
+                onChange={(e) => setPhone({ ...phoneTyped, number: e.target.value })} />
+            </div>
+          </Field>
+          {/* One accounts email (Nasreen, 2026-11-30): replies to reminders land here, and it's printed on invoices. */}
+          <Field label="Accounts email" htmlFor="rt" hint="Clients' replies to reminders arrive here, and it's printed on your invoices. Use the mailbox you connect in Integrations. Needed before any reminder is sent.">
+            <Input id="rt" type="email" disabled={!isAdmin} value={s.reply_to_email ?? ""} onChange={(e) => setS({ ...s, reply_to_email: e.target.value || null })} />
+          </Field>
+          <Field label="Invoice number prefix" htmlFor="prefix" hint="New invoices get this plus a running number, e.g. INV-0001.">
+            <Input id="prefix" maxLength={12} pattern="[A-Za-z0-9\/_.\-]{0,12}" disabled={!isAdmin} value={s.invoice_prefix ?? "INV-"} onChange={(e) => setS({ ...s, invoice_prefix: e.target.value })} />
+          </Field>
+          <Field label="Address (optional)" htmlFor="addr" hint="Printed at the top of your invoices.">
+            <textarea id="addr" rows={2} maxLength={500} disabled={!isAdmin} className="w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60"
+              value={s.address ?? ""} onChange={(e) => setS({ ...s, address: e.target.value || null })} />
+          </Field>
+          <Field label="Tax number (optional)" htmlFor="taxno" hint="GSTIN, VAT, ABN or similar.">
+            <Input id="taxno" maxLength={50} disabled={!isAdmin} value={s.tax_number ?? ""} onChange={(e) => setS({ ...s, tax_number: e.target.value || null })} />
+          </Field>
           <Field label="Time zone" htmlFor="tz" hint="Decides what 'today' means for due dates and the daily check.">
             <select id="tz" className={selectClass} disabled={!isAdmin} value={s.time_zone} onChange={(e) => setS({ ...s, time_zone: e.target.value })}>
               {timeZones(s.time_zone).map((z) => <option key={z} value={z}>{z.replaceAll("_", " ")}</option>)}
@@ -143,22 +203,6 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
             <select id="hc" className={selectClass} disabled={!isAdmin} value={s.home_currency} onChange={(e) => setS({ ...s, home_currency: e.target.value })}>
               {currencies().map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
             </select>
-          </Field>
-          <p className="text-[12px] font-semibold text-ink sm:col-span-2">On your invoices (M9)</p>
-          <Field label="Address (optional)" htmlFor="addr" hint="Printed at the top of invoices you make in NoChase.">
-            <textarea id="addr" rows={2} maxLength={500} disabled={!isAdmin} className="w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60"
-              value={s.address ?? ""} onChange={(e) => setS({ ...s, address: e.target.value || null })} />
-          </Field>
-          <Field label="Tax number (optional)" htmlFor="taxno" hint="GSTIN, VAT, ABN or similar.">
-            <Input id="taxno" maxLength={50} disabled={!isAdmin} value={s.tax_number ?? ""} onChange={(e) => setS({ ...s, tax_number: e.target.value || null })} />
-          </Field>
-          <Field label="Invoice number prefix" htmlFor="prefix" hint="New invoices get this plus a running number, e.g. INV-0001.">
-            <Input id="prefix" maxLength={12} pattern="[A-Za-z0-9\/_.\-]{0,12}" disabled={!isAdmin} value={s.invoice_prefix ?? "INV-"} onChange={(e) => setS({ ...s, invoice_prefix: e.target.value })} />
-          </Field>
-          {/* One accounts email (Nasreen, 2026-11-30): replies to reminders land here, and it's printed on invoices.
-              A different address on invoices is optional. */}
-          <Field label="Accounts email" htmlFor="rt" hint="Clients' replies to reminders arrive here, and it's printed on your invoices. Use the mailbox you connect in Integrations. Needed before any reminder is sent.">
-            <Input id="rt" type="email" disabled={!isAdmin} value={s.reply_to_email ?? ""} onChange={(e) => setS({ ...s, reply_to_email: e.target.value || null })} />
           </Field>
           <div className="flex flex-col gap-2 sm:col-span-2">
             <label className="flex min-h-11 items-center gap-2 text-[13px]">
@@ -172,8 +216,16 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
               </Field>
             ) : null}
           </div>
-          {footer}
+          {/* everyone saves their own name here; only Admins change the business fields */}
+          <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+            <Button type="submit" disabled={busy}>{busy ? "Saving…" : isAdmin ? "Save changes" : "Save my name"}</Button>
+            {saved ? <span className="text-[12px] text-ok" role="status">Saved.</span> : null}
+            {error ? <div className="w-full"><ErrorNote>{error}</ErrorNote></div> : null}
+          </div>
         </form>
+        <div className="mt-5 border-t border-line pt-4">
+          <ServicesSettings embedded />
+        </div>
       </Panel>
     );
   }
@@ -241,56 +293,6 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
 }
 
 /** Your own name (shown on the account card). Saved on your sign-in account, not on the business. */
-/** "Your company": you, your own company's details, and the services it invoices for. Clients are under Clients. */
-function YourCompany() {
-  return (
-    <div className="flex flex-col gap-2.5">
-      <p className="rounded-[var(--radius-panel)] bg-panel px-4 py-3 text-[12.5px] text-muted">
-        This is about <b className="text-ink">your own business</b>, the one sending the invoices: your name, your company's details (shown on
-        invoices and used for reminders) and the services you sell. Your clients' details are on each client's page under <b className="text-ink">Clients</b>.
-      </p>
-      <Profile />
-      <BusinessSettings key="business" section="business" />
-      <ServicesSettings />
-    </div>
-  );
-}
-
-function Profile() {
-  const { me, session } = useAuth();
-  const [name, setName] = useState(() => personName(session));
-  const [busy, setBusy] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const v = name.trim();
-    if (v.length > 80) { setError("Keep the name under 80 characters."); return; }
-    setBusy(true); setError(null); setSaved(false);
-    const { error: err } = await supabase.auth.updateUser({ data: { full_name: v } });
-    setBusy(false);
-    if (err) setError("Couldn't save your name. Try again."); else setSaved(true);
-  }
-  return (
-    <Panel>
-      <PanelTitle aside="Only you can change this">You</PanelTitle>
-      <form onSubmit={submit} className="grid max-w-md gap-4">
-        <Field label="Your name" htmlFor="pname" hint="Shown when you open the round initial at the top right.">
-          <Input id="pname" maxLength={80} autoComplete="name" value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} />
-        </Field>
-        <Field label="Email" htmlFor="pemail" hint="Your sign-in email. NoChase can't change it.">
-          <Input id="pemail" value={me?.user.email ?? ""} disabled readOnly />
-        </Field>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={busy}>{busy ? "Saving\u2026" : "Save name"}</Button>
-          {saved ? <span className="text-[12px] text-ok" role="status">Saved.</span> : null}
-        </div>
-        {error ? <ErrorNote>{error}</ErrorNote> : null}
-      </form>
-    </Panel>
-  );
-}
-
 /** Theme and menu: remembered in this browser only. */
 function Appearance() {
   const [folded, setFolded] = useState(() => navFolded());

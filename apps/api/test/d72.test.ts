@@ -81,3 +81,15 @@ describe("D72: the services list", () => {
     expect((await owner.query("select count(*)::int n from audit_events where business_id = $1 and action in ('service_added', 'service_removed')", [biz])).rows[0].n).toBe(3);
   });
 });
+
+describe("D74: the business's own contact number", () => {
+  it("Admins save it with its country code; anything else is refused; others can't change it", async () => {
+    const bad = await app.inject({ method: "PATCH", url: "/settings", headers: { authorization: `Bearer ${admin.token}` }, payload: { phone_e164: "98765 43210" } });
+    expect(bad.statusCode).toBe(400);
+    const ok = await app.inject({ method: "PATCH", url: "/settings", headers: { authorization: `Bearer ${admin.token}` }, payload: { phone_e164: "+919876543210" } });
+    expect(ok.json().phone_e164).toBe("+919876543210");
+    expect((await app.inject({ method: "PATCH", url: "/settings", headers: { authorization: `Bearer ${member.token}` }, payload: { phone_e164: "+911111111111" } })).statusCode).toBe(403);
+    const cleared = await app.inject({ method: "PATCH", url: "/settings", headers: { authorization: `Bearer ${admin.token}` }, payload: { phone_e164: null } });
+    expect(cleared.json().phone_e164).toBeNull();
+  });
+});

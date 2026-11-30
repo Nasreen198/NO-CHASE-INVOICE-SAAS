@@ -95,6 +95,8 @@ const SETTINGS_FIELDS = {
   tax_number: { anyOf: [{ type: "string", maxLength: 50 }, { type: "null" }] },
   billing_email: { anyOf: [{ type: "string", format: "email", maxLength: 254 }, { type: "null" }] },
   invoice_prefix: { type: "string", pattern: "^[A-Za-z0-9/_.-]{0,12}$" },
+  // D74: the business's own contact number, with its country code
+  phone_e164: { anyOf: [{ type: "string", pattern: "^\\+[1-9][0-9]{6,14}$" }, { type: "null" }] },
 } as const;
 const SETTINGS_COLUMNS = Object.keys(SETTINGS_FIELDS);
 
@@ -104,7 +106,7 @@ const FIELD_LABELS: Record<string, string> = {
   grace_days: "Promise grace", min_gap_days: "Minimum gap", claim_check_days: "'Client says paid' check",
   freshness_days: "Payment data freshness", escalation_after: "Escalate after",
   admin_only_approval: "Admin-only approval", sending_enabled: "Sending",
-  address: "Address", tax_number: "Tax number", billing_email: "Billing email", invoice_prefix: "Invoice number prefix",
+  address: "Address", tax_number: "Tax number", billing_email: "Email on invoices", invoice_prefix: "Invoice number prefix", phone_e164: "Contact number",
 };
 
 function validateBusinessFields(body: Record<string, unknown>) {
