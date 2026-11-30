@@ -71,5 +71,5 @@ WhatsApp on hold (D55). One milestone at a time, each with its audit and Green G
 |---|---|---|
 | **M8** `milestone-08-design-currency-settings` | Colour set F, fixed foldable sidebar, dashboard converted into the home currency (CHG-20, D57), Settings area with Team, Audit log and Health inside | Nothing (the rates source needs no account) |
 | **M9** `milestone-09-create-invoices` | New-invoice form with lines and one tax rate, prefix + running number, draft → issue → void, PDF download (no payment details), business address/tax number/billing email (D63, D64) | Invoice layout approval; D64 |
-| **M10** client email inside NoChase | Composio: connect Gmail (then Outlook), show each client's thread and replies in NoChase, send reminders from the business mailbox; AI suggests the reply type | Composio account; Google/Microsoft test mailboxes |
+| **M10** `milestone-10-client-email` | Composio: one business mailbox (Gmail, then Outlook); client page shows the conversation live (no copies); new client emails listed under Replies to confirm, AI suggests the type; reminders still sent by Resend (D67) | Composio account; test Gmail mailbox; function secrets |
 | **M11** accounting sync | Xero, QuickBooks and Zoho Books: invoices and payments come in automatically instead of CSV | Developer accounts and sandbox companies for each |

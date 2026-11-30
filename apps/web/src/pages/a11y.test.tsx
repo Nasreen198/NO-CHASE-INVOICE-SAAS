@@ -97,13 +97,18 @@ const clientDetail = { client: { id: "c1", name: "Harbor Logistics" }, today: "2
   reminders: [{ id: "r4", status: "sent", channel: "email", subject: "Payment reminder", recipient: "ap@harbor.example.com", created_at: "2026-11-20", sent_at: "2026-11-20", block_reason: null, invoice_numbers: ["NC-1003"], last_result: "sent" }],
   replies: [{ id: "x1", category: "promise", received_on: "2026-11-25", note: "Half on Friday", actions: [], invoice_numbers: ["NC-1003"] }],
   tasks: [{ id: "t1", kind: "answer_reply", note: "Reply to the client: Which bank?", due_date: "2026-11-27", created_at: "2026-11-27 09:00:00+00", done_at: null }] };
+// M10: the business mailbox (sample data; nothing reaches Composio)
+const mailConn = { available: true, connection: { provider: "gmail", mailbox_email: "billing@lumen.example.com", status: "connected", connected_at: "2026-11-30 09:00:00+00", last_event_at: null } };
+const mailNew = { emails: [{ id: "mm1", customer_id: "c1", customer_name: "Acme Studio", from_email: "ap@acme.example.com", received_at: "2026-11-30 10:00:00+00", thread_id: "t1" }] };
+const clientEmails = { state: "ok", mailbox_email: "billing@lumen.example.com", emails: [{ id: "g1", threadId: "t1", from: "AP Team <ap@acme.example.com>", to: "billing@lumen.example.com", subject: "Re: invoice NC-1003", date: "2026-11-29T10:00:00Z", preview: "We will pay on Friday." }] };
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
+  api: vi.fn(async (path: string) => (path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
+    : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
     : path === "/reminders" ? { open: [draft], recent: [] } : path.startsWith("/reminders/") ? draft : me)),
@@ -183,7 +188,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
   }, 30_000);
 
   it("settings: reminder rules, sending, appearance and integrations have no violations", async () => {
-    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Gmail and Outlook"]] as const) {
+    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Gmail (business mailbox)"]] as const) {
       const { container, findAllByText, unmount } = render(atSettings(section));
       await findAllByText(text);
       expect(await violations(container), section).toEqual([]);
@@ -263,6 +268,18 @@ describe("M1-T13 accessibility (axe-core)", () => {
     // a wrong price says which line and why
     type("Line 1: Unit price", "2000.123");
     await q.findByText(/Check line 1/);
+    expect(await violations(container)).toEqual([]);
+    unmount();
+  }, 30_000);
+
+  // M10-T09: the mailbox pieces (Settings card, client Emails, new emails under Replies)
+  it("M10-T09: mailbox card, client emails and new client emails have no violations", async () => {
+    const { MailboxCard, ClientEmails, NewClientEmails } = await import("../components/Mailbox");
+    const { container, findByText, unmount } = render(
+      <MemoryRouter><ul><MailboxCard /></ul><ClientEmails customerId="c1" /><NewClientEmails clients={[{ id: "c1", name: "Acme Studio", invoices: [] }]} /></MemoryRouter>);
+    await findByText(/billing@lumen\.example\.com/);
+    await findByText("Re: invoice NC-1003");
+    await findByText(/New emails from clients \(1\)/);
     expect(await violations(container)).toEqual([]);
     unmount();
   }, 30_000);

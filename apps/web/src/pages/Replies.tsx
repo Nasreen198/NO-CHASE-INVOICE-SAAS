@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Field, Panel, PanelTitle, Pill } from "../components/ui";
+import { NewClientEmails } from "../components/Mailbox";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
-import { refreshAll } from "../components/Activity";
+import { refreshAll, useRefresh } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { api, gmailSearchUrl, REPLY_LABEL, type ClientReply, type ReplyAction, type ReplyCategory } from "../lib/api";
 
@@ -41,10 +42,13 @@ export function Replies() {
   const [clientId, setClientId] = useState("");
   const [recording, setRecording] = useState(false);
   const [notice, setNotice] = useState<ReplyAction[] | null>(null);
+  // M10: the reply just recorded the general way, so a waiting email from the same client can be linked to it
+  const [justSaved, setJustSaved] = useState<{ customerId: string; responseId: string } | null>(null);
 
   const load = useCallback(() => {
     api<{ responses: ClientReply[] }>(`/responses?limit=${LIMIT}`).then((r) => setReplies(r.responses)).catch((e) => setError(e instanceof Error ? e.message : "Could not load replies"));
   }, []);
+  useRefresh(() => { void load(); }); // new emails recorded elsewhere on the page show up here too (V10-W4)
   useEffect(load, [load]);
   const loadClients = useCallback(() => {
     setClientsError(null);
@@ -56,12 +60,15 @@ export function Replies() {
 
   return (
     <div className="flex flex-col gap-2.5">
+      {/* M10 (D67): new emails from clients, from the connected business mailbox */}
+      <NewClientEmails clients={clients} justSaved={justSaved} />
       <Panel>
         <PanelTitle>Client replies</PanelTitle>
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <p className="max-w-3xl text-[12.5px] text-muted">
             Clients reply to your own mailbox (the reply-to address in Settings). Read the reply there, then record here what they said: NoChase
-            takes the next step and won't chase where it shouldn't. NoChase never reads your mailbox.
+            takes the next step and won't chase where it shouldn't. If an Admin connects the business mailbox (Settings &gt; Integrations),
+            new client emails are also listed above, ready to record.
           </p>
           {canWrite && !recording ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => { setRecording(true); setNotice(null); }}>Record a reply</Button> : null}
         </div>
@@ -87,7 +94,7 @@ export function Replies() {
             {clients && !clients.length ? <p className="text-[12px] text-muted">No clients yet. Import invoices first.</p> : null}
             {client ? (
               <ReplyForm key={client.id} customerId={client.id} customerName={client.name} invoices={client.invoices} onCancel={close}
-                onDone={(r) => { setNotice(r.actions); close(); load(); setClients(null); refreshAll(); }} />
+                onDone={(r) => { setNotice(r.actions); if (r.id) setJustSaved({ customerId: client.id, responseId: r.id }); close(); load(); setClients(null); refreshAll(); }} />
             ) : (
               <div><Button variant="ghost" onClick={close}>Cancel</Button></div>
             )}

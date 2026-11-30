@@ -31,10 +31,15 @@ export interface ReplyInvoice { id: string; number: string }
  * FR-17: record what a client said (read in the person's own mailbox; D12) and take the next step.
  * The API saves the reply and every next step together, or nothing (it says which invoice stopped it).
  */
-export function ReplyForm({ customerId, customerName, invoices, preselect = [], onDone, onCancel }: {
+export function ReplyForm({ customerId, customerName, invoices, preselect = [], onDone, onCancel, initialText, idPrefix }: {
   customerId: string; customerName: string; invoices: ReplyInvoice[]; preselect?: string[];
-  onDone: (result: { actions: ReplyAction[] }) => void; onCancel: () => void;
+  onDone: (result: { id?: string; actions: ReplyAction[] }) => void; onCancel: () => void;
+  /** M10: a client email's text, put in the AI box ready for a suggestion */
+  initialText?: string;
+  /** Prefix for the form's element ids, so two forms on one page don't share ids (default "rf", used by the e2e test) */
+  idPrefix?: string;
 }) {
+  const idp = idPrefix ?? "rf";
   const { me } = useAuth();
   const today = todayIn(me?.business?.time_zone);
   const [category, setCategory] = useState<ReplyCategory | "">("");
@@ -52,7 +57,7 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
     if (needsInvoices && !picked.length) { setError("Tick the invoice(s) the reply is about."); return; }
     setBusy(true); setError(null);
     try {
-      const r = await api<{ actions: ReplyAction[] }>("/responses", {
+      const r = await api<{ id: string; actions: ReplyAction[] }>("/responses", {
         method: "POST",
         body: {
           customer_id: customerId, category, invoice_ids: needsInvoices ? picked : [],
@@ -71,9 +76,9 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-3 rounded-xl bg-card p-3 sm:grid-cols-2" aria-labelledby="rf-title">
-      <h3 id="rf-title" className="text-[13px] font-semibold sm:col-span-2">Record a reply from {customerName}</h3>
-      <AiReplySuggest customerId={customerId} onSuggest={(s: ReplySuggestion) => {
+    <form onSubmit={submit} className="grid gap-3 rounded-xl bg-card p-3 sm:grid-cols-2" aria-labelledby={`${idp}-title`}>
+      <h3 id={`${idp}-title`} className="text-[13px] font-semibold sm:col-span-2">Record a reply from {customerName}</h3>
+      <AiReplySuggest customerId={customerId} initialText={initialText} onSuggest={(s: ReplySuggestion) => {
         // A new suggestion replaces the previous one's details (audit W3): category-specific fields are set from it,
         // empty where the AI found nothing, so an old amount or date can't stay behind. The person's own note is kept.
         if (s.category) { setCategory(s.category); setError(null); }
@@ -82,14 +87,14 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
           ...(s.dispute_reason ? { dispute_reason: s.dispute_reason } : {}),
           ...(s.summary && !x.note ? { note: s.summary } : {}) }));
       }} />
-      <Field label="What did the client say?" htmlFor="rf-cat">
-        <select id="rf-cat" required className={selectClass} value={category} onChange={(e) => { setCategory(e.target.value as ReplyCategory); setError(null); }}>
+      <Field label="What did the client say?" htmlFor={`${idp}-cat`}>
+        <select id={`${idp}-cat`} required className={selectClass} value={category} onChange={(e) => { setCategory(e.target.value as ReplyCategory); setError(null); }}>
           <option value="">Pick one…</option>
           {(Object.keys(REPLY_LABEL) as ReplyCategory[]).map((c) => <option key={c} value={c}>{REPLY_LABEL[c]}</option>)}
         </select>
       </Field>
-      <Field label="Reply received on" htmlFor="rf-on" hint="Leave empty for today.">
-        <Input id="rf-on" type="date" max={today} value={f.received_on ?? ""} onChange={set("received_on")} />
+      <Field label="Reply received on" htmlFor={`${idp}-on`} hint="Leave empty for today.">
+        <Input id={`${idp}-on`} type="date" max={today} value={f.received_on ?? ""} onChange={set("received_on")} />
       </Field>
       {needsInvoices ? (
         <fieldset className="sm:col-span-2">
@@ -109,12 +114,12 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
       ) : null}
       {category === "promise" ? (
         <>
-          <Field label="Promised date (required)" htmlFor="rf-pd" hint="From today up to one year ahead.">
-            <Input id="rf-pd" type="date" required min={today} max={plusDays(today, 365)} value={f.promise_date ?? ""} onChange={set("promise_date")} />
+          <Field label="Promised date (required)" htmlFor={`${idp}-pd`} hint="From today up to one year ahead.">
+            <Input id={`${idp}-pd`} type="date" required min={today} max={plusDays(today, 365)} value={f.promise_date ?? ""} onChange={set("promise_date")} />
           </Field>
           {picked.length <= 1 ? (
-            <Field label="Amount promised (optional)" htmlFor="rf-pa" hint="Leave empty for the full balance.">
-              <Input id="rf-pa" inputMode="decimal" value={f.promise_amount ?? ""} onChange={set("promise_amount")} />
+            <Field label="Amount promised (optional)" htmlFor={`${idp}-pa`} hint="Leave empty for the full balance.">
+              <Input id={`${idp}-pa`} inputMode="decimal" value={f.promise_amount ?? ""} onChange={set("promise_amount")} />
             </Field>
           ) : (
             <p className="self-end text-[12px] text-muted">With several invoices, the promise is for the full balance of each. For a part-payment, record one invoice at a time.</p>
@@ -122,20 +127,20 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
         </>
       ) : null}
       {category === "more_time" ? (
-        <Field label="Pause until (required)" htmlFor="rf-until" hint="From today up to one year ahead.">
-          <Input id="rf-until" type="date" required min={today} max={plusDays(today, 365)} value={f.until ?? ""} onChange={set("until")} />
+        <Field label="Pause until (required)" htmlFor={`${idp}-until`} hint="From today up to one year ahead.">
+          <Input id={`${idp}-until`} type="date" required min={today} max={plusDays(today, 365)} value={f.until ?? ""} onChange={set("until")} />
         </Field>
       ) : null}
       {category === "dispute" ? (
-        <Field label="What is disputed?" htmlFor="rf-dr">
-          <select id="rf-dr" className={selectClass} value={f.dispute_reason ?? "rate"} onChange={set("dispute_reason")}>
+        <Field label="What is disputed?" htmlFor={`${idp}-dr`}>
+          <select id={`${idp}-dr`} className={selectClass} value={f.dispute_reason ?? "rate"} onChange={set("dispute_reason")}>
             {DISPUTE_REASONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </Field>
       ) : null}
       <div className="sm:col-span-2">
-        <Field label="Note (optional)" htmlFor="rf-note" hint="In your own words, e.g. their payment reference. Don't paste the whole email.">
-          <textarea id="rf-note" rows={2} maxLength={1000} className={selectClass} value={f.note ?? ""} onChange={set("note")} />
+        <Field label="Note (optional)" htmlFor={`${idp}-note`} hint="In your own words, e.g. their payment reference. Don't paste the whole email.">
+          <textarea id={`${idp}-note`} rows={2} maxLength={1000} className={selectClass} value={f.note ?? ""} onChange={set("note")} />
         </Field>
       </div>
       {category ? <p className="rounded-lg bg-panel px-3 py-2 text-[12px] text-muted sm:col-span-2"><b className="text-ink">Next step:</b> {NEXT[category]}</p> : null}

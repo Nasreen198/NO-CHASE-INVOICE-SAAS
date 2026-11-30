@@ -16,6 +16,8 @@ import { registerM5 } from "./routes-m5.js";
 import { registerM6 } from "./routes-m6.js";
 import { registerM7 } from "./routes-m7.js";
 import { registerM9 } from "./routes-m9.js";
+import { registerM10 } from "./routes-m10.js";
+import type { MailConfig } from "./mail.js";
 import type { AiConfig } from "./ai.js";
 import type { EmailConfig } from "./email.js";
 import { recheckAllDrafts } from "./reminders.js";
@@ -53,6 +55,8 @@ export interface AppDeps {
   email?: EmailConfig;
   /** M7: AI help (OpenRouter); off when not configured */
   ai?: AiConfig;
+  /** M10 (D67): the business mailbox through Composio; off without its settings. */
+  mail?: MailConfig;
   /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
   stripPrefix?: RegExp;
 }
@@ -384,6 +388,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM6(app, { asUser, requireRole });
   registerM7(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } });
   registerM9(app, { asUser, requireRole });
+  registerM10(app, { asUser, requireRole, mail: deps.mail ?? { provider: null, webhookSecret: null, appUrl: null }, db: deps.db });
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>

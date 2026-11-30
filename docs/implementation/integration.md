@@ -41,6 +41,21 @@
 | Lock-in | None: any daily rates source in the same "per USD" shape can replace it |
 | Cost if upgraded | Not needed for daily rates |
 
+## Composio (business mailbox, read only; decision D67, Milestone 10)
+| Item | Detail |
+|---|---|
+| Purpose | Connect one business mailbox (Gmail first, Outlook next) so NoChase can show each client's emails and list new client emails to confirm. **Read only:** reminders are still sent by NoChase through Resend |
+| Data sent / received | Sent: Composio's connection id, the business id (as Composio's user id), Gmail search queries made of the client's contact emails. Received: message headers, subject and a text preview, shown and then forgotten. **Nothing of the email is stored in NoChase**, only markers (message id, sender, time, client) |
+| Auth | REST v3.1 at `https://backend.composio.dev/api/v3.1` with header `x-api-key`. Composio's managed Google sign-in (no Google review needed for the demo; the consent screen shows "Composio"). Tokens stay at Composio |
+| Calls | `POST /connected_accounts/link`, `GET /connected_accounts/{id}`, `DELETE /connected_accounts/{id}?revoke_on_delete=true`, `POST /tools/execute/{slug}` for `GMAIL_GET_PROFILE`, `GMAIL_FETCH_EMAILS`, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID` |
+| Webhook | `POST /webhooks/composio`: `webhook-id`, `webhook-timestamp`, `webhook-signature` (HMAC-SHA256, base64, over `id.timestamp.body`), 5-minute tolerance; unsigned or wrong → 401; the trigger is `GMAIL_NEW_GMAIL_MESSAGE` (about 1–2 minutes after the mail lands) |
+| Env vars (function secrets, set by Nasreen) | `COMPOSIO_API_KEY`, `COMPOSIO_GMAIL_AUTH_CONFIG_ID`, `COMPOSIO_WEBHOOK_SECRET`, `WEB_APP_URL` (where the sign-in returns). Without them, email is simply off |
+| Free tier | Hobby plan: about 100,000 tool calls and 50,000 trigger events a month per recent sources (older pages say 20,000); check the live pricing page |
+| Privacy | Email content passes through Composio (US; SOC 2 Type II); its "Don't store data" setting is switched on; standard plans don't promise zero retention. Synthetic data and test mailboxes only in the demo |
+| Failure | Composio down or the mailbox signed out: the client page and the new-email list say so plainly; everything else in NoChase works |
+| Live test (2026-11-30) | Passed on the test project: link, status, `GMAIL_GET_PROFILE`, `GMAIL_FETCH_EMAILS`, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID`, `POST /trigger_instances/GMAIL_NEW_GMAIL_MESSAGE/upsert` (needs `user_id` = business id), signed webhook in about 30 s. Scopes: Composio's default Gmail config asks for full mail plus contacts and profile; narrow to read-only before real customers |
+| Lock-in | Medium: an adapter (`apps/api/src/mail.ts`) keeps Composio behind one interface |
+
 ## Cloudflare Pages (web app, decision D41)
 | Item | Detail |
 |---|---|
