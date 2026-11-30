@@ -13,7 +13,7 @@ import type { Db, Tx } from "./db.js";
 import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { notFoundLogged } from "./routes-m2.js";
-import { emailOf, MailServiceError, outlookQuery, readNewMailEvent, verifyWebhook, type MailConfig, type MailProvider } from "./mail.js";
+import { emailOf, eventTime, MailServiceError, outlookQuery, readNewMailEvent, verifyWebhook, type MailConfig, type MailProvider } from "./mail.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -97,11 +97,18 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
     try {
       link = await chosen.connectLink(mm.businessId, `${mail.appUrl.replace(/\/$/, "")}/settings/integrations?mail=back`);
     } catch (e) { throw setupError("refused to start the connection", e); }
-    return asUser(req, async (tx, user) => {
+    let replaced: string | null = null;
+    let refused = false;
+    const out = await asUser(req, async (tx, user) => {
       const c = await connection(tx, mm.businessId, true);
+      // checked again under the lock: another Admin may have confirmed the other type meanwhile (V10b-1)
+      if (c && c.status === "connected" && c.provider !== kind) { refused = true; return null; }
       if (c && c.status === "connected") {
+        if (c.pending_account_id && c.pending_account_id !== link.connectedAccountId) replaced = c.pending_account_id;
         await tx.query("update public.mail_connections set pending_account_id = $2 where business_id = $1", [mm.businessId, link.connectedAccountId]);
       } else {
+        // a sign-in that was started but never confirmed keeps no access at Composio (V10b-6)
+        if (c && c.connected_account_id !== link.connectedAccountId) replaced = c.status === "disconnected" ? null : c.connected_account_id;
         await tx.query(
           `insert into public.mail_connections (business_id, provider, connected_account_id, status, connected_by)
            values ($1, $4, $2, 'pending', $3)
@@ -112,6 +119,12 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: "mailbox_connect_started", after: { provider: kind } });
       return { redirect_url: link.redirectUrl };
     });
+    if (refused) {
+      try { await chosen.disconnect(link.connectedAccountId); } catch { /* the unused link expires at Composio */ }
+      throw conflict("other_mailbox_connected", "Another mailbox was connected meanwhile. Disconnect it first (one business mailbox).");
+    }
+    if (replaced) { try { await (adapter("gmail") ?? adapter("outlook"))?.disconnect(replaced); } catch { /* best effort */ } }
+    return out!;
   });
 
   // ---- confirm after the sign-in, or check the connection (Admin) ----
@@ -168,7 +181,8 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
     });
     if (!c || c.status === "disconnected") return { status: "disconnected" };
     let revokeFailed = false;
-    const was = adapter(c.provider);
+    const was = adapter(c.provider) ?? mail.provider ?? mail.outlook ?? null;
+    if (!was) revokeFailed = true;
     if (was) {
       for (const id of [c.connected_account_id, c.pending_account_id].filter((x): x is string => Boolean(x))) {
         try { await was.disconnect(id); } catch { revokeFailed = true; }
@@ -236,7 +250,7 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
     try {
       const msg = await reader.message(first.c.connected_account_id, first.mm.businessId, first.msg.provider_message_id);
       return { id, customer_id: first.msg.customer_id, status: first.msg.status, email: msg };
-    } catch { throw mailDown(); }
+    } catch { throw first.c.provider === "outlook" ? new ApiError(502, "mail_unavailable", "This email couldn't be read from Outlook. It may have been moved or deleted there: read it in Outlook, then record or dismiss it here.") : mailDown(); }
   });
 
   // ---- mark a new email handled: recorded (linked to the saved reply) or dismissed ----
@@ -299,10 +313,12 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
           if (!m?.from) return { kept: false };
           e.from = emailOf(m.from);
           e.threadId = e.threadId ?? m.threadId;
-          e.receivedAt = e.receivedAt ?? (m.date ? new Date(m.date).toISOString() : null);
-        } catch {
-          // Composio retries a failed delivery; nothing is kept now
-          reply.status(502);
+          e.receivedAt = e.receivedAt ?? (m.date ? eventTime(m.date) : null);
+        } catch (err) {
+          // Only a passing problem (Outlook or Composio down, a timeout) asks Composio to retry; a message that is gone
+          // or can't be read won't come back, so it is answered normally and kept nothing (V10b-3).
+          const passing = (err instanceof MailServiceError && err.status >= 500) || (err instanceof Error && ["TimeoutError", "AbortError", "TypeError"].includes(err.name));
+          if (passing) reply.status(502);
           return { kept: false };
         }
       }

@@ -30,6 +30,20 @@ type Kind = "gmail" | "outlook";
 const KIND_NAME: Record<Kind, string> = { gmail: "Gmail", outlook: "Outlook" };
 const composioUrl = (u: string) => { try { const x = new URL(u); return x.protocol === "https:" && (x.hostname === "composio.dev" || x.hostname.endsWith(".composio.dev")); } catch { return false; } };
 
+/** Which mailbox is connected ("gmail" | "outlook" | null), read once per page load; MailboxCard refreshes it. */
+let kindCache: Promise<string | null> | null = null;
+export function useMailboxKind(): string | null {
+  const [k, setK] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    kindCache ??= api<{ connection: Connection | null }>("/mail/connection")
+      .then((r) => (r.connection?.status === "connected" ? r.connection.provider : null)).catch(() => null);
+    void kindCache.then((v) => { if (live) setK(v); });
+    return () => { live = false; };
+  }, []);
+  return k;
+}
+
 export function MailboxCard() {
   const { me } = useAuth();
   const isAdmin = me?.membership?.role === "admin";
@@ -45,6 +59,7 @@ export function MailboxCard() {
   const offRef = useRef<HTMLButtonElement>(null);
   const load = useCallback(() => api<{ available: boolean; providers?: Kind[]; connection: Connection | null }>("/mail/connection").then((i) => {
     setInfo(i);
+    kindCache = Promise.resolve(i.connection?.status === "connected" ? i.connection.provider : null);
     const c = i.connection;
     // a waiting or failed sign-in keeps its own mailbox type; otherwise the first one offered
     if (c && (c.status === "pending" || c.status === "failed") && (c.provider === "gmail" || c.provider === "outlook")) setKind(c.provider);

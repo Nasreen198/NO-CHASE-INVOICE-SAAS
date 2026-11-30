@@ -109,8 +109,20 @@ export function Audit() {
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {!events && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
       {events && !events.length ? <p className="text-[12.5px] text-muted">{offset > 0 ? "No older entries." : filtered ? "Nothing recorded for this filter." : "Nothing recorded yet."}</p> : null}
+      {/* Phones: one card per entry (a table there squeezed "Who" to a letter per line; Nasreen, 2026-11-30) */}
       {events?.length ? (
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Audit log table (scrolls sideways on small screens)">
+        <ul className="flex flex-col md:hidden" aria-label="Audit log, newest first">
+          {events.map((e) => (
+            <li key={e.id} className="flex flex-col gap-0.5 border-t border-line py-2.5 text-[12.5px] first:border-t-0">
+              <span className="flex flex-wrap items-baseline justify-between gap-x-3"><b className="font-semibold">{label(e.action)}</b><span className="text-[11px] tabular-nums text-muted">{when(e.at)}</span></span>
+              <span className="text-[11.5px] text-dim">{ENTITY[e.entity] ?? e.entity} · <span className="text-muted">by</span> <span className="break-words text-ink">{e.actor_label}</span></span>
+              <span className="break-words text-muted">{[e.reason, details(e.after)].filter(Boolean).join(" · ") || "–"}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {events?.length ? (
+        <div className="hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label="Audit log table (scrolls sideways on small screens)">
           <table className="w-full min-w-[640px] text-left text-[12.5px]">
             <caption className="sr-only">Audit log, newest first</caption>
             <thead>
@@ -120,7 +132,7 @@ export function Audit() {
               {events.map((e) => (
                 <tr key={e.id} className="border-t border-line align-top">
                   <td className="whitespace-nowrap py-2 pr-3 tabular-nums text-muted">{when(e.at)}</td>
-                  <td className="max-w-[200px] break-all py-2 pr-3">{e.actor_label}</td>
+                  <td className="min-w-[170px] max-w-[260px] break-words py-2 pr-3">{e.actor_label}</td>
                   <td className="py-2 pr-3"><b className="font-semibold">{label(e.action)}</b><span className="block text-[11px] text-dim">{ENTITY[e.entity] ?? e.entity}</span></td>
                   <td className="py-2 text-muted">{[e.reason, details(e.after)].filter(Boolean).join(" · ") || "–"}</td>
                 </tr>

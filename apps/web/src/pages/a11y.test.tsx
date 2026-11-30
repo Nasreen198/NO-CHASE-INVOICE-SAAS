@@ -193,7 +193,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
   }, 30_000);
 
   it("settings: reminder rules, sending, appearance and integrations have no violations", async () => {
-    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Business mailbox: Gmail"]] as const) {
+    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Business mailbox: Gmail"], ["company", "Company details"]] as const) {
       const { container, findAllByText, unmount } = render(atSettings(section));
       await findAllByText(text);
       expect(await violations(container), section).toEqual([]);
@@ -258,22 +258,22 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const { container, findByLabelText, unmount } = render(
       <MemoryRouter initialEntries={["/invoices/new"]}><Routes><Route element={<AppShell />}><Route path="invoices/new" element={<InvoiceForm />} /></Route></Routes></MemoryRouter>);
     const q = within(container);
-    await findByLabelText("Line 1: service");
+    await findByLabelText("Item 1: service");
     await q.findByRole("option", { name: "Website design" });
-    expect(q.getByLabelText("Line 1: Qty")).toBeTruthy();
-    expect(q.getByLabelText("Line 1: Unit price")).toBeTruthy();
+    expect(q.getByLabelText("Item 1: Qty")).toBeTruthy();
+    expect(q.getByLabelText("Item 1: Unit price")).toBeTruthy();
     expect(q.getByText(/No bank, card or UPI details/)).toBeTruthy();
     // live totals: 2.5 x 2,000.00 + 18% (V9-W6)
     const type = (label: string, v: string) => fireEvent.change(q.getByLabelText(label), { target: { value: v } });
-    type("Line 1: service", "Support");
-    type("Line 1: Qty", "2.5");
-    type("Line 1: Unit price", "2000.00");
+    type("Item 1: service", "Support");
+    type("Item 1: Qty", "2.5");
+    type("Item 1: Unit price", "2000.00");
     type("Tax rate (%)", "18");
     await q.findByText(/5,900\.00/);
     expect(q.getAllByText(/900\.00/).length).toBeGreaterThan(0);
     // a wrong price says which line and why
-    type("Line 1: Unit price", "2000.123");
-    await q.findByText(/Check line 1/);
+    type("Item 1: Unit price", "2000.123");
+    await q.findByText(/Check item 1/);
     expect(await violations(container)).toEqual([]);
     unmount();
   }, 30_000);

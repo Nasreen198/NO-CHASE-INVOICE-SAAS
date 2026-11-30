@@ -66,7 +66,7 @@ function Gate() {
         <Route path="audit" element={<MovedTo path="/settings/audit" />} />
         <Route path="team" element={<MovedTo path="/settings/team" />} />
         {me.user.is_staff ? <Route path="ops" element={<MovedTo path="/settings/health" />} /> : null}
-        <Route path="settings" element={<Navigate to="/settings/business" replace />} />
+        <Route path="settings" element={<Navigate to="/settings/company" replace />} />
         <Route path="settings/:section" element={<SettingsArea />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

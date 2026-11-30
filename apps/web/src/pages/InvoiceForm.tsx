@@ -97,7 +97,7 @@ export function InvoiceForm() {
       if (!phone) { setError("Enter the contact number without the country code (choose the code from the list), e.g. 98765 43210."); return; }
       if (!EMAIL_OK.test(nc.email.trim())) { setError("Enter a valid email, like name@company.com."); return; }
     }
-    if (lines.some((l) => !l.description.trim())) { setError("Choose a service for every line, or pick Other and type it."); return; }
+    if (lines.some((l) => !l.description.trim())) { setError("Choose a service for every item, or pick Other and type it."); return; }
     const body: Record<string, unknown> = {
       currency, issue_date: issueDate, tax_rate: rate.trim() || "0", po_number: po || null, notes: notes || null,
       invoice_number: number || null,
@@ -189,11 +189,17 @@ export function InvoiceForm() {
       </Panel>
 
       <Panel>
-        <PanelTitle aside={currency}>Lines</PanelTitle>
+        <PanelTitle aside={currency}>Items</PanelTitle>
+        {services !== null && services.length === 0 ? (
+          <p className="mb-3 rounded-lg bg-card px-3 py-2 text-[12.5px] text-muted">
+            Your services list is empty, so pick <b className="text-ink">Other</b> and type the work.{" "}
+            {me?.membership?.role === "admin" ? <><Link to="/settings/company" className="text-accent2 underline">Add your services</Link> once in Settings → Your company, and they appear here.</> : "An Admin can add your services in Settings → Your company."}
+          </p>
+        ) : null}
         <ol className="flex flex-col gap-3">
           {lines.map((l, i) => (
             <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl bg-card p-3 sm:grid-cols-[minmax(0,1fr)_90px_140px_120px_auto] sm:items-end">
-              <Field label={`Line ${i + 1}: service`} htmlFor={`l-d-${i}`}>
+              <Field label={`Item ${i + 1}: service`} htmlFor={`l-d-${i}`}>
                 {(() => {
                   const list = services ?? [];
                   const typed = l.other || (l.description !== "" && !list.includes(l.description));
@@ -201,28 +207,28 @@ export function InvoiceForm() {
                     <div className="flex flex-col gap-1.5">
                       <select id={`l-d-${i}`} className={selectClass} value={typed ? OTHER : l.description} required
                         onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? (e.target.value === OTHER ? { ...x, other: true, description: list.includes(x.description) ? "" : x.description } : { ...x, other: false, description: e.target.value }) : x)))}>
-                        <option value="">{services === null ? "Loading services…" : "Choose a service"}</option>
+                        <option value="">{services === null ? "Loading services…" : list.length ? "Choose a service" : "No services yet: pick Other"}</option>
                         {list.map((s) => <option key={s} value={s}>{s}</option>)}
                         <option value={OTHER}>Other (type it)</option>
                       </select>
-                      {typed ? <Input aria-label={`Line ${i + 1}: other service`} required maxLength={500} placeholder="Describe the work" value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} /> : null}
+                      {typed ? <Input aria-label={`Item ${i + 1}: other service`} required maxLength={500} placeholder="Describe the work" value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} /> : null}
                     </div>
                   );
                 })()}
               </Field>
               <div className="row-span-2 self-end sm:order-last sm:row-span-1">
-                <button type="button" aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
+                <button type="button" aria-label={`Remove item ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
                   className="grid h-10 w-10 place-items-center rounded-lg text-muted hover:bg-card2 hover:text-ink disabled:opacity-40"><Trash2 size={16} /></button>
               </div>
               <div className="col-span-1 grid grid-cols-3 gap-2 sm:contents">
-                <Field label="Qty" htmlFor={`l-q-${i}`}><Input id={`l-q-${i}`} aria-label={`Line ${i + 1}: Qty`} inputMode="decimal" required value={l.quantity} onChange={(e) => setLine(i, "quantity", e.target.value)} /></Field>
-                <Field label="Unit price" htmlFor={`l-p-${i}`}><Input id={`l-p-${i}`} aria-label={`Line ${i + 1}: Unit price`} inputMode="decimal" required placeholder={exp === 0 ? "1500" : exp === 3 ? "12.345" : "150.00"} value={l.unit_price} onChange={(e) => setLine(i, "unit_price", e.target.value)} /></Field>
+                <Field label="Qty" htmlFor={`l-q-${i}`}><Input id={`l-q-${i}`} aria-label={`Item ${i + 1}: Qty`} inputMode="decimal" required value={l.quantity} onChange={(e) => setLine(i, "quantity", e.target.value)} /></Field>
+                <Field label="Unit price" htmlFor={`l-p-${i}`}><Input id={`l-p-${i}`} aria-label={`Item ${i + 1}: Unit price`} inputMode="decimal" required placeholder={exp === 0 ? "1500" : exp === 3 ? "12.345" : "150.00"} value={l.unit_price} onChange={(e) => setLine(i, "unit_price", e.target.value)} /></Field>
                 <div className="flex flex-col gap-1.5"><span className="text-xs font-medium text-muted">Amount</span><span className="py-2 text-right text-[13px] tabular-nums">{calc.each[i] != null ? money(calc.each[i]!) : "–"}</span></div>
               </div>
             </li>
           ))}
         </ol>
-        <Button type="button" variant="ghost" className="mt-3" onClick={() => setLines((ls) => [...ls, blankLine()])} disabled={lines.length >= 200}><Plus size={14} /> Add a line</Button>
+        <Button type="button" variant="ghost" className="mt-3" onClick={() => setLines((ls) => [...ls, blankLine()])} disabled={lines.length >= 200}><Plus size={14} /> Add an item</Button>
 
         <div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,1fr)_280px]">
           <Field label="Notes on the invoice (optional)" htmlFor="inv-notes">
@@ -238,7 +244,7 @@ export function InvoiceForm() {
         </div>
         <p role="status" aria-live="polite" className="mt-3 text-[12px] font-semibold text-accent2">
           {calc.ok ? "" : rateHundredths(rate) === null ? "Tax rate must be 0 to 100, with at most 2 decimals."
-            : `Check line ${calc.each.findIndex((x) => x === null) + 1}: quantity more than 0 (up to 3 decimals) and a price with ${exp === 0 ? `no decimals for ${currency}` : `at most ${exp} decimals for ${currency}`}.`}
+            : `Check item ${calc.each.findIndex((x) => x === null) + 1}: quantity more than 0 (up to 3 decimals) and a price with ${exp === 0 ? `no decimals for ${currency}` : `at most ${exp} decimals for ${currency}`}.`}
         </p>
         <p className="mt-1 text-[11px] text-dim">No bank, card or UPI details go on NoChase invoices: the PDF asks the client to contact you for payment details.</p>
       </Panel>

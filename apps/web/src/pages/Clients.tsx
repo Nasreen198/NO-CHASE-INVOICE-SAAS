@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
-import { ClientEmails } from "../components/Mailbox";
+import { ClientEmails, useMailboxKind } from "../components/Mailbox";
 import { refreshAll } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, gmailSearchUrl, pgTime, REPLY_LABEL, type Evaluated, type ReplyAction, type ReplyCategory } from "../lib/api";
@@ -152,6 +152,7 @@ const TASK: Record<string, string> = { needs_person: "Call or email them yoursel
 export function ClientDetail() {
   const { id = "" } = useParams();
   const { me } = useAuth();
+  const mailKind = useMailboxKind(); // "Open in Gmail" only when the mailbox isn't Outlook
   const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
   const nav = useNavigate();
   const [d, setD] = useState<ClientDetailData | null>(null);
@@ -200,7 +201,7 @@ export function ClientDetail() {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {canWrite && !replying ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => { setReplying(true); setReplied(null); }}>Record a client reply</Button> : null}
           {canWrite && open.length ? <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={drafting} onClick={() => void prepareReminder()}>{drafting ? "Preparing…" : "Prepare a reminder"}</Button> : null}
-          {gmail ? (
+          {gmail && mailKind !== "outlook" ? (
             <a href={gmail} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 px-1 text-[12px] text-accent2 underline">
               Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only"> (opens in a new tab)</span>
             </a>

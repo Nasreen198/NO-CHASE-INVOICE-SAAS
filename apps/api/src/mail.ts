@@ -195,11 +195,23 @@ export class ComposioOutlook extends ComposioMail {
     await this.call("POST", "/trigger_instances/OUTLOOK_MESSAGE_TRIGGER/upsert", { user_id: businessId, connected_account_id: connectedAccountId, trigger_config: {} });
   }
   async search(connectedAccountId: string, businessId: string, query: string, max: number) {
-    const d = await this.tool("OUTLOOK_SEARCH_MESSAGES", connectedAccountId, businessId, { query, size: Math.min(max, 25), user_id: "me" });
-    const hits = listIn(d, "hits");
-    const list = hits.length ? hits : listIn(d, "value").length ? listIn(d, "value") : listIn(d, "messages");
+    let list: Array<Record<string, unknown>>;
+    try {
+      const d = await this.tool("OUTLOOK_SEARCH_MESSAGES", connectedAccountId, businessId, { query, size: Math.min(max, 25), user_id: "me" });
+      const hits = listIn(d, "hits");
+      list = hits.length ? hits : listIn(d, "value").length ? listIn(d, "value") : listIn(d, "messages");
+    } catch {
+      // Microsoft Search may not cover personal outlook.com mailboxes: read the inbox with a filter instead
+      // (emails FROM the client; the addresses are the quoted, checked ones in the query)
+      const emails = [...query.matchAll(/from:"([^"]+)"/g)].map((m) => m[1]!).slice(0, 10);
+      const since = /received>=(\d{4}-\d{2}-\d{2})/.exec(query)?.[1] ?? new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
+      const who = emails.map((e) => `from/emailAddress/address eq '${e.replace(/'/g, "''")}'`).join(" or ");
+      const d = await this.tool("OUTLOOK_QUERY_EMAILS", connectedAccountId, businessId,
+        { filter: `(${who}) and receivedDateTime ge ${since}T00:00:00Z`, top: Math.min(max, 25), orderby: "receivedDateTime desc", user_id: "me" });
+      list = listIn(d, "value").length ? listIn(d, "value") : listIn(d, "messages");
+    }
     return list.map(outlookItem).filter((x): x is MailItem => x !== null)
-      .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+      .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "")).slice(0, max);
   }
   async message(connectedAccountId: string, businessId: string, messageId: string) {
     const d = await this.tool("OUTLOOK_GET_MESSAGE", connectedAccountId, businessId, { message_id: messageId, user_id: "me" });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Field, Panel, PanelTitle, Pill } from "../components/ui";
-import { NewClientEmails } from "../components/Mailbox";
+import { NewClientEmails, useMailboxKind } from "../components/Mailbox";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll, useRefresh } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
@@ -18,8 +18,9 @@ interface Client { id: string; name: string; email: string | null; invoices: Arr
 
 function GmailLink({ email, numbers, who }: { email: string | null; numbers: string[]; who: string }) {
   const { me } = useAuth();
+  const kind = useMailboxKind();
   const url = gmailSearchUrl(email, numbers, me?.business?.reply_to_email);
-  if (!url) return null;
+  if (!url || kind === "outlook") return null;
   return (
     <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-accent2 underline">
       Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only"> ({who}; opens in a new tab)</span>
@@ -123,7 +124,7 @@ export function Replies() {
           </ul>
         ) : null}
         {replies && replies.length >= LIMIT ? <p className="mt-2 text-[11.5px] text-muted">Showing the latest {LIMIT} replies. Older ones are in the <Link to="/audit" className="underline">Audit log</Link>.</p> : null}
-        <p className="mt-3 text-[11px] text-dim">"Open in Gmail" searches the business mailbox (your reply-to address) for emails to or from the client, or mentioning the invoices. Sign in to that Gmail account in this browser once. You can also record a reply from an invoice on the <Link to="/invoices" className="underline">Invoices</Link> page.</p>
+        <p className="mt-3 text-[11px] text-dim">With a Gmail mailbox, "Open in Gmail" searches the business mailbox (your reply-to address) for emails to or from the client, or mentioning the invoices. Sign in to that Gmail account in this browser once. You can also record a reply from an invoice on the <Link to="/invoices" className="underline">Invoices</Link> page.</p>
       </Panel>
     </div>
   );

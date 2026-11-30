@@ -8,7 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
-import { FakeMail, outlookItem, outlookQuery, readNewMailEvent } from "../src/mail.js";
+import { FakeMail, MailServiceError, outlookItem, outlookQuery, readNewMailEvent } from "../src/mail.js";
 import { createUser, localStack, ownerPool } from "./local.js";
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 });
@@ -100,14 +100,25 @@ describe("M10b: Outlook as the business mailbox", () => {
     expect((await hook(outlookEvent(accountId, "m-new"))).json()).toEqual({ kept: false }); // repeat
     expect((await hook(outlookEvent(accountId, "m-stranger"))).json()).toEqual({ kept: false });
     expect((await hook(outlookEvent("ca_unknown", "m-new"))).json()).toEqual({ kept: false });
-    outlook.fail = true;
-    outlook.message = async () => { throw new Error("down"); };
+    // Outlook or Composio briefly down: 502, so Composio delivers it again (V10b-3)
+    const real = outlook.message.bind(outlook);
+    outlook.message = async () => { throw new MailServiceError(503, null); };
     expect((await hook(outlookEvent(accountId, "m-other"))).statusCode).toBe(502);
+    // the message is gone (moved or deleted): answered normally, nothing kept, no endless retries
+    outlook.message = async () => { throw new MailServiceError(404, null); };
+    const gone = await hook(outlookEvent(accountId, "m-gone"));
+    expect(gone.statusCode).toBe(200);
+    expect(gone.json()).toEqual({ kept: false });
+    // an unreadable or future date is never stored as is (V10b-2)
+    outlook.message = async (_c, _b, id) => ({ ...(await real(_c, _b, "m-new"))!, id, date: "not a date" });
+    expect((await hook(outlookEvent(accountId, "m-dateless"))).json()).toEqual({ kept: true });
+    expect((await owner.query("select received_at is not null as ok from mail_messages where business_id = $1 and provider_message_id = 'm-dateless'", [biz])).rows[0].ok).toBe(true);
+    outlook.message = real;
     const list = (await call(member, "GET", "/mail/new")).json().emails;
-    expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ customer_name: "Acme Studio", from_email: "ap@acme.example.com", thread_id: "conv-1" });
-    // nothing but the marker is stored
-    expect((await owner.query("select count(*)::int n from mail_messages where business_id = $1", [biz])).rows[0].n).toBe(1);
+    expect(list).toHaveLength(2);
+    expect(list.find((x: J) => x.from_email === "ap@acme.example.com")).toMatchObject({ customer_name: "Acme Studio", thread_id: "conv-1" });
+    // nothing but the markers is stored
+    expect((await owner.query("select count(*)::int n from mail_messages where business_id = $1", [biz])).rows[0].n).toBe(2);
   });
 
   it("disconnecting revokes the Outlook access", async () => {

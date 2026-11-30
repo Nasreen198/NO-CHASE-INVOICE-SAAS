@@ -308,7 +308,10 @@ export function AppShell() {
       {/* Capped at 1600 px so fields and cards stay readable on very wide screens (audit P4). */}
       {/* While the phone menu is open the page behind is inert: no focus, no screen reader, no clicks (audit V8-W3). */}
       <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5" inert={overlay || undefined}>
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
+        {/* The title bar stays put; only the page under it scrolls (Nasreen, 2026-11-30). The strip of page colour above
+            it covers content scrolling behind the gap. */}
+        <div className="sticky top-0 z-20 -mt-2.5 bg-bg pt-2.5">
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 shadow-[0_6px_12px_-10px_rgba(20,33,61,0.25)] md:flex-nowrap md:px-5">
           <div className="min-w-0 flex-1">
             {/* "Good Morning" only on the dashboard (Nasreen, 2026-11-30); other pages show their name */}
             <h1 className="truncate text-[17px] font-semibold">{pathname === "/" ? greeting(me?.business?.time_zone, personName(session)) : pageTitle(pathname)}</h1>
@@ -318,6 +321,7 @@ export function AppShell() {
           </div>
           <AccountMenu />
         </header>
+        </div>
         <Outlet />
       </div>
     </div>

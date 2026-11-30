@@ -27,12 +27,11 @@ const NUMBERS: Array<{ key: keyof S; label: string; min: number; max: number; hi
   { key: "escalation_after", label: "Escalate after (reminders)", min: 1, max: 10, hint: "Then a person takes over." },
 ];
 
-type SectionKey = "profile" | "business" | "services" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
+type SectionKey = "company" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
 interface Section { key: SectionKey; label: string; hint: string; icon: typeof Building2; staffOnly?: boolean }
 const SECTIONS: Section[] = [
-  { key: "profile", label: "Profile", hint: "Your name", icon: CircleUser },
-  { key: "business", label: "Business", hint: "Name, time zone, home currency, reply-to", icon: Building2 },
-  { key: "services", label: "Services", hint: "What you invoice for", icon: Briefcase },
+  // You, your company's details and what it sells, in one place (Nasreen, 2026-11-30)
+  { key: "company", label: "Your company", hint: "You, company details, services", icon: Building2 },
   { key: "rules", label: "Reminder rules", hint: "When NoChase may chase", icon: SlidersHorizontal },
   { key: "sending", label: "Sending", hint: "Kill switch", icon: Send },
   { key: "appearance", label: "Appearance", hint: "Theme and menu", icon: Palette },
@@ -47,8 +46,10 @@ export function SettingsArea() {
   const { section } = useParams();
   const { me } = useAuth();
   const visible = SECTIONS.filter((s) => !s.staffOnly || me?.user.is_staff);
+  // the old separate pages now live in "Your company"
+  if (section === "profile" || section === "business" || section === "services") return <Navigate to="/settings/company" replace />;
   const current = visible.find((s) => s.key === section);
-  if (!current) return <Navigate to="/settings/business" replace />;
+  if (!current) return <Navigate to="/settings/company" replace />;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 lg:grid-cols-[230px_minmax(0,1fr)]">
       {/* Laptops: the menu stays put while the page scrolls. Phones and tablets: every section visible at once, in a grid
@@ -74,7 +75,7 @@ export function SettingsArea() {
       </Panel>
       <div className="min-w-0">
         {current.key === "team" ? <Team /> : current.key === "audit" ? <Audit /> : current.key === "health" ? <Ops />
-          : current.key === "profile" ? <Profile /> : current.key === "services" ? <ServicesSettings />
+          : current.key === "company" ? <YourCompany />
           : current.key === "appearance" ? <Appearance /> : current.key === "integrations" ? <Integrations />
           : <BusinessSettings key={current.key} section={current.key} />}
       </div>
@@ -130,7 +131,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
     };
     return (
       <Panel>
-        <PanelTitle aside={roleNote}>Business</PanelTitle>
+        <PanelTitle aside={roleNote}>Company details</PanelTitle>
         <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
           <Field label="Business name" htmlFor="name"><Input id="name" disabled={!isAdmin} value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} /></Field>
           <Field label="Time zone" htmlFor="tz" hint="Decides what 'today' means for due dates and the daily check.">
@@ -229,6 +230,21 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
 }
 
 /** Your own name (shown on the account card). Saved on your sign-in account, not on the business. */
+/** "Your company": you, your own company's details, and the services it invoices for. Clients are under Clients. */
+function YourCompany() {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <p className="rounded-[var(--radius-panel)] bg-panel px-4 py-3 text-[12.5px] text-muted">
+        This is about <b className="text-ink">your own business</b>, the one sending the invoices: your name, your company's details (shown on
+        invoices and used for reminders) and the services you sell. Your clients' details are on each client's page under <b className="text-ink">Clients</b>.
+      </p>
+      <Profile />
+      <BusinessSettings key="business" section="business" />
+      <ServicesSettings />
+    </div>
+  );
+}
+
 function Profile() {
   const { me, session } = useAuth();
   const [name, setName] = useState(() => personName(session));
@@ -246,7 +262,7 @@ function Profile() {
   }
   return (
     <Panel>
-      <PanelTitle aside="Only you can change this">Profile</PanelTitle>
+      <PanelTitle aside="Only you can change this">You</PanelTitle>
       <form onSubmit={submit} className="grid max-w-md gap-4">
         <Field label="Your name" htmlFor="pname" hint="Shown when you open the round initial at the top right.">
           <Input id="pname" maxLength={80} autoComplete="name" value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} />
