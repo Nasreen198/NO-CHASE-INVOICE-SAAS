@@ -34,6 +34,7 @@ Claude (Prompt 2), with two independent reviewers (API/database and website) who
 - **API:** `m10.test.ts` 12/12 (stand-in for Composio). Covers:
   - helpers;
   - connect, confirm, status and disconnect by role;
+  - Viewers refused (403) on client emails, new emails and reading an email;
   - email off without settings;
   - live search with quoted addresses;
   - no content columns;
@@ -143,7 +144,7 @@ To confirm as **D68**:
 2. Up to **10** contact addresses per client are searched (billing contact first).
 3. **"Check the connection"** also switches the new-email alerts on.
 4. Recording an email from an **opted-out** contact is allowed (it's a person's choice what to record).
-5. **Viewers** can read client emails and new emails (read only).
+5. **Viewers don't see client emails**: only Admins and the Accounts team do; Viewers see the mailbox status (Nasreen, 2026-11-30). The API refuses Viewers (403) and the website hides both email sections.
 6. **"Link to the reply you just saved"** offers to link a waiting email after a reply was recorded the general way.
 
 ## Issues Identified

@@ -98,7 +98,8 @@ describe("M10-T01/T02: connect, status, disconnect", () => {
 describe("M10-T03/T07: a client's emails, live; nothing stored", () => {
   it("searches the mailbox for the client's contact emails and returns the messages", async () => {
     fake.messages = [{ id: "g1", threadId: "t1", from: "AP Team <ap@acme.example.com>", to: "billing@test.example.com", subject: "Re: invoice M-1", date: "2026-11-29T10:00:00Z", preview: "We will pay on Friday." }];
-    const r = (await call(viewer, "GET", `/clients/${acme}/emails`)).json();
+    expect((await call(viewer, "GET", `/clients/${acme}/emails`)).statusCode).toBe(403); // Viewers see no emails (D68 #5)
+    const r = (await call(member, "GET", `/clients/${acme}/emails`)).json();
     expect(r).toMatchObject({ state: "ok", emails: [{ id: "g1", subject: "Re: invoice M-1", preview: "We will pay on Friday." }] });
     expect(fake.lastQuery).toBe('(from:("ap@acme.example.com") OR to:("ap@acme.example.com")) newer_than:90d');
     const cols = (await owner.query("select column_name from information_schema.columns where table_schema = 'public' and table_name in ('mail_messages', 'mail_connections')")).rows.map((x: J) => x.column_name);
@@ -129,20 +130,22 @@ describe("M10-T04/T05: new client emails from the webhook", () => {
     expect((await owner.query("select count(*)::int n from mail_messages where business_id = $1", [biz])).rows[0].n).toBe(1);
   });
   it("the email is listed, read live, recorded as a reply, and can't be handled twice or by another business", async () => {
-    const list = (await call(viewer, "GET", "/mail/new")).json().emails;
+    expect((await call(viewer, "GET", "/mail/new")).statusCode).toBe(403); // Viewers see no emails (D68 #5)
+    const list = (await call(member, "GET", "/mail/new")).json().emails;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ customer_name: "Acme Studio", from_email: "ap@acme.example.com" });
     const id = list[0].id;
     fake.messages = [{ id: "gmail-msg-1", threadId: "t1", from: "ap@acme.example.com", to: "", subject: "Payment", date: null, preview: "Paying half on the 20th." }];
     expect((await call(member, "GET", `/mail/messages/${id}`)).json().email.preview).toBe("Paying half on the 20th.");
     expect((await call(other, "GET", `/mail/messages/${id}`)).statusCode).toBe(404);
+    expect((await call(viewer, "GET", `/mail/messages/${id}`)).statusCode).toBe(403);
     expect((await call(viewer, "POST", `/mail/messages/${id}/handled`, { outcome: "dismissed" })).statusCode).toBe(403);
     const reply = await call(member, "POST", "/responses", { customer_id: acme, category: "question", note: "Asked about the payment date" });
     expect(reply.statusCode).toBe(201);
     const r = await call(member, "POST", `/mail/messages/${id}/handled`, { outcome: "recorded", response_id: reply.json().id });
     expect(r.json()).toEqual({ id, status: "recorded" });
     expect((await call(member, "POST", `/mail/messages/${id}/handled`, { outcome: "dismissed" })).json().code).toBe("already_handled");
-    expect((await call(viewer, "GET", "/mail/new")).json().emails).toHaveLength(0);
+    expect((await call(admin, "GET", "/mail/new")).json().emails).toHaveLength(0);
     const n = (await owner.query("select count(*)::int n from audit_events where business_id = $1 and action = 'cross_tenant_access_refused'", [otherBiz])).rows[0].n;
     expect(n).toBeGreaterThanOrEqual(1);
   });

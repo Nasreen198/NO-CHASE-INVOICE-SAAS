@@ -4,6 +4,7 @@
  * - Client emails: fetched live for the client's contact emails; never stored.
  * - New client emails: the signed webhook stores a small marker (no content); people record a reply or dismiss it.
  * Roles are checked before the body is read; another business's ids answer 404 and are logged.
+ * Client emails are for Admins and the Accounts team only; Viewers see the mailbox status but no emails (D68 #5).
  * Calls to the mailbox service never run while a database connection is held (audit V10-A1): each route reads what
  * it needs in one short transaction, calls the service, then writes in a second short transaction if needed.
  */
@@ -168,7 +169,7 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
   app.get("/clients/:id/emails", READ_LIMIT, async (req) => {
     const id = idParam(req);
     const first = await asUser(req, async (tx, user, m) => {
-      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const mm = requireRole(m, ["admin", "member"]); // client emails: not for Viewers (D68 #5, Nasreen 2026-11-30)
       const { rows: cust } = await tx.query("select id from public.customers where id = $1 and business_id = $2", [id, mm.businessId]);
       if (!cust[0]) await notFoundLogged(tx, "customer_business", id, mm.businessId, user.id);
       const c = await connection(tx, mm.businessId);
@@ -191,7 +192,7 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
   // ---- new client emails waiting for a person (every role reads) ----
   app.get("/mail/new", async (req) =>
     asUser(req, async (tx, _user, m) => {
-      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const mm = requireRole(m, ["admin", "member"]); // client emails: not for Viewers (D68 #5, Nasreen 2026-11-30)
       const { rows } = await tx.query(
         `select mm.id, mm.customer_id, c.name as customer_name, mm.from_email, mm.received_at::text, mm.thread_id
            from public.mail_messages mm join public.customers c on c.id = mm.customer_id and c.business_id = mm.business_id
@@ -204,7 +205,7 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
   app.get("/mail/messages/:id", READ_LIMIT, async (req) => {
     const id = idParam(req);
     const first = await asUser(req, async (tx, user, m) => {
-      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const mm = requireRole(m, ["admin", "member"]); // client emails: not for Viewers (D68 #5, Nasreen 2026-11-30)
       const { rows } = await tx.query<{ provider_message_id: string; customer_id: string; status: string }>(
         "select provider_message_id, customer_id, status from public.mail_messages where id = $1 and business_id = $2", [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "mail_message_business", id, mm.businessId, user.id);

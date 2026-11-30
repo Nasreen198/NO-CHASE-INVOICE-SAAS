@@ -91,7 +91,7 @@ export function MailboxCard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-xl">
           <p className="text-[13px] font-semibold">Gmail (business mailbox)</p>
-          <p className="text-[12px] text-muted">See each client's emails inside NoChase and get new client replies listed to confirm. Read only: reminders are still sent by NoChase. Outlook comes next.</p>
+          <p className="text-[12px] text-muted">See each client's emails inside NoChase and get new client replies listed to confirm. Read only: reminders are still sent by NoChase. Admins and the Accounts team see the emails; Viewers don't. Outlook comes next.</p>
         </div>
         {!info ? <Pill>Checking…</Pill> : !info.available ? <Pill>Not set up yet</Pill>
           : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
@@ -119,7 +119,15 @@ export function MailboxCard() {
   );
 }
 
+/** Client emails are for Admins and the Accounts team only (D68 #5): Viewers don't see this section. */
 export function ClientEmails({ customerId }: { customerId: string }) {
+  const { me } = useAuth();
+  const role = me?.membership?.role;
+  if (role !== "admin" && role !== "member") return null;
+  return <ClientEmailsList customerId={customerId} />;
+}
+
+function ClientEmailsList({ customerId }: { customerId: string }) {
   const [data, setData] = useState<{ state: string; mailbox_email?: string | null; emails: MailItem[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
@@ -160,9 +168,16 @@ export function ClientEmails({ customerId }: { customerId: string }) {
 
 interface NewEmail { id: string; customer_id: string; customer_name: string; from_email: string; received_at: string; thread_id: string | null }
 type Client = { id: string; name: string; invoices: ReplyInvoice[] };
-export function NewClientEmails({ clients: clientsProp, justSaved }: { clients: Client[] | null; justSaved?: { customerId: string; responseId: string } | null }) {
+/** New client emails: Admins and the Accounts team only (D68 #5). */
+export function NewClientEmails(props: { clients: Client[] | null; justSaved?: { customerId: string; responseId: string } | null }) {
   const { me } = useAuth();
-  const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
+  const role = me?.membership?.role;
+  if (role !== "admin" && role !== "member") return null;
+  return <NewClientEmailsList {...props} />;
+}
+
+function NewClientEmailsList({ clients: clientsProp, justSaved }: { clients: Client[] | null; justSaved?: { customerId: string; responseId: string } | null }) {
+  const canWrite = true; // only Admins and the Accounts team get here
   const [list, setList] = useState<NewEmail[] | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [ownClients, setOwnClients] = useState<Client[] | null>(null);
