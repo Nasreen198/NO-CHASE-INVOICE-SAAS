@@ -211,7 +211,7 @@ describe("M7-T15 / FR-12: AI friendlier wording", () => {
     const ap = await call(admin, "POST", `/reminders/${draftId}/approve`, {});
     expect(ap.statusCode, ap.body).toBe(200);
     const r = await call(admin, "POST", `/reminders/${draftId}/send`, {});
-    expect(r.json()).toMatchObject({ status: "queued", message: expect.stringMatching(/^No reply-to email is set/) });
+    expect(r.json()).toMatchObject({ status: "queued", message: expect.stringMatching(/^No accounts email is set/) });
     expect((await owner.query("select count(*)::int n from deliveries where reminder_id = $1", [draftId])).rows[0].n).toBe(0);
   });
 

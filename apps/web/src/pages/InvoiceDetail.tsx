@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useMailboxKind } from "../components/Mailbox";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
@@ -132,6 +133,7 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
 export function InvoiceDetail() {
   const { id = "" } = useParams();
   const { me } = useAuth();
+  const mailKind = useMailboxKind(); // "Open in Gmail" only when the mailbox isn't Outlook
   const role = me?.membership?.role;
   const canWrite = role === "admin" || role === "member";
   const today = todayIn(me?.business?.time_zone);
@@ -241,7 +243,7 @@ export function InvoiceDetail() {
           {/* FR-17 / D43: read the client's emails in Gmail, then record what they said */}
           <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3">
             {canWrite && !replying ? <Button variant="accent" className="px-2.5 py-1.5 text-xs" onClick={() => { setReplying(true); setReplied(null); }}>Record a client reply</Button> : null}
-            {gmailSearchUrl(d.contact?.email ?? null, [d.invoice_number], me?.business?.reply_to_email) ? (
+            {mailKind !== "outlook" && gmailSearchUrl(d.contact?.email ?? null, [d.invoice_number], me?.business?.reply_to_email) ? (
               <a href={gmailSearchUrl(d.contact?.email ?? null, [d.invoice_number], me?.business?.reply_to_email)!} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 text-[12px] text-accent2 underline">
                 Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only">(opens in a new tab)</span>
               </a>

@@ -203,7 +203,7 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
   //     never receive email is "blocked" first (audit M7-15).
   const { rows: rt } = await tx.query<{ reply_to_email: string | null }>("select reply_to_email from public.businesses where id = $1", [businessId]);
   if (!rt[0]?.reply_to_email?.trim()) {
-    return wait("No reply-to email is set (Settings → Reply-to email), so the client's reply would be lost. Nothing was sent: add it, then press Send again.");
+    return wait("No accounts email is set (Settings → Your company → Accounts email), so the client's reply would be lost. Nothing was sent: add it, then press Send again.");
   }
 
 

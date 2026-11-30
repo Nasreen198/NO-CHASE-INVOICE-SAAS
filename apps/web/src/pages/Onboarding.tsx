@@ -57,7 +57,7 @@ export function Onboarding() {
               {currencyList.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
             </select>
           </Field>
-          <Field label="Reply-to email" htmlFor="reply" hint="Client replies to reminders go here.">
+          <Field label="Accounts email" htmlFor="reply" hint="Clients' replies to reminders arrive here, and it's printed on your invoices.">
             <Input id="reply" type="email" value={replyTo} onChange={(e) => setReplyTo(e.target.value)} />
           </Field>
           {error ? <ErrorNote>{error}</ErrorNote> : null}

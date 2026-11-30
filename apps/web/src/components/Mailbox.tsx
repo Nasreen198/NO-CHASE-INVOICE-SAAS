@@ -26,13 +26,30 @@ const errText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.mes
 const gmailLink = (mailbox: string | null, threadId: string | null) =>
   threadId ? `https://mail.google.com/mail/${mailbox ? `?authuser=${encodeURIComponent(mailbox)}` : ""}#all/${encodeURIComponent(threadId)}` : null;
 /** The sign-in address must be Composio's own (V10-W13). */
+type Kind = "gmail" | "outlook";
+const KIND_NAME: Record<Kind, string> = { gmail: "Gmail", outlook: "Outlook" };
 const composioUrl = (u: string) => { try { const x = new URL(u); return x.protocol === "https:" && (x.hostname === "composio.dev" || x.hostname.endsWith(".composio.dev")); } catch { return false; } };
+
+/** Which mailbox is connected ("gmail" | "outlook" | null), read once per page load; MailboxCard refreshes it. */
+let kindCache: Promise<string | null> | null = null;
+export function useMailboxKind(): string | null {
+  const [k, setK] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    kindCache ??= api<{ connection: Connection | null }>("/mail/connection")
+      .then((r) => (r.connection?.status === "connected" ? r.connection.provider : null)).catch(() => null);
+    void kindCache.then((v) => { if (live) setK(v); });
+    return () => { live = false; };
+  }, []);
+  return k;
+}
 
 export function MailboxCard() {
   const { me } = useAuth();
   const isAdmin = me?.membership?.role === "admin";
   const [params, setParams] = useSearchParams();
-  const [info, setInfo] = useState<{ available: boolean; connection: Connection | null } | null>(null);
+  const [info, setInfo] = useState<{ available: boolean; providers?: Kind[]; connection: Connection | null } | null>(null);
+  const [kind, setKind] = useState<Kind>("gmail");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"" | "opening" | "checking" | "disconnecting">("");
   const [confirmOff, setConfirmOff] = useState(false);
@@ -40,7 +57,14 @@ export function MailboxCard() {
   const started = useRef(false);
   const yesRef = useRef<HTMLButtonElement>(null);
   const offRef = useRef<HTMLButtonElement>(null);
-  const load = useCallback(() => api<{ available: boolean; connection: Connection | null }>("/mail/connection").then(setInfo).catch((e) => setError(errText(e, "Could not load the mailbox status."))), []);
+  const load = useCallback(() => api<{ available: boolean; providers?: Kind[]; connection: Connection | null }>("/mail/connection").then((i) => {
+    setInfo(i);
+    kindCache = Promise.resolve(i.connection?.status === "connected" ? i.connection.provider : null);
+    const c = i.connection;
+    // a waiting or failed sign-in keeps its own mailbox type; otherwise the first one offered
+    if (c && (c.status === "pending" || c.status === "failed") && (c.provider === "gmail" || c.provider === "outlook")) setKind(c.provider);
+    else if (i.providers?.length) setKind((cur) => (i.providers!.includes(cur) ? cur : i.providers![0]!));
+  }).catch((e) => setError(errText(e, "Could not load the mailbox status."))), []);
 
   async function check() {
     setBusy("checking"); setError(null);
@@ -74,7 +98,7 @@ export function MailboxCard() {
   async function connect() {
     setBusy("opening"); setError(null);
     try {
-      const r = await api<{ redirect_url: string }>("/mail/connect", { method: "POST" });
+      const r = await api<{ redirect_url: string }>("/mail/connect", { method: "POST", body: { provider: kind } });
       if (!composioUrl(r.redirect_url)) throw new Error("Unexpected sign-in address.");
       window.location.assign(r.redirect_url);
     } catch (e) { setError(errText(e, "Could not start the connection.")); setBusy(""); }
@@ -90,8 +114,8 @@ export function MailboxCard() {
     <li className="flex flex-col gap-2 border-t border-line py-3 first:border-t-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-xl">
-          <p className="text-[13px] font-semibold">Gmail (business mailbox)</p>
-          <p className="text-[12px] text-muted">See each client's emails inside NoChase and get new client replies listed to confirm. Read only: reminders are still sent by NoChase. Admins and the Accounts team see the emails; Viewers don't. Outlook comes next.</p>
+          <p className="text-[13px] font-semibold">Business mailbox: {connected && c ? (KIND_NAME as Record<string, string>)[c.provider] ?? c.provider : (info?.providers?.length ? info.providers : (["gmail"] as Kind[])).map((k) => KIND_NAME[k]).join(" or ")}</p>
+          <p className="text-[12px] text-muted">See each client's emails inside NoChase and get new client replies listed to confirm. Read only: reminders are still sent by NoChase. Admins and the Accounts team see the emails; Viewers don't.</p>
         </div>
         {!info ? <Pill>Checking…</Pill> : !info.available ? <Pill>Not set up yet</Pill>
           : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
@@ -100,7 +124,15 @@ export function MailboxCard() {
       {connected ? <p className="text-[12.5px]">Connected mailbox: <b className="break-all">{c?.mailbox_email ?? "address not shown"}</b>{c?.last_event_at ? <span className="text-muted"> · last new email {when(c.last_event_at)}</span> : null}</p> : null}
       {info?.available && isAdmin ? (
         <div className="flex flex-wrap items-center gap-2">
-          {!connected ? <Button disabled={busy !== ""} onClick={() => void connect()}>{busy === "opening" ? "Opening…" : busy === "checking" ? "Checking…" : c?.status === "failed" ? "Reconnect Gmail" : "Connect Gmail"}</Button> : null}
+          {!connected && (info.providers?.length ?? 0) > 1 ? (
+            <fieldset className="flex flex-wrap items-center gap-3 text-[12.5px]">
+              <legend className="sr-only">Mailbox type</legend>
+              {info.providers!.map((k) => (
+                <label key={k} className="flex min-h-11 items-center gap-1.5"><input type="radio" name="mail-kind" checked={kind === k} onChange={() => setKind(k)} disabled={busy !== ""} /> {KIND_NAME[k]}</label>
+              ))}
+            </fieldset>
+          ) : null}
+          {!connected ? <Button disabled={busy !== ""} onClick={() => void connect()}>{busy === "opening" ? "Opening…" : busy === "checking" ? "Checking…" : `${c?.status === "failed" ? "Reconnect" : "Connect"} ${KIND_NAME[kind]}`}</Button> : null}
           {connected ? <Button variant="ghost" disabled={busy !== ""} onClick={() => void check()}>{busy === "checking" ? "Checking…" : "Check the connection"}</Button> : null}
           {connected && !confirmOff ? <Button ref={offRef} variant="ghost" disabled={busy !== ""} onClick={() => setConfirmOff(true)}>Disconnect</Button> : null}
           {confirmOff ? (
@@ -112,7 +144,7 @@ export function MailboxCard() {
           ) : null}
         </div>
       ) : info?.available && !isAdmin ? <p className="text-[12px] text-dim">Only an Admin can connect or disconnect the mailbox.</p> : null}
-      {info?.available && !connected && isAdmin ? <p className="text-[11px] text-dim">Google's sign-in screen shows "Composio", the service NoChase uses to read the mailbox. Use the business mailbox your reminders reply to.</p> : null}
+      {info?.available && !connected && isAdmin ? <p className="text-[11px] text-dim">{kind === "outlook" ? "Microsoft's" : "Google's"} sign-in screen shows "Composio", the service NoChase uses to read the mailbox. Use the business mailbox your reminders reply to.</p> : null}
       {alerts ? <p role="status" className={alerts === "on" ? "text-[12px] text-ok" : "text-[12px] font-semibold text-accent2"}>New-email alerts: {alerts === "on" ? "on (new client emails appear under Replies within about 2 minutes)" : alerts}</p> : null}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
     </li>
@@ -128,11 +160,11 @@ export function ClientEmails({ customerId }: { customerId: string }) {
 }
 
 function ClientEmailsList({ customerId }: { customerId: string }) {
-  const [data, setData] = useState<{ state: string; mailbox_email?: string | null; emails: MailItem[] } | null>(null);
+  const [data, setData] = useState<{ state: string; mailbox_email?: string | null; provider?: string; emails: MailItem[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
-    api<{ state: string; mailbox_email?: string | null; emails: MailItem[] }>(`/clients/${customerId}/emails`).then(setData).catch((e) => setError(errText(e, "Could not load emails.")));
+    api<{ state: string; mailbox_email?: string | null; provider?: string; emails: MailItem[] }>(`/clients/${customerId}/emails`).then(setData).catch((e) => setError(errText(e, "Could not load emails.")));
   }, [customerId]);
   useEffect(() => { load(); }, [load]);
   return (
@@ -141,13 +173,13 @@ function ClientEmailsList({ customerId }: { customerId: string }) {
       {error ? <div className="flex flex-col gap-2"><ErrorNote>{error}</ErrorNote><Button variant="ghost" className="self-start px-3 py-1.5 text-xs" onClick={load}>Try again</Button></div> : null}
       {!data && !error ? <p role="status" className="text-[12.5px] text-muted">Loading emails…</p> : null}
       {data?.state === "off" ? <p className="text-[12.5px] text-muted">Email isn't set up for NoChase yet.</p> : null}
-      {data?.state === "not_connected" ? <p className="text-[12.5px] text-muted">No mailbox connected. An Admin can connect Gmail in Settings &gt; Integrations to see this client's emails here.</p> : null}
+      {data?.state === "not_connected" ? <p className="text-[12.5px] text-muted">No mailbox connected. An Admin can connect Gmail or Outlook in Settings &gt; Integrations to see this client's emails here.</p> : null}
       {data?.state === "no_contact_email" ? <p className="text-[12.5px] text-muted">This client has no email address to look for.</p> : null}
       {data?.state === "ok" && !data.emails.length ? <p className="text-[12.5px] text-muted">No emails with this client in the last 90 days.</p> : null}
       {data?.state === "ok" && data.emails.length ? (
         <ul className="flex flex-col">
           {data.emails.map((m) => {
-            const link = gmailLink(data.mailbox_email ?? null, m.threadId);
+            const link = data.provider === "outlook" ? null : gmailLink(data.mailbox_email ?? null, m.threadId); // Outlook: read here (no stable web link)
             return (
               <li key={m.id} className="border-t border-line py-2.5 first:border-t-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
