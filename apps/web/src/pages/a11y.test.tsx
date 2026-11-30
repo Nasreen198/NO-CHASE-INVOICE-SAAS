@@ -101,13 +101,18 @@ const clientDetail = { client: { id: "c1", name: "Harbor Logistics" }, today: "2
 const mailConn = { available: true, connection: { provider: "gmail", mailbox_email: "billing@lumen.example.com", status: "connected", connected_at: "2026-11-30 09:00:00+00", last_event_at: null } };
 const mailNew = { emails: [{ id: "mm1", customer_id: "c1", customer_name: "Acme Studio", from_email: "ap@acme.example.com", received_at: "2026-11-30 10:00:00+00", thread_id: "t1" }] };
 const clientEmails = { state: "ok", mailbox_email: "billing@lumen.example.com", emails: [{ id: "g1", threadId: "t1", from: "AP Team <ap@acme.example.com>", to: "billing@lumen.example.com", subject: "Re: invoice NC-1003", date: "2026-11-29T10:00:00Z", preview: "We will pay on Friday." }] };
+// M11: the accounting tool (sample data; nothing reaches Composio or QuickBooks)
+const booksConn = { available: ["quickbooks"], connection: { provider: "quickbooks", org_name: "Sandbox Company_US_1", status: "connected", connected_at: "2026-11-30 09:00:00+00" },
+  runs: [{ id: "s2", provider: "quickbooks", trigger: "manual", status: "partial", started_at: "2026-11-30 10:00:00+00", finished_at: "2026-11-30 10:00:05+00", customers_added: 2, invoices_added: 3, invoices_updated: 1, invoices_voided: 0, payments_recorded: 2,
+    problems: [{ kind: "invoice", ref: "1041", reason: "No currency" }], error: null },
+    { id: "s1", provider: "quickbooks", trigger: "daily", status: "failed", started_at: "2026-11-29 01:30:00+00", finished_at: null, customers_added: 0, invoices_added: 0, invoices_updated: 0, invoices_voided: 0, payments_recorded: 0, problems: [], error: "QuickBooks answered 500" }] };
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
+  api: vi.fn(async (path: string) => (path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
     : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
@@ -280,6 +285,19 @@ describe("M1-T13 accessibility (axe-core)", () => {
     await findByText(/billing@lumen\.example\.com/);
     await findByText("Re: invoice NC-1003");
     await findByText(/New emails from clients \(1\)/);
+    expect(await violations(container)).toEqual([]);
+    unmount();
+  }, 30_000);
+
+  // M11-T09: the accounting card (connected, last sync, problems, recent syncs)
+  it("M11-T09: accounting card has no violations and shows the last sync and its problems", async () => {
+    const { AccountingCard, runSummary } = await import("../components/Accounting");
+    const { container, findByText, getByText, unmount } = render(<MemoryRouter><ul><AccountingCard /></ul></MemoryRouter>);
+    await findByText("Sandbox Company_US_1");
+    expect(container.textContent).toMatch(/last sync .*3 new invoices, 1 invoice updated, 2 payments recorded, 2 new clients/);
+    getByText(/1 item couldn't come in from the last sync/);
+    getByText("Sync now");
+    expect(runSummary({ ...booksConn.runs[0]!, invoices_added: 0, invoices_updated: 0, payments_recorded: 0, customers_added: 0 } as never)).toBe("No changes");
     expect(await violations(container)).toEqual([]);
     unmount();
   }, 30_000);

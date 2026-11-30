@@ -134,7 +134,8 @@ export interface InvoiceDetail extends InvoiceRow {
   contact: { id: string; name: string | null; email: string | null; opted_out: boolean; opted_out_at: string | null } | null;
   timeline: Array<{ at: string; text: string; by: string | null; reason: string | null }>;
   // M9: invoices made in NoChase
-  source?: "import" | "created";
+  source?: "import" | "created" | "sync";
+  external_provider?: "quickbooks" | "xero" | "zoho_books" | null;
   subtotal_minor?: string | null; tax_rate?: string | null; tax_minor?: string | null;
   notes?: string | null; issued_at?: string | null; voided_reason?: string | null; customer_address?: string | null;
   lines?: InvoiceLine[];

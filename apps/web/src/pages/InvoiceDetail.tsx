@@ -202,6 +202,12 @@ export function InvoiceDetail() {
         </div>
       </Panel>
 
+      {d.external_provider ? (
+        <p className="rounded-[var(--radius-panel)] bg-panel px-4 py-3 text-[12.5px] text-muted">
+          From <b className="text-ink">{{ quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" }[d.external_provider]}</b>: amount, dates and payments follow your books.
+          Change them there; NoChase picks the change up at the next sync.
+        </p>
+      ) : null}
       {d.source === "created" ? (
         <CreatedInvoice d={d} canWrite={canWrite} action={action} open={open} onCancel={() => setAction(null)} reload={load} onNotice={setNotice}
           onDiscarded={() => nav("/invoices")} />

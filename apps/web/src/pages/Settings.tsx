@@ -13,6 +13,7 @@ import { Team } from "./Team";
 import { Audit } from "./Audit";
 import { Ops } from "./Ops";
 import { MailboxCard } from "../components/Mailbox";
+import { AccountingCard } from "../components/Accounting";
 
 const selectClass =
   "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
@@ -292,10 +293,9 @@ function Row({ title, text, children }: { title: string; text: string; children:
   );
 }
 
-/** What can be connected, and what is coming (D60). Nothing here connects yet. */
+/** What can be connected (D60): the mailbox (M10), the accounting tool (M11), and what is on hold. */
 function Integrations() {
   const items: Array<{ name: string; what: string; state: ReactNode }> = [
-    { name: "Xero, QuickBooks and Zoho Books", what: "Bring invoices and payments in automatically instead of uploading CSV files.", state: <Pill>Coming in M11</Pill> },
     { name: "WhatsApp", what: "Send reminders and receive replies on WhatsApp.", state: <Pill tone="warn">On hold</Pill> },
     { name: "Exchange rates", what: "Daily rates for the dashboard's totals in your home currency. Rates by Exchange Rate API.", state: <Pill tone="ok">On</Pill> },
   ];
@@ -304,6 +304,7 @@ function Integrations() {
       <PanelTitle>Integrations</PanelTitle>
       <ul className="flex flex-col">
         <MailboxCard />
+        <AccountingCard />
         {items.map((i) => (
           <li key={i.name} className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0">
             <div className="min-w-0 max-w-xl"><p className="text-[13px] font-semibold">{i.name}</p><p className="text-[12px] text-muted">{i.what}</p></div>
