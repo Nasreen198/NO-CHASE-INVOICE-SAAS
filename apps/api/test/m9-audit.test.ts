@@ -22,7 +22,7 @@ type J = any;
 const call = (u: U, method: "GET" | "POST" | "PATCH" | "DELETE", url: string, payload?: unknown) =>
   app.inject({ method, url, headers: { authorization: `Bearer ${u.token}` }, ...(payload === undefined ? {} : { payload: payload as object }) });
 const body = (extra: Record<string, unknown> = {}) => ({
-  new_client: { name: `Client ${Math.random().toString(36).slice(2, 8)}`, email: "ap@client.example.com" },
+  new_client: { name: `Client ${Math.random().toString(36).slice(2, 8)}`, email: "ap@client.example.com", contact_name: "AP Team", phone: "+919876543210" },
   currency: "INR", issue_date: today, terms_days: 30, tax_rate: "18", lines: [{ description: "Work", quantity: "1", unit_price: "1000.00" }], ...extra,
 });
 

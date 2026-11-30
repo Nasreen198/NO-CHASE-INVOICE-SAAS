@@ -94,7 +94,7 @@ export function AccountingCard() {
   async function connect() {
     setBusy("opening"); setError(null); setNotice(null);
     try {
-      const r = await api<{ redirect_url: string }>("/accounting/connect", { method: "POST", body: JSON.stringify({ provider: choice }) });
+      const r = await api<{ redirect_url: string }>("/accounting/connect", { method: "POST", body: { provider: choice } });
       if (!composioUrl(r.redirect_url)) throw new Error("Unexpected sign-in address.");
       window.location.assign(r.redirect_url);
     } catch (e) { setError(errText(e, "Could not start the connection.")); setBusy(""); }

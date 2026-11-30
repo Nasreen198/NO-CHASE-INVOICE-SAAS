@@ -112,7 +112,7 @@ vi.mock("../auth/AuthProvider", () => ({
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
+  api: vi.fn(async (path: string) => (path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
     : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
@@ -258,13 +258,14 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const { container, findByLabelText, unmount } = render(
       <MemoryRouter initialEntries={["/invoices/new"]}><Routes><Route element={<AppShell />}><Route path="invoices/new" element={<InvoiceForm />} /></Route></Routes></MemoryRouter>);
     const q = within(container);
-    await findByLabelText("Line 1: description");
+    await findByLabelText("Line 1: service");
+    await q.findByRole("option", { name: "Website design" });
     expect(q.getByLabelText("Line 1: Qty")).toBeTruthy();
     expect(q.getByLabelText("Line 1: Unit price")).toBeTruthy();
     expect(q.getByText(/No bank, card or UPI details/)).toBeTruthy();
     // live totals: 2.5 x 2,000.00 + 18% (V9-W6)
     const type = (label: string, v: string) => fireEvent.change(q.getByLabelText(label), { target: { value: v } });
-    type("Line 1: description", "Support");
+    type("Line 1: service", "Support");
     type("Line 1: Qty", "2.5");
     type("Line 1: Unit price", "2000.00");
     type("Tax rate (%)", "18");

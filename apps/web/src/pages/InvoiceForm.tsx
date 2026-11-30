@@ -9,12 +9,14 @@ import { ISO_CURRENCIES } from "../lib/currencies";
 import { formatMoney } from "../lib/money";
 import { lineTotal, minorToInput, priceMinor, quantityMilli, rateHundredths, taxOf, trimQty } from "../lib/invoiceMath";
 import { todayIn } from "./Invoices";
+import { DIAL_CODES, defaultDialIso, EMAIL_OK, toE164 } from "../lib/dialCodes";
 
 const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
 const areaClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
 interface Client { id: string; name: string; email: string | null }
-interface Line { description: string; quantity: string; unit_price: string }
+interface Line { description: string; quantity: string; unit_price: string; other?: boolean }
 const blankLine = (): Line => ({ description: "", quantity: "1", unit_price: "" });
+const OTHER = "__other__";
 
 /**
  * M9 (D63, D64): make or edit a DRAFT invoice. Lines + one tax rate; the totals update while typing (the API
@@ -29,7 +31,8 @@ export function InvoiceForm() {
   const [clients, setClients] = useState<Client[] | null>(null);
   const [clientMode, setClientMode] = useState<"existing" | "new">("existing");
   const [customerId, setCustomerId] = useState("");
-  const [nc, setNc] = useState({ name: "", contact_name: "", email: "", address: "" });
+  const [nc, setNc] = useState({ name: "", contact_name: "", email: "", phone: "", dial: defaultDialIso(home), address: "" });
+  const [services, setServices] = useState<string[] | null>(null);
   const [currency, setCurrency] = useState(home);
   const [issueDate, setIssueDate] = useState(todayIn(me?.business?.time_zone));
   const [dueMode, setDueMode] = useState<"terms" | "date">("terms");
@@ -45,6 +48,8 @@ export function InvoiceForm() {
   const [loaded, setLoaded] = useState(!editing);
 
   useEffect(() => {
+    // the business's services (Settings > Services, D72): lines pick from it, or "Other" to type anything else
+    api<{ services: Array<{ name: string }> }>("/services").then((r) => setServices(r.services.map((s) => s.name))).catch(() => setServices([]));
     api<{ clients: Client[] }>("/clients").then((r) => {
       setClients(r.clients);
       if (!editing && r.clients.length === 0) setClientMode("new");
@@ -86,13 +91,20 @@ export function InvoiceForm() {
     e.preventDefault();
     setError(null);
     if (clientMode === "existing" && !customerId) { setError("Choose a client, or add a new one."); return; }
+    let phone: string | null = null;
+    if (clientMode === "new") {
+      phone = toE164(nc.dial, nc.phone);
+      if (!phone) { setError("Enter the contact number without the country code (choose the code from the list), e.g. 98765 43210."); return; }
+      if (!EMAIL_OK.test(nc.email.trim())) { setError("Enter a valid email, like name@company.com."); return; }
+    }
+    if (lines.some((l) => !l.description.trim())) { setError("Choose a service for every line, or pick Other and type it."); return; }
     const body: Record<string, unknown> = {
       currency, issue_date: issueDate, tax_rate: rate.trim() || "0", po_number: po || null, notes: notes || null,
       invoice_number: number || null,
       lines: lines.map((l) => ({ description: l.description, quantity: l.quantity, unit_price: l.unit_price })),
       ...(dueMode === "terms" ? { terms_days: Number(terms) } : { due_date: dueDate }),
       ...(clientMode === "existing" ? { customer_id: customerId }
-        : { new_client: { name: nc.name, email: nc.email, contact_name: nc.contact_name || undefined, address: nc.address || undefined } }),
+        : { new_client: { name: nc.name, email: nc.email.trim(), contact_name: nc.contact_name, phone, address: nc.address || undefined } }),
     };
     setBusy(true);
     try {
@@ -131,9 +143,24 @@ export function InvoiceForm() {
               </select>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
-                <Field label="Client name" htmlFor="nc-name"><Input id="nc-name" required maxLength={200} value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} /></Field>
-                <Field label="Billing email" htmlFor="nc-email" hint="Reminders go here (test inboxes only in the demo)."><Input id="nc-email" type="email" required maxLength={254} value={nc.email} onChange={(e) => setNc({ ...nc, email: e.target.value })} /></Field>
-                <Field label="Contact name (optional)" htmlFor="nc-contact"><Input id="nc-contact" maxLength={200} value={nc.contact_name} onChange={(e) => setNc({ ...nc, contact_name: e.target.value })} /></Field>
+                {/* D72 (Nasreen, 2026-11-30): company, the person, a phone (WhatsApp later) and an email are all needed */}
+                <Field label="Client company" htmlFor="nc-name"><Input id="nc-name" required maxLength={200} autoComplete="organization" value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} /></Field>
+                <Field label="Client name" htmlFor="nc-contact" hint="The person you deal with."><Input id="nc-contact" required maxLength={200} autoComplete="name" value={nc.contact_name} onChange={(e) => setNc({ ...nc, contact_name: e.target.value })} /></Field>
+                <Field label="Contact number" htmlFor="nc-phone" hint="Used for WhatsApp later.">
+                  <div className="flex gap-2">
+                    <select aria-label="Country code" className={`${selectClass.replace("w-full ", "")} w-[112px] shrink-0 sm:w-[150px]`} value={nc.dial} onChange={(e) => setNc({ ...nc, dial: e.target.value })}>
+                      {DIAL_CODES.map((d) => <option key={d.iso} value={d.iso}>+{d.dial} {d.name}</option>)}
+                    </select>
+                    <Input id="nc-phone" className="min-w-0 flex-1" required type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} placeholder="98765 43210" value={nc.phone}
+                      aria-invalid={nc.phone !== "" && !toE164(nc.dial, nc.phone)} onChange={(e) => setNc({ ...nc, phone: e.target.value })} />
+                  </div>
+                </Field>
+                <Field label="Email" htmlFor="nc-email" hint="Reminders go here (test inboxes only in the demo).">
+                  <Input id="nc-email" type="email" required maxLength={254} autoComplete="email" value={nc.email}
+                    aria-invalid={nc.email !== "" && !EMAIL_OK.test(nc.email.trim())} aria-describedby={nc.email !== "" && !EMAIL_OK.test(nc.email.trim()) ? "nc-email-bad" : undefined}
+                    onChange={(e) => setNc({ ...nc, email: e.target.value })} />
+                  {nc.email !== "" && !EMAIL_OK.test(nc.email.trim()) ? <span id="nc-email-bad" className="text-[11.5px] font-semibold text-accent2">Check the email, like name@company.com</span> : null}
+                </Field>
                 <Field label="Client address (optional)" htmlFor="nc-address"><Input id="nc-address" maxLength={500} value={nc.address} onChange={(e) => setNc({ ...nc, address: e.target.value })} /></Field>
               </div>
             )}
@@ -166,7 +193,23 @@ export function InvoiceForm() {
         <ol className="flex flex-col gap-3">
           {lines.map((l, i) => (
             <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl bg-card p-3 sm:grid-cols-[minmax(0,1fr)_90px_140px_120px_auto] sm:items-end">
-              <Field label={`Line ${i + 1}: description`} htmlFor={`l-d-${i}`}><Input id={`l-d-${i}`} required maxLength={500} value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} /></Field>
+              <Field label={`Line ${i + 1}: service`} htmlFor={`l-d-${i}`}>
+                {(() => {
+                  const list = services ?? [];
+                  const typed = l.other || (l.description !== "" && !list.includes(l.description));
+                  return (
+                    <div className="flex flex-col gap-1.5">
+                      <select id={`l-d-${i}`} className={selectClass} value={typed ? OTHER : l.description} required
+                        onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? (e.target.value === OTHER ? { ...x, other: true, description: list.includes(x.description) ? "" : x.description } : { ...x, other: false, description: e.target.value }) : x)))}>
+                        <option value="">{services === null ? "Loading services…" : "Choose a service"}</option>
+                        {list.map((s) => <option key={s} value={s}>{s}</option>)}
+                        <option value={OTHER}>Other (type it)</option>
+                      </select>
+                      {typed ? <Input aria-label={`Line ${i + 1}: other service`} required maxLength={500} placeholder="Describe the work" value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} /> : null}
+                    </div>
+                  );
+                })()}
+              </Field>
               <div className="row-span-2 self-end sm:order-last sm:row-span-1">
                 <button type="button" aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
                   className="grid h-10 w-10 place-items-center rounded-lg text-muted hover:bg-card2 hover:text-ink disabled:opacity-40"><Trash2 size={16} /></button>

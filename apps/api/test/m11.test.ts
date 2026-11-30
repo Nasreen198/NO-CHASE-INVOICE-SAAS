@@ -125,7 +125,7 @@ describe("M11-T01: connect, status, disconnect", () => {
 
 describe("M11-T02..T05: syncing the books", () => {
   it("first sync: clients, open invoices, payments; CSV invoice linked; NoChase invoice protected; problems listed", async () => {
-    const made = await call(admin, "POST", "/invoices", { new_client: { name: "Made Here Ltd", email: "ap@made.example.com" }, invoice_number: "2001",
+    const made = await call(admin, "POST", "/invoices", { new_client: { name: "Made Here Ltd", email: "ap@made.example.com", contact_name: "Mia", phone: "+15555550100" }, invoice_number: "2001",
       currency: "USD", issue_date: "2026-11-01", terms_days: 30, tax_rate: "0", lines: [{ description: "Work", quantity: "1", unit_price: "50.00" }] });
     expect(made.statusCode).toBe(201);
     books.invoices = [

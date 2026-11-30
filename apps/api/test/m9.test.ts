@@ -24,7 +24,7 @@ const call = (u: U, method: "GET" | "POST" | "PATCH" | "DELETE", url: string, pa
   app.inject({ method, url, headers: { authorization: `Bearer ${u.token}` }, ...(payload === undefined ? {} : { payload: payload as object }) });
 const days = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const draft = (extra: Record<string, unknown> = {}) => ({
-  new_client: { name: `Lumen ${Math.random().toString(36).slice(2, 8)}`, email: "ap@lumen.example.com", contact_name: "AP Team", address: "4 Marine Drive" },
+  new_client: { name: `Lumen ${Math.random().toString(36).slice(2, 8)}`, email: "ap@lumen.example.com", contact_name: "AP Team", phone: "+91 98765 43210", address: "4 Marine Drive" },
   currency: "INR", issue_date: today, terms_days: 30, tax_rate: "18", po_number: "PO-1", notes: "Thanks",
   lines: [{ description: "Design", quantity: "1", unit_price: "40000.00" }, { description: "Pages", quantity: "5", unit_price: "6000.00" }, { description: "Support", quantity: "2.5", unit_price: "2000.00" }],
   ...extra,
@@ -189,7 +189,8 @@ describe("M9: validation and other currencies", () => {
     [{ terms_days: undefined, due_date: undefined }, /due date or payment terms/],
     [{ due_date: "2020-01-01", terms_days: undefined }, /before the issue date/],
     [{ currency: "JPY", lines: [{ description: "x", quantity: "1", unit_price: "1.50" }] }, /no decimals/],
-    [{ new_client: { name: "No Mail Co" } }, /billing email/],
+    [{ new_client: { name: "No Mail Co" } }, /Client name is required/],
+    [{ new_client: { name: "No Mail Co", contact_name: "Ravi", phone: "+919876543210" } }, /Email is required/],
     [{ lines: [{ description: "x", quantity: "1", unit_price: "0" }] }, /more than zero/],
   ])("refuses %j", async (extra, msg) => {
     const r = await call(admin, "POST", "/invoices", draft(extra as Record<string, unknown>));
