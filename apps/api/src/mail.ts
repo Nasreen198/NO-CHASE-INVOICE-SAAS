@@ -34,6 +34,11 @@ export interface MailProvider {
 }
 export interface MailConfig { provider: MailProvider | null; webhookSecret: string | null; appUrl: string | null }
 
+/** A refusal from the mailbox service: its HTTP status and, for set-up calls only, its own short error text. */
+export class MailServiceError extends Error {
+  constructor(public status: number, public reason: string | null) { super(`mailbox service answered ${status}`); }
+}
+
 const BASE = "https://backend.composio.dev/api/v3.1";
 const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 /** "Priya <ap@acme.example.com>" → "ap@acme.example.com" */
@@ -71,7 +76,16 @@ export class ComposioMail implements MailProvider {
       body: body ? JSON.stringify(body) : undefined,
     });
     const text = await res.text();
-    if (!res.ok) throw new Error(`mailbox service answered ${res.status}`); // no body in the message: it may hold mail data
+    if (!res.ok) {
+      // Only Composio's own error code/message is kept (never the body as a whole: on mail calls it may hold mail data).
+      let reason: string | null = null;
+      try {
+        const j = JSON.parse(text) as Record<string, unknown>;
+        const e = (j.error && typeof j.error === "object" ? j.error : j) as Record<string, unknown>;
+        reason = [str(e.code ?? e.slug ?? e.error_code), str(e.message ?? j.message)].filter(Boolean).join(": ").slice(0, 200) || null;
+      } catch { /* not JSON */ }
+      throw new MailServiceError(res.status, reason);
+    }
     try { return text ? JSON.parse(text) as Record<string, unknown> : {}; } catch { throw new Error("mailbox service sent an unexpected answer"); }
   }
   private async tool(slug: string, connectedAccountId: string, businessId: string, args: Record<string, unknown>) {

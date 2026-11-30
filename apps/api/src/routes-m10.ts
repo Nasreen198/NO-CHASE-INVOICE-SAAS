@@ -10,7 +10,7 @@ import type { Db, Tx } from "./db.js";
 import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { notFoundLogged } from "./routes-m2.js";
-import { readNewMailEvent, verifyWebhook, type MailConfig } from "./mail.js";
+import { MailServiceError, readNewMailEvent, verifyWebhook, type MailConfig } from "./mail.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -66,7 +66,13 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       let link: { redirectUrl: string; connectedAccountId: string };
       try {
         link = await mail.provider.connectLink(mm.businessId, `${mail.appUrl.replace(/\/$/, "")}/settings/integrations?mail=back`);
-      } catch { throw mailDown(); }
+      } catch (e) {
+        // Set-up only: show the service's own reason so a wrong setting can be found (it carries no mail data or keys).
+        if (e instanceof MailServiceError) {
+          throw new ApiError(502, "mail_unavailable", `The mailbox service refused to start the connection (${e.status}${e.reason ? `: ${e.reason}` : ""}).`, { provider_status: e.status });
+        }
+        throw mailDown();
+      }
       await tx.query(
         `insert into public.mail_connections (business_id, provider, connected_account_id, status, connected_by)
          values ($1, 'gmail', $2, 'pending', $3)
@@ -86,7 +92,10 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       const c = await connection(tx, mm.businessId);
       if (!c || c.status === "disconnected") throw conflict("not_started", "Start with Connect Gmail.");
       let s: { active: boolean; email: string | null };
-      try { s = await mail.provider.connectionStatus(c.connected_account_id, mm.businessId); } catch { throw mailDown(); }
+      try { s = await mail.provider.connectionStatus(c.connected_account_id, mm.businessId); } catch (e) {
+        if (e instanceof MailServiceError) throw new ApiError(502, "mail_unavailable", `The mailbox service couldn't confirm the connection (${e.status}${e.reason ? `: ${e.reason}` : ""}).`, { provider_status: e.status });
+        throw mailDown();
+      }
       const status = s.active ? "connected" : "failed";
       await tx.query("update public.mail_connections set status = $2, mailbox_email = $3, connected_at = case when $2 = 'connected' then now() else connected_at end where business_id = $1",
         [mm.businessId, status, s.email]);
