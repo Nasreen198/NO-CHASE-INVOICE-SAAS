@@ -163,7 +163,7 @@ export function Dashboard() {
         </div>
       ) : null}
       <div className="grid grid-cols-1 gap-2.5 min-[520px]:grid-cols-2 lg:grid-cols-4">
-        <Kpi title={`Outstanding (${conv ? `in ${home}` : cur})`} value={data ? `${approx}${fmt(homeTotal, cur, figExp)}` : "–"}
+        <Kpi title={`Outstanding (${conv ? `in ${home}` : cur})`} value={data ? `${approx}${fmt(homeTotal, cur, figExp)}` : "–"} valueClass="text-due"
           note={!data ? errors.outstanding ?? "Loading…" : conv ? `${conv.invoices} invoice${conv.invoices === 1 ? "" : "s"}${ownTotals.length > 1 ? ` in ${ownTotals.length} currencies` : ""}`
             : `${homeRow?.invoices ?? 0} invoice${homeRow?.invoices === 1 ? "" : "s"}${others ? ` · ${others} other currenc${others === 1 ? "y" : "ies"} (switch above)` : ""}`}
           extra={conv && ownTotals.length > 1 ? (
@@ -415,7 +415,7 @@ function Kpi({ title, value, note, side, valueClass, extra }: { title: string; v
     // Titles line up at the top of every box, whatever is under them (Nasreen, 2026-11-29); the small chart sits bottom-right.
     <Panel className="flex items-start justify-between gap-2.5 px-4 py-3.5">
       <div className="min-w-0">
-        <p className="flex items-center gap-1.5 text-[12px] font-semibold text-ink"><span aria-hidden className="h-3 w-1 shrink-0 rounded-full bg-accent" />{title}</p>
+        <p className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />{title}</p>
         <p className={cn("mt-1 whitespace-nowrap font-semibold tracking-tight", value.length > 13 ? "text-[17px]" : value.length > 10 ? "text-[19px]" : "text-[22px]", valueClass)} title={value}>{value}</p>
         <p className="mt-0.5 text-[11px] text-muted">{note}</p>
         {extra}

@@ -135,6 +135,13 @@ export function ThemeSwitch() {
 }
 
 interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number; className?: string }>; ready: boolean }
+/** The header title of a page other than the dashboard. */
+function pageTitle(pathname: string): string {
+  const first = `/${pathname.split("/")[1] ?? ""}`;
+  const found = [...NAV, ...IMPORTS, { to: "/settings", label: "Settings" }, { to: "/audit", label: "Audit log" }, { to: "/team", label: "Team" }, { to: "/ops", label: "NoChase health" }]
+    .find((n) => n.to === first);
+  return found?.label ?? "NoChase";
+}
 const IMPORTS: NavItem[] = [
   { to: "/import", label: "Import invoices", icon: Upload, ready: true },
   { to: "/payments", label: "Import payments", icon: CreditCard, ready: true },
@@ -303,7 +310,8 @@ export function AppShell() {
       <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5" inert={overlay || undefined}>
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 md:flex-nowrap md:px-5">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[17px] font-semibold">{greeting(me?.business?.time_zone, personName(session))}</h1>
+            {/* "Good Morning" only on the dashboard (Nasreen, 2026-11-30); other pages show their name */}
+            <h1 className="truncate text-[17px] font-semibold">{pathname === "/" ? greeting(me?.business?.time_zone, personName(session)) : pageTitle(pathname)}</h1>
             <p className="truncate text-xs text-muted">
               {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" \u00b7 ")}
             </p>

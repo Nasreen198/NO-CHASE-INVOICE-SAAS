@@ -34,8 +34,12 @@ export const HANDLERS: Record<string, JobHandler> = {
       const runId = typeof _payload.run_id === "string" ? _payload.run_id : null;
       const after = typeof _payload.after === "string" ? _payload.after : null;
       const trigger = _payload.trigger === "manual" ? "manual" : "schedule";
-      await withUser(ctx.db, { sub: actor, role: "authenticated" }, (tx) =>
-        runDaily(tx, ctx.businessId!, actor, trigger, runId && after ? { runId, after } : undefined));
+      await withUser(ctx.db, { sub: actor, role: "authenticated" }, async (tx) => {
+        // M11: the books first. While this business's accounting sync runs, the check waits (retried later, V11-A6).
+        const { rowCount } = await tx.query("select 1 from public.sync_runs where business_id = $1 and status = 'running' and started_at > now() - interval '30 minutes'", [ctx.businessId]);
+        if (rowCount) throw new Error("waiting for the accounting sync to finish");
+        return runDaily(tx, ctx.businessId!, actor, trigger, runId && after ? { runId, after } : undefined);
+      });
     } catch (e) {
       // Another run for this business is going right now (e.g. "Run it now"): it does the same work, so this one is done.
       if (e instanceof ApiError && e.code === "already_running") return;
@@ -88,7 +92,7 @@ export async function runJobs(db: Db, opts: { max?: number; visibilitySeconds?: 
   for (let i = 0; i < max; i++) {
     // One job per claim, so each job's visibility timeout covers only its own run (V4b-01).
     const [job] = await q<{ msg_id: string; read_ct: number; name: string; payload: Record<string, unknown> }>(db,
-      "select msg_id::text, read_ct, name, payload from private.job_claim(1, $1)", [opts.visibilitySeconds ?? 120]);
+      "select msg_id::text, read_ct, name, payload from private.job_claim(1, $1)", [opts.visibilitySeconds ?? 300]); // longer than a sync (V11-A6)
     if (!job) break;
     out.claimed += 1;
     const businessId = typeof job.payload.business_id === "string" ? job.payload.business_id : null;
@@ -100,7 +104,8 @@ export async function runJobs(db: Db, opts: { max?: number; visibilitySeconds?: 
       out.done += 1;
       log(`job ${job.name} ${job.msg_id} done`);
       // A daily-check batch uses most of a request's CPU allowance: one per request; the next tick takes the next one.
-      if (job.name === "daily") break;
+      // An accounting sync (M11) reads the books for a while: also one per request.
+      if (job.name === "daily" || job.name === "accounting_sync") break;
     } catch (err) {
       // Only the error's first line is kept: handlers must not put customer data in error messages (V4b-05).
       const msg = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.slice(0, 300);

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Navigate, NavLink, useParams } from "react-router-dom";
-import { Activity, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
+import { Activity, Briefcase, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { personName, ThemeSwitch } from "../components/AppShell";
 import { supabase } from "../lib/supabase";
@@ -13,6 +13,8 @@ import { Team } from "./Team";
 import { Audit } from "./Audit";
 import { Ops } from "./Ops";
 import { MailboxCard } from "../components/Mailbox";
+import { AccountingCard } from "../components/Accounting";
+import { ServicesSettings } from "../components/Services";
 
 const selectClass =
   "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
@@ -25,11 +27,12 @@ const NUMBERS: Array<{ key: keyof S; label: string; min: number; max: number; hi
   { key: "escalation_after", label: "Escalate after (reminders)", min: 1, max: 10, hint: "Then a person takes over." },
 ];
 
-type SectionKey = "profile" | "business" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
+type SectionKey = "profile" | "business" | "services" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
 interface Section { key: SectionKey; label: string; hint: string; icon: typeof Building2; staffOnly?: boolean }
 const SECTIONS: Section[] = [
   { key: "profile", label: "Profile", hint: "Your name", icon: CircleUser },
   { key: "business", label: "Business", hint: "Name, time zone, home currency, reply-to", icon: Building2 },
+  { key: "services", label: "Services", hint: "What you invoice for", icon: Briefcase },
   { key: "rules", label: "Reminder rules", hint: "When NoChase may chase", icon: SlidersHorizontal },
   { key: "sending", label: "Sending", hint: "Kill switch", icon: Send },
   { key: "appearance", label: "Appearance", hint: "Theme and menu", icon: Palette },
@@ -48,18 +51,20 @@ export function SettingsArea() {
   if (!current) return <Navigate to="/settings/business" replace />;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 lg:grid-cols-[230px_minmax(0,1fr)]">
-      <Panel className="h-fit min-w-0 p-2 lg:sticky lg:top-2.5">
+      {/* Laptops: the menu stays put while the page scrolls. Phones and tablets: every section visible at once, in a grid
+          that wraps, never a sideways slider (Nasreen, 2026-11-30). */}
+      <Panel className="h-fit min-w-0 p-2 lg:sticky lg:top-2.5 lg:max-h-[calc(100dvh-20px)] lg:overflow-y-auto">
         <h2 className="px-2 pb-1.5 pt-1 text-xs font-medium text-muted">Settings</h2>
-        <nav aria-label="Settings sections" className="flex gap-1 overflow-x-auto lg:flex-col">
+        <nav aria-label="Settings sections" className="grid grid-cols-2 gap-1 min-[560px]:grid-cols-3 lg:flex lg:flex-col">
           {visible.map((s) => {
             const Icon = s.icon;
             return (
               <NavLink key={s.key} to={`/settings/${s.key}`}
-                className={({ isActive }) => cn("flex min-w-max items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-card hover:text-ink lg:min-w-0",
+                className={({ isActive }) => cn("flex min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] text-muted hover:bg-card hover:text-ink",
                   isActive && "bg-card2 font-semibold text-ink")}>
                 <Icon size={16} className="shrink-0" />
                 <span className="flex min-w-0 flex-col">
-                  <span>{s.label}</span>
+                  <span className="break-words">{s.label}</span>
                   <span className="hidden truncate text-[11px] font-normal text-dim lg:block">{s.hint}</span>
                 </span>
               </NavLink>
@@ -69,7 +74,7 @@ export function SettingsArea() {
       </Panel>
       <div className="min-w-0">
         {current.key === "team" ? <Team /> : current.key === "audit" ? <Audit /> : current.key === "health" ? <Ops />
-          : current.key === "profile" ? <Profile />
+          : current.key === "profile" ? <Profile /> : current.key === "services" ? <ServicesSettings />
           : current.key === "appearance" ? <Appearance /> : current.key === "integrations" ? <Integrations />
           : <BusinessSettings key={current.key} section={current.key} />}
       </div>
@@ -292,10 +297,9 @@ function Row({ title, text, children }: { title: string; text: string; children:
   );
 }
 
-/** What can be connected, and what is coming (D60). Nothing here connects yet. */
+/** What can be connected (D60): the mailbox (M10), the accounting tool (M11), and what is on hold. */
 function Integrations() {
   const items: Array<{ name: string; what: string; state: ReactNode }> = [
-    { name: "Xero, QuickBooks and Zoho Books", what: "Bring invoices and payments in automatically instead of uploading CSV files.", state: <Pill>Coming in M11</Pill> },
     { name: "WhatsApp", what: "Send reminders and receive replies on WhatsApp.", state: <Pill tone="warn">On hold</Pill> },
     { name: "Exchange rates", what: "Daily rates for the dashboard's totals in your home currency. Rates by Exchange Rate API.", state: <Pill tone="ok">On</Pill> },
   ];
@@ -304,6 +308,7 @@ function Integrations() {
       <PanelTitle>Integrations</PanelTitle>
       <ul className="flex flex-col">
         <MailboxCard />
+        <AccountingCard />
         {items.map((i) => (
           <li key={i.name} className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0">
             <div className="min-w-0 max-w-xl"><p className="text-[13px] font-semibold">{i.name}</p><p className="text-[12px] text-muted">{i.what}</p></div>

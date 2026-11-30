@@ -24,7 +24,10 @@ export interface M9Helpers {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** A real-looking address: name@domain.tld, letters/digits/._%+'- before the @, a 2+ letter ending (D72). */
+export const EMAIL = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;
+/** A phone number with its country code, as stored on contacts (E.164). */
+export const PHONE = /^\+[1-9][0-9]{6,14}$/;
 const NUMBER = /^[A-Za-z0-9/_.-]{1,40}$/;
 const WRITE_LIMIT = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
 const bad = (message: string, field?: string) => new ApiError(400, "validation_failed", message, field ? { field } : undefined);
@@ -40,7 +43,7 @@ function idParam(req: FastifyRequest): string {
 /** The invoice body for create and edit. Every field is checked; unknown fields are refused. */
 interface InvoiceInput {
   customerId: string | null;
-  newClient: { name: string; contactName: string | null; email: string; address: string | null } | null;
+  newClient: { name: string; contactName: string; email: string; phone: string; address: string | null } | null;
   currency: string; exponent: number;
   issueDate: string; dueDate: string;
   poNumber: string | null; notes: string | null; invoiceNumber: string | null;
@@ -71,17 +74,20 @@ function readInvoice(req: FastifyRequest): InvoiceInput {
   if (b.new_client !== undefined && b.new_client !== null) {
     const nc = b.new_client as Record<string, unknown>;
     if (typeof nc !== "object" || Array.isArray(nc)) throw bad("new client: please check this value.", "new_client");
-    for (const k of Object.keys(nc)) if (!["name", "contact_name", "email", "address"].includes(k)) throw bad(`Unknown field: new_client.${k}.`, "new_client");
+    for (const k of Object.keys(nc)) if (!["name", "contact_name", "email", "phone", "address"].includes(k)) throw bad(`Unknown field: new_client.${k}.`, "new_client");
     const s = (k: string, max: number) => (typeof nc[k] === "string" && (nc[k] as string).trim() ? (nc[k] as string).trim().slice(0, max + 1) : null);
     const name = s("name", 200);
     const email = s("email", 254);
-    if (!name || name.length > 200) throw bad("Client name is required (at most 200 characters).", "new_client.name");
-    if (!email || email.length > 254 || !EMAIL.test(email)) throw bad("Client billing email is required and must be a valid email.", "new_client.email");
+    // A new client needs the company, a person, a phone (WhatsApp later) and an email (D72, Nasreen 2026-11-30).
+    if (!name || name.length > 200) throw bad("Client company is required (at most 200 characters).", "new_client.name");
     const contactName = s("contact_name", 200);
+    if (!contactName || contactName.length > 200) throw bad("Client name is required (at most 200 characters).", "new_client.contact_name");
+    const phone = s("phone", 20)?.replace(/[\s()-]/g, "") ?? null;
+    if (!phone || !PHONE.test(phone)) throw bad("Contact number is required, with its country code (for example +91 98765 43210).", "new_client.phone");
+    if (!email || email.length > 254 || !EMAIL.test(email)) throw bad("Email is required and must be a valid email, like name@company.com.", "new_client.email");
     const address = s("address", 500);
-    if ((contactName?.length ?? 0) > 200) throw bad("Contact name is too long.", "new_client.contact_name");
     if ((address?.length ?? 0) > 500) throw bad("Client address is too long.", "new_client.address");
-    newClient = { name, contactName, email: email.toLowerCase(), address };
+    newClient = { name, contactName, email: email.toLowerCase(), phone, address };
   }
   if (customerId && newClient) throw bad("Choose an existing client or add a new one, not both.", "customer_id");
   if (!customerId && !newClient) throw bad("Choose a client or add a new one.", "customer_id");
@@ -150,8 +156,8 @@ async function resolveClient(tx: Tx, input: InvoiceInput, mm: Membership, actor:
   const { rows } = await tx.query<{ id: string }>(
     "insert into public.customers (business_id, name, address) values ($1, $2, $3) returning id", [mm.businessId, c.name, c.address]);
   const id = rows[0]!.id;
-  await tx.query("insert into public.contacts (business_id, customer_id, name, email, is_billing) values ($1, $2, $3, $4, true)",
-    [mm.businessId, id, c.contactName, c.email]);
+  await tx.query("insert into public.contacts (business_id, customer_id, name, email, phone_e164, is_billing) values ($1, $2, $3, $4, $5, true)",
+    [mm.businessId, id, c.contactName, c.email, c.phone]);
   await writeAudit(tx, { businessId: mm.businessId, actor, entity: "customer", entityId: id, action: "created", after: { name: c.name, source: "invoice form" } });
   return id;
 }
@@ -183,6 +189,40 @@ async function linesForAudit(tx: Tx, invoiceId: string) {
 
 export function registerM9(app: FastifyInstance, h: M9Helpers) {
   const { asUser, requireRole } = h;
+
+  // ---- the business's services list (D72): every role reads it; Admins add and remove ----
+  app.get("/services", async (req) =>
+    asUser(req, async (tx, _user, m) => {
+      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const { rows } = await tx.query("select id, name from public.services where business_id = $1 order by lower(name)", [mm.businessId]);
+      return { services: rows };
+    }),
+  );
+  app.post("/services", WRITE_LIMIT, async (req, reply) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin"]);
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const name = typeof b.name === "string" ? b.name.trim().replace(/\s+/g, " ") : "";
+      if (!name || name.length > 200) throw bad("Service name is required (at most 200 characters).", "name");
+      const { rows: same } = await tx.query("select 1 from public.services where business_id = $1 and lower(btrim(name)) = lower($2)", [mm.businessId, name]);
+      if (same[0]) throw conflict("service_exists", `"${name}" is already in the list.`);
+      const { rows } = await tx.query<{ id: string }>("insert into public.services (business_id, name) values ($1, $2) returning id", [mm.businessId, name]);
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "service", entityId: rows[0]!.id, action: "service_added", after: { name } });
+      reply.status(201);
+      return { id: rows[0]!.id, name };
+    }),
+  );
+  app.delete("/services/:id", WRITE_LIMIT, async (req) =>
+    asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin"]);
+      const id = (req.params as Record<string, string>).id ?? "";
+      if (!UUID.test(id)) throw bad("Id: please check this value.", "id");
+      const { rows } = await tx.query<{ name: string }>("delete from public.services where id = $1 and business_id = $2 returning name", [id, mm.businessId]);
+      if (!rows[0]) throw new ApiError(404, "not_found", "That service isn't in the list.");
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "service", entityId: id, action: "service_removed", before: { name: rows[0].name } });
+      return { removed: true };
+    }),
+  );
 
   // The number the next new invoice would get (not reserved).
   app.get("/invoices/next-number", async (req) =>

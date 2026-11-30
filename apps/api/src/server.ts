@@ -6,6 +6,7 @@ import { runJobs } from "./jobs.js";
 import { emailConfigFromEnv } from "./email.js";
 import { aiConfigFromEnv } from "./ai.js";
 import { mailConfigFromEnv } from "./mail.js";
+import { accountingConfigFromEnv } from "./accounting.js";
 
 const config = loadConfig();
 const db = createPool(config.databaseUrl);
@@ -22,6 +23,7 @@ const app = await buildApp({
   email: emailConfigFromEnv((k) => process.env[k]),
   ai: aiConfigFromEnv((k) => process.env[k]), // OPENROUTER_API_KEY, OPENROUTER_MODEL
   mail: mailConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_GMAIL_AUTH_CONFIG_ID, COMPOSIO_WEBHOOK_SECRET, WEB_APP_URL
+  accounting: accountingConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, WEB_APP_URL (accounting sync is off without them)
 });
 
 // D17 guard: the API's own database login must not be able to bypass row-level security.

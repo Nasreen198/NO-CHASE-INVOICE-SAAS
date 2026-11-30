@@ -162,7 +162,7 @@ To confirm as **D68**:
 | V10-A6, A8..A11, W13..W17 | P4 | Link tenancy and dismissed links; address kept on re-check; body size; trigger slug; contact order; redirect host; busy label; long names; link size; spec wording | **Fixed** |
 | V10-A5 | P4 | Signed-in users can read Composio's connection id through the browser role | **Open:** useless without the API key; accepted |
 | V10-A7 | P4 | Forged "From" headers can create a marker | **Open:** a person confirms every email; accepted |
-| V10-S1 | P3 | Composio's default Gmail sign-in asks for more access than needed | **Open:** before real customers (D69 to plan) |
+| V10-S1 | P3 | Composio's default Gmail sign-in asks for more access than needed | **Open:** before real customers |
 | V10-T06 | — | AI suggestion on an email | **Not run:** no AI key |
 
 ## Issues Fixed

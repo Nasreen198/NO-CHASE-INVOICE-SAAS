@@ -29,6 +29,7 @@
   --color-c3: #f2a900;
   --color-c4: #d9731a;
   --color-c5: #b3261e;
+  --color-due: #b3261e;          /* outstanding amount: 6.5:1 on white */
   --color-track: #edebe4;
   --color-need: #fbeec6;       /* Needs you today: a deeper gold tint */
   --color-need-line: #e3c56a;
@@ -47,39 +48,40 @@
 }
 
 [data-theme="dark"] {
-  --color-bg: #0b1020;
-  --color-panel: #121a2e;
-  --color-card: #18223a;
-  --color-card2: #1f2a45;
-  --color-line: #27324e;
-  --color-ink: #eef1f7;
-  --color-muted: #a6b0c4;
-  --color-dim: #919bb1;
-  --color-accent: #f2a900;
-  --color-accent2: #f5c04a;
+  --color-bg: #161d30;
+  --color-panel: #1e2740;
+  --color-card: #253049;
+  --color-card2: #2b3752;
+  --color-line: #33405d;
+  --color-ink: #e2e6ee;
+  --color-muted: #adb6c8;
+  --color-dim: #9ca6ba;
+  --color-accent: #e0a614;
+  --color-accent2: #e9bd57;
   --color-warn: #f5c518;
-  --color-ok: #4fb8a8;
-  --color-grey: #48526a;
-  --color-field: #6e7893;
+  --color-ok: #5cbcad;
+  --color-grey: #4d576f;
+  --color-field: #7a84a0;
   --color-on-accent: #14213d;
-  --color-teal: #4fb8a8;
+  --color-teal: #5cbcad;
   --color-c1: #4a3a12;
   --color-c2: #7d5c10;
   --color-c3: #c18a08;
   --color-c4: #e3863a;
   --color-c5: #f2836f;
-  --color-track: #1f2a45;
-  --color-need: #2c2410;
-  --color-need-line: #64501a;
+  --color-due: #f39a88;
+  --color-track: #2b3752;
+  --color-need: #33301f;
+  --color-need-line: #6a5a2a;
   --color-on-rank: #ffffff;
   --color-on-c5: #000000;
-  --color-side: #080d1c;
-  --color-side2: #131b33;
-  --color-side-on: #1a2544;
-  --color-side-ink: #e8ecf4;
-  --color-side-muted: #9ea9c0;
+  --color-side: #121a2c;
+  --color-side2: #1b2440;
+  --color-side-on: #25304f;
+  --color-side-ink: #e2e6ee;
+  --color-side-muted: #a7b1c6;
   --color-side-gold: #f5c04a;
-  --color-side-line: #1a2442;
+  --color-side-line: #26304b;
   color-scheme: dark;
 }
 html { color-scheme: light; }

@@ -202,6 +202,12 @@ export function InvoiceDetail() {
         </div>
       </Panel>
 
+      {d.external_provider ? (
+        <p className="rounded-[var(--radius-panel)] bg-panel px-4 py-3 text-[12.5px] text-muted">
+          From <b className="text-ink">{{ quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" }[d.external_provider]}</b>: amount, dates and payments follow your books.
+          Record payments and changes there; they come in at the next sync while the tool is connected.
+        </p>
+      ) : null}
       {d.source === "created" ? (
         <CreatedInvoice d={d} canWrite={canWrite} action={action} open={open} onCancel={() => setAction(null)} reload={load} onNotice={setNotice}
           onDiscarded={() => nav("/invoices")} />
@@ -273,7 +279,7 @@ export function InvoiceDetail() {
 
         {canWrite && owed ? (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record payment</Button>
+            {!d.external_provider ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record payment</Button> : null}
             <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("claim")}>Client says paid</Button>
             {!d.dispute ? <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("promise")}>Record a promise</Button> : null}
             <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("hold")}>Put on hold</Button>
@@ -282,7 +288,7 @@ export function InvoiceDetail() {
         ) : null}
         {canWrite && d.lifecycle === "settled" ? (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record a reversal or correction</Button>
+            {!d.external_provider ? <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record a reversal or correction</Button> : null}
             {d.needs_you_today && d.status.code === "overpaid" ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => open("overpaid")}>Overpayment reviewed</Button> : null}
           </div>
         ) : null}

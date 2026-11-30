@@ -253,7 +253,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
                 b.total_minor::text, b.paid_minor::text, b.credit_minor::text, b.reversed_minor::text, b.credit_reversed_minor::text,
                 b.balance_minor::text, i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text,
                 i.source::text, i.subtotal_minor::text, i.tax_rate::text, i.tax_minor::text, i.notes, i.issued_at::text, i.voided_reason,
-                c.address as customer_address
+                i.external_provider, c.address as customer_address
            from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
            join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
           where i.id = $1`, [id]);
