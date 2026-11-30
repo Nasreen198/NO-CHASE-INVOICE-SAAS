@@ -62,3 +62,9 @@ Claude (Prompt 2), with one independent reviewer who read the code without the b
 4. Merge.
 
 Then the live Outlook test, once Nasreen adds `COMPOSIO_OUTLOOK_AUTH_CONFIG_ID` on the demo project.
+
+## Rollout (2026-11-30)
+- Backup of demo (681 rows; restore check PASS); migration 3500 applied to demo.
+- Function deployed by Nasreen: test (v29), then demo (v15), same bundle. Read-only checks: health 200; mail, services and webhook routes ask for sign-in or a signature.
+- Merged to `main` with D73 and the Accounts email.
+- Still to do: the live Outlook test (`COMPOSIO_OUTLOOK_AUTH_CONFIG_ID` on demo, a test Outlook mailbox).
