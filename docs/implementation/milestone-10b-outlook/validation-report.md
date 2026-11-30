@@ -68,3 +68,8 @@ Then the live Outlook test, once Nasreen adds `COMPOSIO_OUTLOOK_AUTH_CONFIG_ID` 
 - Function deployed by Nasreen: test (v29), then demo (v15), same bundle. Read-only checks: health 200; mail, services and webhook routes ask for sign-in or a signature.
 - Merged to `main` with D73 and the Accounts email.
 - Still to do: the live Outlook test (`COMPOSIO_OUTLOOK_AUTH_CONFIG_ID` on demo, a test Outlook mailbox).
+
+## Rollout of D74 (2026-12-01)
+- Backup of demo (681 rows; restore check PASS); migration 3600 (business contact number) applied to demo.
+- Function deployed by Nasreen: test (v30), then demo (v16), same bundle. Health 200; settings and services ask for sign-in.
+- Merged to `main`: Business profile in one form, the side Settings menu, common services.
