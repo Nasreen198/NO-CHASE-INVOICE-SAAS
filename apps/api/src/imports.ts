@@ -481,7 +481,7 @@ export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[
   return { rows: total, payments, errors, warnings };
 }
 
-export async function applyPayments(tx: Tx, businessId: string, actor: string, source: "csv" | "manual", p: PlannedPayment[]) {
+export async function applyPayments(tx: Tx, businessId: string, actor: string, source: "csv" | "manual" | "sync", p: PlannedPayment[]) {
   if (!p.length) return [];
   const rows = p.map((x) => ({ id: randomUUID(), invoice_id: x.invoice_id }));
   await tx.query(

@@ -1,0 +1,155 @@
+/**
+ * Milestone 11 routes (D69): one accounting tool per business, read through Composio. NoChase never writes to the books.
+ * - Connect / confirm / disconnect: Admin. Status and recent syncs: every role.
+ * - Sync now: Admin and the Accounts team. The daily job syncs every connected business before the daily check.
+ * Calls to Composio never run while a database connection is held (as M10's V10-A1).
+ */
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Tx } from "./db.js";
+import { ApiError, conflict } from "./errors.js";
+import { writeAudit } from "./audit.js";
+import { BooksServiceError, PROVIDER_NAMES, type AccountingConfig, type BooksProvider } from "./accounting.js";
+import { runSync } from "./accounting-sync.js";
+
+type Role = "admin" | "member" | "viewer";
+interface Membership { businessId: string; role: Role }
+export interface M11Helpers {
+  asUser: <T>(req: FastifyRequest, fn: (tx: Tx, user: { id: string }, m: Membership | null) => Promise<T>) => Promise<T>;
+  requireRole: (m: Membership | null, roles: Role[]) => Membership;
+  accounting: AccountingConfig;
+}
+
+const WRITE_LIMIT = { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } };
+const SYNC_LIMIT = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } };
+const PROVIDERS: BooksProvider[] = ["quickbooks", "xero", "zoho_books"];
+const off = (p?: BooksProvider) => new ApiError(503, "accounting_off", `${p ? PROVIDER_NAMES[p] : "Accounting sync"} isn't set up for NoChase yet. Everything else works as usual.`);
+const setupError = (what: string, e: unknown) =>
+  e instanceof BooksServiceError
+    ? new ApiError(502, "accounting_unavailable", `The accounting service ${what} (${e.status}${e.reason ? `: ${e.reason}` : ""}).`, { provider_status: e.status })
+    : new ApiError(502, "accounting_unavailable", "The accounting service couldn't be reached right now. Try again.");
+
+interface Conn { provider: BooksProvider; connected_account_id: string; pending_account_id: string | null; org_name: string | null; status: string; connected_at: string | null }
+async function connection(tx: Tx, businessId: string, lock = false): Promise<Conn | null> {
+  const { rows } = await tx.query<Conn>(
+    `select provider, connected_account_id, pending_account_id, org_name, status, connected_at::text
+       from public.accounting_connections where business_id = $1 ${lock ? "for update" : ""}`, [businessId]);
+  return rows[0] ?? null;
+}
+
+export function registerM11(app: FastifyInstance, h: M11Helpers) {
+  const { asUser, requireRole, accounting } = h;
+
+  // ---- status and recent syncs (every role) ----
+  app.get("/accounting/connection", async (req) =>
+    asUser(req, async (tx, _user, m) => {
+      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const c = await connection(tx, mm.businessId);
+      const { rows: runs } = await tx.query(
+        `select id, provider, trigger, status, started_at::text, finished_at::text, customers_added, invoices_added, invoices_updated,
+                invoices_voided, payments_recorded, problems, error
+           from public.sync_runs where business_id = $1 order by started_at desc limit 5`, [mm.businessId]);
+      return {
+        available: PROVIDERS.filter((p) => accounting.adapters[p]),
+        connection: c ? { provider: c.provider, org_name: c.org_name, status: c.status, connected_at: c.connected_at } : null,
+        runs,
+      };
+    }),
+  );
+
+  // ---- connect (Admin). A working connection keeps working until the new sign-in is confirmed. ----
+  app.post("/accounting/connect", WRITE_LIMIT, async (req) => {
+    const mm = await asUser(req, async (_tx, _user, m) => requireRole(m, ["admin"]));
+    const body = (req.body ?? {}) as { provider?: unknown };
+    const provider = body.provider as BooksProvider;
+    if (!PROVIDERS.includes(provider)) throw new ApiError(400, "validation_failed", "Choose QuickBooks, Xero or Zoho Books.", { field: "provider" });
+    const adapter = accounting.adapters[provider];
+    if (!adapter || !accounting.appUrl) throw off(provider);
+    const current = await asUser(req, (tx) => connection(tx, mm.businessId));
+    if (current && current.status === "connected" && current.provider !== provider) {
+      throw conflict("other_tool_connected", `${PROVIDER_NAMES[current.provider]} is connected. Disconnect it first (one accounting tool at a time).`);
+    }
+    let link: { redirectUrl: string; connectedAccountId: string };
+    try { link = await adapter.connectLink(mm.businessId, `${accounting.appUrl.replace(/\/$/, "")}/settings/integrations?accounting=back`); }
+    catch (e) { throw setupError("refused to start the connection", e); }
+    return asUser(req, async (tx, user) => {
+      const c = await connection(tx, mm.businessId, true);
+      if (c && c.status === "connected") {
+        await tx.query("update public.accounting_connections set pending_account_id = $2 where business_id = $1", [mm.businessId, link.connectedAccountId]);
+      } else {
+        await tx.query(
+          `insert into public.accounting_connections (business_id, provider, connected_account_id, status, connected_by)
+           values ($1, $2, $3, 'pending', $4)
+           on conflict (business_id) do update set provider = excluded.provider, connected_account_id = excluded.connected_account_id,
+             pending_account_id = null, org_name = null, status = 'pending', connected_by = excluded.connected_by, connected_at = null`,
+          [mm.businessId, provider, link.connectedAccountId, user.id]);
+      }
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "accounting", entityId: mm.businessId, action: "books_connect_started", after: { provider } });
+      return { redirect_url: link.redirectUrl };
+    });
+  });
+
+  // ---- confirm after the sign-in, or check the connection (Admin) ----
+  app.post("/accounting/connection/confirm", WRITE_LIMIT, async (req) => {
+    const { mm, c } = await asUser(req, async (tx, _user, m) => {
+      const mm = requireRole(m, ["admin"]);
+      return { mm, c: await connection(tx, mm.businessId) };
+    });
+    if (!c || c.status === "disconnected") throw conflict("not_started", "Start with Connect.");
+    const adapter = accounting.adapters[c.provider];
+    if (!adapter) throw off(c.provider);
+    const target = c.pending_account_id ?? c.connected_account_id;
+    let s: { active: boolean; orgName: string | null };
+    try { s = await adapter.connectionStatus(target, mm.businessId); } catch (e) { throw setupError("couldn't confirm the connection", e); }
+    let oldToRevoke: string | null = null;
+    const result = await asUser(req, async (tx, user) => {
+      const now = await connection(tx, mm.businessId, true);
+      if (!now) throw conflict("not_started", "Start with Connect.");
+      if (c.pending_account_id && now.pending_account_id === c.pending_account_id) {
+        if (s.active) {
+          oldToRevoke = now.connected_account_id;
+          await tx.query(`update public.accounting_connections set connected_account_id = pending_account_id, pending_account_id = null, status = 'connected',
+                            org_name = coalesce($2, org_name), connected_at = now(), connected_by = $3 where business_id = $1`, [mm.businessId, s.orgName, user.id]);
+        } else {
+          await tx.query("update public.accounting_connections set pending_account_id = null where business_id = $1", [mm.businessId]);
+        }
+      } else {
+        const status = s.active ? "connected" : "failed";
+        await tx.query(`update public.accounting_connections set status = $2, org_name = coalesce($3, org_name),
+                          connected_at = case when $2 = 'connected' and status <> 'connected' then now() else connected_at end where business_id = $1`,
+          [mm.businessId, status, s.orgName]);
+      }
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "accounting", entityId: mm.businessId, action: s.active ? "books_connected" : "books_connect_failed", after: { provider: c.provider, org_name: s.orgName } });
+      const after = await connection(tx, mm.businessId);
+      return { status: after?.status ?? "failed", provider: c.provider, org_name: after?.org_name ?? null };
+    });
+    if (oldToRevoke && oldToRevoke !== target) { try { await adapter.disconnect(oldToRevoke); } catch { /* the new one works */ } }
+    return result;
+  });
+
+  // ---- disconnect (Admin). Synced invoices stay; they just stop updating. ----
+  app.delete("/accounting/connection", WRITE_LIMIT, async (req) => {
+    const { mm, c } = await asUser(req, async (tx, _user, m) => {
+      const mm = requireRole(m, ["admin"]);
+      return { mm, c: await connection(tx, mm.businessId) };
+    });
+    if (!c || c.status === "disconnected") return { status: "disconnected" };
+    let revokeFailed = false;
+    const adapter = accounting.adapters[c.provider];
+    if (adapter) {
+      for (const id of [c.connected_account_id, c.pending_account_id].filter((x): x is string => Boolean(x))) {
+        try { await adapter.disconnect(id); } catch { revokeFailed = true; }
+      }
+    }
+    return asUser(req, async (tx, user) => {
+      await tx.query("update public.accounting_connections set status = 'disconnected', pending_account_id = null where business_id = $1", [mm.businessId]);
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "accounting", entityId: mm.businessId, action: "books_disconnected", before: { provider: c.provider, org_name: c.org_name }, after: { revoke_failed: revokeFailed } });
+      return { status: "disconnected", revoke_failed: revokeFailed };
+    });
+  });
+
+  // ---- Sync now (Admin, Accounts team) ----
+  app.post("/accounting/sync", SYNC_LIMIT, async (req) => {
+    const { mm, userId } = await asUser(req, async (_tx, user, m) => ({ mm: requireRole(m, ["admin", "member"]), userId: user.id }));
+    return runSync(accounting, (fn) => asUser(req, (tx) => fn(tx)), mm.businessId, userId, "manual");
+  });
+}
