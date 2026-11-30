@@ -2,20 +2,23 @@
  * Milestone 11 (D69, D71): one sync of the books into NoChase. READ ONLY towards the books.
  *
  * Three steps, so no database connection is held while the books are read (as M10's V10-A1):
- *   1. a short transaction: check the connection, start a run (one running per business), work out "since";
+ *   1. a short transaction: check the connection, start a run (one running per business), work out "since" and
+ *      which linked invoices NoChase still has open;
  *   2. read the books (Composio);
  *   3. one transaction: write invoices, clients and payments with the same rules as imports, then finish the run.
  *
- * Rules (D69 #4, D71):
+ * Rules (D69 #4, D71, audit V11):
+ *   - every link carries the company: "<company id>:<the tool's id>" (V11-A1), so another company never matches;
  *   - invoices are matched by the tool's id, else by invoice number (a CSV invoice gets linked, its history stays);
- *     a number used by an invoice made in NoChase is listed as a problem, never overwritten;
- *   - clients are matched by the tool's id, else by name (ignoring case); a billing email is added only when the
- *     client has none;
+ *     a number used by an invoice made in NoChase is listed as a problem, never overwritten; a void invoice linked
+ *     to the same tool gives its number to a re-issued one (V11-A4);
+ *   - clients are matched by the tool's id, else by name (ignoring case, compared by the database, V11-A3);
  *   - the books win for amount, dates and client; NoChase's own items (holds, notes, promises, reminders) stay;
+ *     an invoice a person voided in NoChase isn't reopened by the books (listed instead);
  *   - voided (zero total) or deleted in the books -> void here;
- *   - payments: NoChase records the difference between what the books say was received (total - balance) and
- *     what NoChase has, as one "sync" payment (or a reversal when the books show less); dated with the books'
- *     latest payment date for that invoice, else today. Balances, settling, promises and holds then follow as usual;
+ *   - payments: the books' "received" (total - balance) against NoChase's: more → one "sync" payment dated with the
+ *     books' latest payment date (never in the future); less → only payments the sync itself recorded are taken
+ *     back; payments a person recorded in NoChase are never undone, the gap is listed (V11-A2);
  *   - anything that can't come in is listed with a reason; the rest still syncs.
  */
 import { withUser, type Tx } from "./db.js";
@@ -32,7 +35,8 @@ type InTx = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
 
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>".]+(\.[^\s@,;<>".]+)+$/;
 const FIRST_SYNC_DAYS = 90; // D71 #5
-const STALE_MINUTES = 15;
+const STALE_MINUTES = 30;   // longer than the slowest read (V11-A8)
+const MAX_PROBLEMS = 200;
 
 /** "362.07" in a currency -> minor units; null when it has more decimals than the currency allows. */
 export function minorOf(dec: string, exponent: Exponent): bigint | null {
@@ -44,12 +48,12 @@ export function minorOf(dec: string, exponent: Exponent): bigint | null {
   return m[1] ? -v : v;
 }
 
-interface Row {
+export interface Row {
   ext: string; number: string; customerExt: string; customerName: string; email: string | null;
   currency: string; exponent: Exponent; total: bigint; received: bigint; issue: string | null; due: string; voided: boolean;
 }
 
-/** Checks one invoice from the books; a Row, or a Problem saying why it can't come in. */
+/** Checks one invoice from the books; a Row (ids not yet prefixed with the company), or a Problem saying why it can't come in. */
 export function checkBookInvoice(i: BookInvoice, provider: BooksProvider): Row | Problem {
   const label = PROVIDER_NAMES[provider];
   const ref = i.number ?? `${label} #${i.id}`;
@@ -80,123 +84,153 @@ export function checkBookInvoice(i: BookInvoice, provider: BooksProvider): Row |
   };
 }
 const isProblem = (r: Row | Problem): r is Problem => "reason" in r;
+const nameKey = (n: string) => n.trim().toLowerCase();
 
 interface Existing {
   id: string; invoice_number: string; external_id: string | null; customer_id: string; currency: string; total_minor: string;
-  issue_date: string | null; due_date: string; lifecycle: string; source: string; net_minor: string; paid_minor: string;
-  reversed_minor: string; credit_minor: string; credit_reversed_minor: string;
+  issue_date: string | null; due_date: string; lifecycle: string; source: string; voided_reason: string | null;
+  net_minor: string; sync_net_minor: string;
 }
 
-/** Step 3: writes one snapshot of the books. Exported for tests. */
-export async function applySnapshot(tx: Tx, businessId: string, actor: string, provider: BooksProvider, snap: BooksSnapshot): Promise<{ counts: SyncCounts; problems: Problem[] }> {
+/** Step 3: writes one snapshot of the books. Exported for tests. `org` is the company id in the tool. */
+export async function applySnapshot(tx: Tx, businessId: string, actor: string, provider: BooksProvider, org: string, snap: BooksSnapshot): Promise<{ counts: SyncCounts; problems: Problem[] }> {
   const label = PROVIDER_NAMES[provider];
   const problems: Problem[] = [];
   const counts: SyncCounts = { customers_added: 0, invoices_added: 0, invoices_updated: 0, invoices_voided: 0, payments_recorded: 0 };
   const today = await businessToday(tx, businessId);
+  const link = (id: string) => `${org}:${id}`;
+  if (snap.truncated) problems.push({ kind: "sync", ref: label, reason: "More invoices than one sync reads; the rest come in at the next syncs" });
 
-  const rows: Row[] = [];
-  const seenNumbers = new Map<string, string>();
+  // ---- check every invoice; with two rows for one number, a live one wins over a voided copy (V11-A4) ----
+  const byNum = new Map<string, Row>();
   for (const i of snap.invoices) {
-    const r = checkBookInvoice(i, provider);
-    if (isProblem(r)) { problems.push(r); continue; }
-    const other = seenNumbers.get(r.number);
-    if (other && other !== r.ext) { problems.push({ kind: "invoice", ref: r.number, reason: `The number is used by two invoices in ${label}` }); continue; }
-    seenNumbers.set(r.number, r.ext);
-    rows.push(r);
+    const c = checkBookInvoice(i, provider);
+    if (isProblem(c)) { problems.push(c); continue; }
+    const r: Row = { ...c, ext: link(c.ext), customerExt: link(c.customerExt) };
+    const other = byNum.get(r.number);
+    if (!other) { byNum.set(r.number, r); continue; }
+    if (other.voided && !r.voided) byNum.set(r.number, r);
+    else if (!other.voided && !r.voided) problems.push({ kind: "invoice", ref: r.number, reason: `The number is used by two invoices in ${label}` });
   }
+  const rows = [...byNum.values()];
+  const deleted = snap.deletedIds.map(link);
 
-  // ---- existing invoices: by the tool's id, else by number (not yet linked) ----
-  const { rows: existing } = await tx.query<Existing>(
-    `select i.id, i.invoice_number, i.external_id, i.customer_id, i.currency, i.total_minor::text, i.issue_date::text, i.due_date::text,
-            i.lifecycle::text, i.source::text, (i.total_minor - b.balance_minor)::text as net_minor, b.paid_minor::text, b.reversed_minor::text,
-            b.credit_minor::text, b.credit_reversed_minor::text
-       from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+  // ---- existing invoices: lock first, then read balances (so a payment saved meanwhile is counted, V11-A9) ----
+  const { rows: locked } = await tx.query<{ id: string }>(
+    `select i.id from public.invoices i
       where i.business_id = $1
         and ((i.external_provider = $2 and i.external_id = any($3::text[]))
-             or (i.external_id is null and i.invoice_number = any($4::text[]))
+             or (i.invoice_number = any($4::text[]) and (i.external_id is null or (i.external_provider = $2 and i.lifecycle = 'void')))
              or (i.external_provider = $2 and i.external_id = any($5::text[])))
-      order by i.id for update of i`,
-    [businessId, provider, rows.map((r) => r.ext), rows.map((r) => r.number), snap.deletedIds],
-  );
+      order by i.id for update`,
+    [businessId, provider, rows.map((r) => r.ext), rows.map((r) => r.number), deleted]);
+  const { rows: existing } = await tx.query<Existing>(
+    `select i.id, i.invoice_number, i.external_id, i.customer_id, i.currency, i.total_minor::text, i.issue_date::text, i.due_date::text,
+            i.lifecycle::text, i.source::text, i.voided_reason, (i.total_minor - b.balance_minor)::text as net_minor,
+            coalesce((select sum(case when p.kind = 'payment' then p.amount_minor when p.kind = 'reversal' then -p.amount_minor else 0 end)
+                        from public.payments p where p.invoice_id = i.id and p.source = 'sync'), 0)::text as sync_net_minor
+       from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+      where i.id = any($1::uuid[])`, [locked.map((l) => l.id)]);
+  const liveExt = new Set(rows.filter((r) => !r.voided).map((r) => r.ext));
   const byExt = new Map(existing.filter((e) => e.external_id).map((e) => [e.external_id!, e]));
   const byNumber = new Map(existing.filter((e) => !e.external_id).map((e) => [e.invoice_number, e]));
-  // numbers taken by other invoices (another tool's link, or a NoChase invoice linked elsewhere)
-  const { rows: taken } = await tx.query<{ invoice_number: string; external_id: string | null; external_provider: string | null }>(
-    `select invoice_number, external_id, external_provider from public.invoices where business_id = $1 and invoice_number = any($2::text[])`,
-    [businessId, rows.map((r) => r.number)]);
-  const numberOwner = new Map(taken.map((t) => [t.invoice_number, t]));
+  // a void NoChase invoice linked to this tool whose own book invoice is gone or void: its number can be re-used
+  const takeover = new Map(existing.filter((e) => e.external_id && e.lifecycle === "void" && !liveExt.has(e.external_id)).map((e) => [e.invoice_number, e]));
+  const { rows: taken } = await tx.query<{ invoice_number: string }>(
+    "select invoice_number from public.invoices where business_id = $1 and invoice_number = any($2::text[])", [businessId, rows.map((r) => r.number)]);
+  const numberTaken = new Set(taken.map((t) => t.invoice_number));
 
   const matched: Array<{ r: Row; e: Existing }> = [];
   const fresh: Row[] = [];
+  const usedIds = new Set<string>();
   for (const r of rows) {
-    const e = byExt.get(r.ext) ?? byNumber.get(r.number);
-    if (e) {
+    const e = byExt.get(r.ext) ?? byNumber.get(r.number) ?? (r.voided ? undefined : takeover.get(r.number));
+    if (e && !usedIds.has(e.id)) {
       if (e.source === "created") { problems.push({ kind: "invoice", ref: r.number, reason: "This number is used by an invoice made in NoChase; nothing was changed" }); continue; }
       if (e.currency !== r.currency) { problems.push({ kind: "invoice", ref: r.number, reason: `The currency differs (${e.currency} in NoChase, ${r.currency} in ${label})` }); continue; }
-      if (e.external_id && e.invoice_number !== r.number && numberOwner.has(r.number)) {
+      if (e.invoice_number !== r.number && numberTaken.has(r.number)) {
         problems.push({ kind: "invoice", ref: r.number, reason: `Renumbered in ${label}, but NoChase already has an invoice ${r.number}` }); continue;
       }
+      if (e.lifecycle === "void" && e.voided_reason && !r.voided) {
+        problems.push({ kind: "invoice", ref: r.number, reason: `Voided in NoChase, but still open in ${label}; nothing was changed` }); continue;
+      }
+      usedIds.add(e.id);
       matched.push({ r, e });
     } else {
-      if (numberOwner.has(r.number)) { problems.push({ kind: "invoice", ref: r.number, reason: "NoChase already has this number for another invoice" }); continue; }
+      if (numberTaken.has(r.number)) {
+        if (!r.voided) problems.push({ kind: "invoice", ref: r.number, reason: "NoChase already has this number for another invoice" });
+        continue;
+      }
       if (r.voided) continue; // nothing to chase
       fresh.push(r);
     }
   }
 
-  // ---- clients: by the tool's id, else by name ----
+  // ---- clients: by the tool's id, else by name (compared by the database) ----
   const used = [...matched.map((m) => m.r), ...fresh];
-  const { rows: custs } = await tx.query<{ id: string; lname: string; external_id: string | null }>(
-    `select id, lower(name) as lname, external_id from public.customers
-      where business_id = $1 and ((external_provider = $2 and external_id = any($3::text[])) or lower(name) = any($4::text[]))`,
-    [businessId, provider, used.map((r) => r.customerExt), used.map((r) => r.customerName.toLowerCase())]);
+  const { rows: custs } = await tx.query<{ id: string; name: string; external_id: string | null; matched_by: string | null }>(
+    `select c.id, c.name, c.external_id,
+            (select x from unnest($4::text[]) x where lower(x) = lower(c.name) limit 1) as matched_by
+       from public.customers c
+      where c.business_id = $1 and ((c.external_provider = $2 and c.external_id = any($3::text[]))
+                                    or lower(c.name) in (select lower(x) from unnest($4::text[]) x))`,
+    [businessId, provider, used.map((r) => r.customerExt), used.map((r) => r.customerName.trim())]);
   const custByExt = new Map(custs.filter((c) => c.external_id).map((c) => [c.external_id!, c.id]));
-  const custByName = new Map(custs.map((c) => [c.lname, c]));
+  const custByName = new Map<string, { id: string; external_id: string | null }>();
+  for (const c of custs) for (const k of [nameKey(c.name), c.matched_by ? nameKey(c.matched_by) : null]) if (k && !custByName.has(k)) custByName.set(k, c);
   const custId = new Map<string, string>(); // customerExt -> id
   const toLink: Array<{ id: string; ext: string }> = [];
-  const toCreate = new Map<string, string>(); // ext -> name
+  const toCreate = new Map<string, { name: string; exts: string[] }>(); // name key -> one new client for every id with that name
   for (const r of used) {
-    if (custId.has(r.customerExt) || toCreate.has(r.customerExt)) continue;
+    if (custId.has(r.customerExt)) continue;
     const byId = custByExt.get(r.customerExt);
     if (byId) { custId.set(r.customerExt, byId); continue; }
-    const byName = custByName.get(r.customerName.toLowerCase());
+    const k = nameKey(r.customerName);
+    const byName = custByName.get(k);
     if (byName) {
       custId.set(r.customerExt, byName.id);
       if (!byName.external_id) { toLink.push({ id: byName.id, ext: r.customerExt }); byName.external_id = r.customerExt; }
       continue;
     }
-    toCreate.set(r.customerExt, r.customerName);
+    const t = toCreate.get(k);
+    if (t) { if (!t.exts.includes(r.customerExt)) t.exts.push(r.customerExt); } else toCreate.set(k, { name: r.customerName.trim(), exts: [r.customerExt] });
   }
   if (toLink.length) {
     await tx.query(`update public.customers c set external_provider = $2, external_id = x.ext
-                      from unnest($3::uuid[], $4::text[]) as x(id, ext) where c.id = x.id and c.business_id = $1 and c.external_id is null`,
+                      from unnest($3::uuid[], $4::text[]) as x(id, ext)
+                     where c.id = x.id and c.business_id = $1 and c.external_id is null
+                       and not exists (select 1 from public.customers o where o.business_id = $1 and o.external_provider = $2 and o.external_id = x.ext)`,
       [businessId, provider, toLink.map((l) => l.id), toLink.map((l) => l.ext)]);
   }
-  if (toCreate.size) {
-    const exts = [...toCreate.keys()];
-    const { rows: made } = await tx.query<{ id: string; external_id: string }>(
-      `insert into public.customers (business_id, name, external_provider, external_id)
-       select $1, x.name, $2, x.ext from unnest($3::text[], $4::text[]) as x(name, ext)
-       returning id, external_id`, [businessId, provider, exts.map((e) => toCreate.get(e)!), exts]);
-    for (const m of made) custId.set(m.external_id, m.id);
-    counts.customers_added = made.length;
+  for (const t of toCreate.values()) {
+    // "on conflict do nothing": a name the database sees as the same (letter case) finds the existing client instead
+    const { rows: made } = await tx.query<{ id: string }>(
+      `insert into public.customers (business_id, name, external_provider, external_id) values ($1, $2, $3, $4)
+       on conflict do nothing returning id`, [businessId, t.name, provider, t.exts[0]]);
+    let id = made[0]?.id;
+    if (id) counts.customers_added += 1;
+    else id = (await tx.query<{ id: string }>("select id from public.customers where business_id = $1 and lower(name) = lower($2) limit 1", [businessId, t.name])).rows[0]?.id;
+    if (!id) { problems.push({ kind: "client", ref: t.name, reason: "The client couldn't be saved" }); continue; }
+    for (const e of t.exts) custId.set(e, id);
   }
   // billing email only for clients that have none (D71 #6)
-  const ids = [...new Set(used.map((r) => custId.get(r.customerExt)!))];
+  const ids = [...new Set(used.map((r) => custId.get(r.customerExt)).filter((x): x is string => Boolean(x)))];
   const { rows: hasBilling } = await tx.query<{ customer_id: string }>(
     "select customer_id from public.contacts where business_id = $1 and is_billing and customer_id = any($2::uuid[])", [businessId, ids]);
   const billed = new Set(hasBilling.map((h) => h.customer_id));
   const contacts = new Map<string, string>();
-  for (const r of used) { const id = custId.get(r.customerExt)!; if (r.email && !billed.has(id) && !contacts.has(id)) contacts.set(id, r.email); }
+  for (const r of used) { const id = custId.get(r.customerExt); if (id && r.email && !billed.has(id) && !contacts.has(id)) contacts.set(id, r.email); }
   if (contacts.size) {
     await tx.query(`insert into public.contacts (business_id, customer_id, email, is_billing)
                     select $1, x.id, x.email, true from unnest($2::uuid[], $3::text[]) as x(id, email)`,
       [businessId, [...contacts.keys()], [...contacts.values()]]);
   }
+  const ok = (r: Row) => custId.has(r.customerExt);
 
   // ---- new invoices ----
+  const freshOk = fresh.filter(ok);
   let created: Array<{ id: string; external_id: string }> = [];
-  if (fresh.length) {
+  if (freshOk.length) {
     const res = await tx.query<{ id: string; external_id: string }>(
       `insert into public.invoices (business_id, customer_id, invoice_number, currency, currency_exponent, total_minor, issue_date, due_date,
                                     lifecycle, source, external_provider, external_id)
@@ -204,23 +238,23 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
          from unnest($3::uuid[], $4::text[], $5::text[], $6::smallint[], $7::bigint[], $8::date[], $9::date[], $10::text[])
               as x(cid, num, cur, exp, total, issue, due, ext)
        returning id, external_id`,
-      [businessId, provider, fresh.map((r) => custId.get(r.customerExt)), fresh.map((r) => r.number), fresh.map((r) => r.currency),
-       fresh.map((r) => r.exponent), fresh.map((r) => r.total.toString()), fresh.map((r) => r.issue), fresh.map((r) => r.due), fresh.map((r) => r.ext)]);
+      [businessId, provider, freshOk.map((r) => custId.get(r.customerExt)), freshOk.map((r) => r.number), freshOk.map((r) => r.currency),
+       freshOk.map((r) => r.exponent), freshOk.map((r) => r.total.toString()), freshOk.map((r) => r.issue), freshOk.map((r) => r.due), freshOk.map((r) => r.ext)]);
     created = res.rows;
     counts.invoices_added = created.length;
+    const byExtRow = new Map(freshOk.map((r) => [r.ext, r]));
     await tx.query(
       `insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
        select $1, $2, 'invoice', x.id, 'synced_in', x.after from unnest($3::text[], $4::jsonb[]) as x(id, after)`,
       [businessId, actor, created.map((c) => c.id), created.map((c) => {
-        const r = fresh.find((f) => f.ext === c.external_id)!;
+        const r = byExtRow.get(c.external_id)!;
         return JSON.stringify({ from: label, invoice_number: r.number, customer_name: r.customerName, currency: r.currency, total: toDecimal(r.total, r.exponent), issue_date: r.issue, due_date: r.due });
       })]);
   }
 
-  // ---- changes to known invoices (the books win, D71 #3/#4) ----
-  const changedIds: string[] = [];
-  const voidedIds: string[] = [];
-  for (const { r, e } of matched) {
+  // ---- changes to known invoices, in one statement (the books win, D71 #3/#4; V11-A6) ----
+  const upd: Array<{ e: Existing; r: Row; cid: string; lifecycle: string; before: Record<string, unknown>; after: Record<string, unknown> }> = [];
+  for (const { r, e } of matched.filter((m) => ok(m.r))) {
     const cid = custId.get(r.customerExt)!;
     const before: Record<string, unknown> = {};
     const after: Record<string, unknown> = {};
@@ -232,58 +266,65 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
     cmp("due_date", e.due_date, r.due);
     const lifecycle = r.voided ? "void" : e.lifecycle === "void" || e.lifecycle === "draft" ? "open" : e.lifecycle;
     cmp("status", e.lifecycle, lifecycle);
-    const link = !e.external_id;
-    if (!Object.keys(after).length && !link) continue;
-    await tx.query(
-      `update public.invoices set invoice_number = $3, customer_id = $4, total_minor = case when $5::bigint > 0 then $5::bigint else total_minor end,
-              issue_date = $6, due_date = $7, lifecycle = $8::public.invoice_lifecycle, external_provider = $9, external_id = $10
-        where id = $1 and business_id = $2`,
-      [e.id, businessId, r.number, cid, r.total.toString(), r.issue, r.due, lifecycle, provider, r.ext]);
-    if (Object.keys(after).length) {
-      await tx.query(`insert into public.audit_events (business_id, actor, entity, entity_id, action, before, after)
-                      values ($1, $2, 'invoice', $3, 'updated_by_sync', $4, $5)`,
-        [businessId, actor, e.id, JSON.stringify(before), JSON.stringify({ ...after, from: label })]);
-    }
-    if (lifecycle === "void" && e.lifecycle !== "void") { voidedIds.push(e.id); counts.invoices_voided += 1; }
-    else if (Object.keys(after).length) { changedIds.push(e.id); counts.invoices_updated += 1; }
-    else changedIds.push(e.id); // linked only
+    if (!Object.keys(after).length && e.external_id === r.ext) continue;
+    upd.push({ e, r, cid, lifecycle, before, after });
   }
+  if (upd.length) {
+    await tx.query(
+      `update public.invoices i set invoice_number = x.num, customer_id = x.cid,
+              total_minor = case when x.total > 0 then x.total else i.total_minor end, issue_date = x.issue, due_date = x.due,
+              lifecycle = x.lc::public.invoice_lifecycle, external_provider = $2, external_id = x.ext
+         from unnest($3::uuid[], $4::text[], $5::uuid[], $6::bigint[], $7::date[], $8::date[], $9::text[], $10::text[])
+              as x(id, num, cid, total, issue, due, lc, ext)
+        where i.id = x.id and i.business_id = $1`,
+      [businessId, provider, upd.map((u) => u.e.id), upd.map((u) => u.r.number), upd.map((u) => u.cid), upd.map((u) => u.r.total.toString()),
+       upd.map((u) => u.r.issue), upd.map((u) => u.r.due), upd.map((u) => u.lifecycle), upd.map((u) => u.r.ext)]);
+    const changed = upd.filter((u) => Object.keys(u.after).length);
+    if (changed.length) {
+      await tx.query(
+        `insert into public.audit_events (business_id, actor, entity, entity_id, action, before, after)
+         select $1, $2, 'invoice', x.id, 'updated_by_sync', x.b, x.a from unnest($3::text[], $4::jsonb[], $5::jsonb[]) as x(id, b, a)`,
+        [businessId, actor, changed.map((u) => u.e.id), changed.map((u) => JSON.stringify(u.before)), changed.map((u) => JSON.stringify({ ...u.after, from: label }))]);
+    }
+  }
+  const voidedIds = upd.filter((u) => u.lifecycle === "void" && u.e.lifecycle !== "void").map((u) => u.e.id);
+  counts.invoices_voided = voidedIds.length;
+  counts.invoices_updated = upd.filter((u) => Object.keys(u.after).length && !(u.lifecycle === "void" && u.e.lifecycle !== "void")).length;
+  const changedIds = upd.map((u) => u.e.id);
 
   // ---- deleted in the books -> void here ----
-  const gone = existing.filter((e) => e.external_id && snap.deletedIds.includes(e.external_id) && e.lifecycle !== "void" && e.source !== "created");
-  for (const e of gone) {
-    await tx.query("update public.invoices set lifecycle = 'void' where id = $1 and business_id = $2", [e.id, businessId]);
-    await tx.query(`insert into public.audit_events (business_id, actor, entity, entity_id, action, before, after)
-                    values ($1, $2, 'invoice', $3, 'updated_by_sync', $4, $5)`,
-      [businessId, actor, e.id, JSON.stringify({ status: e.lifecycle }), JSON.stringify({ status: "void", from: label, reason: `deleted in ${label}` })]);
-    voidedIds.push(e.id);
-    counts.invoices_voided += 1;
+  const gone = existing.filter((e) => e.external_id && deleted.includes(e.external_id) && e.lifecycle !== "void" && e.source !== "created" && !usedIds.has(e.id));
+  if (gone.length) {
+    await tx.query("update public.invoices set lifecycle = 'void' where business_id = $1 and id = any($2::uuid[])", [businessId, gone.map((e) => e.id)]);
+    await tx.query(
+      `insert into public.audit_events (business_id, actor, entity, entity_id, action, before, after)
+       select $1, $2, 'invoice', x.id, 'updated_by_sync', jsonb_build_object('status', x.was), jsonb_build_object('status', 'void', 'from', $4::text, 'reason', $5::text)
+         from unnest($3::text[], $6::text[]) as x(id, was)`,
+      [businessId, actor, gone.map((e) => e.id), label, `deleted in ${label}`, gone.map((e) => e.lifecycle)]);
+    voidedIds.push(...gone.map((e) => e.id));
+    counts.invoices_voided += gone.length;
   }
 
-  // ---- payments: the difference between the books and NoChase ----
-  const net = new Map(existing.map((e) => [e.id, e]));
+  // ---- payments: the difference between the books and NoChase (V11-A2) ----
   const planned: PlannedPayment[] = [];
   let row = 0;
+  const createdRow = new Map(freshOk.map((r) => [r.ext, r]));
   const target = [
-    ...created.map((c) => ({ id: c.id, r: fresh.find((f) => f.ext === c.external_id)!, have: null as Existing | null })),
-    ...matched.filter((m) => !m.r.voided).map((m) => ({ id: m.e.id, r: m.r, have: net.get(m.e.id) ?? null })),
+    ...created.map((c) => ({ id: c.id, r: createdRow.get(c.external_id)!, have: null as Existing | null })),
+    ...matched.filter((m) => ok(m.r) && !m.r.voided).map((m) => ({ id: m.e.id, r: m.r, have: m.e })),
   ];
   for (const t of target) {
     const have = t.have ? BigInt(t.have.net_minor) : 0n;
     const delta = t.r.received - have;
     if (delta === 0n) continue;
-    const paidOn = [snap.lastPaid[t.r.ext] ?? today, today].sort()[0]!; // never in the future
+    const paidOn = [snap.lastPaid[t.r.ext.slice(org.length + 1)] ?? today, today].sort()[0]!; // never in the future
     const base = { invoice_id: t.id, invoice_number: t.r.number, currency: t.r.currency, exponent: t.r.exponent, paid_on: paidOn, reference: `${label} sync` };
     if (delta > 0n) { planned.push({ ...base, row: ++row, kind: "payment", amount_minor: delta }); continue; }
-    // the books show less than NoChase has: undo payments first, then credit notes
-    let left = -delta;
-    const paid = t.have ? BigInt(t.have.paid_minor) - BigInt(t.have.reversed_minor) : 0n;
-    const credit = t.have ? BigInt(t.have.credit_minor) - BigInt(t.have.credit_reversed_minor) : 0n;
-    const rev = left < paid ? left : paid;
-    if (rev > 0n) { planned.push({ ...base, row: ++row, kind: "reversal", amount_minor: rev }); left -= rev; }
-    const crev = left < credit ? left : credit;
-    if (crev > 0n) { planned.push({ ...base, row: ++row, kind: "credit_reversal", amount_minor: crev }); left -= crev; }
-    if (left > 0n) problems.push({ kind: "payment", ref: t.r.number, reason: `${label} shows less received than NoChase can undo; check it` });
+    // the books show less: only what the sync itself recorded is taken back; a person's own payments stay
+    const syncNet = t.have ? BigInt(t.have.sync_net_minor) : 0n;
+    const back = -delta < syncNet ? -delta : syncNet;
+    if (back > 0n) planned.push({ ...base, row: ++row, kind: "reversal", amount_minor: back });
+    if (-delta > back) problems.push({ kind: "payment", ref: t.r.number, reason: `NoChase has payments recorded that ${label} doesn't show yet; check they're entered there` });
   }
   if (planned.length) {
     await applyPayments(tx, businessId, actor, "sync", planned);
@@ -295,46 +336,55 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
   if (touched.length) await syncLifecycle(tx, businessId, actor, touched);
   const recheck = [...new Set([...created.map((c) => c.id), ...voidedIds])];
   if (recheck.length) await recheckDrafts(tx, businessId, actor, { invoiceIds: recheck });
-  return { counts, problems: problems.slice(0, 200) };
+  return { counts, problems: problems.slice(0, MAX_PROBLEMS) };
 }
 
 /** A whole sync (steps 1–3). `inTx` runs a transaction as the person (or, for the daily job, the earliest Admin). */
 export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: string, actor: string, trigger: "daily" | "manual") {
   // 1. start a run
   const start = await inTx(async (tx) => {
-    const { rows: c } = await tx.query<{ provider: BooksProvider; connected_account_id: string; status: string }>(
-      "select provider, connected_account_id, status from public.accounting_connections where business_id = $1", [businessId]);
+    const { rows: c } = await tx.query<{ provider: BooksProvider; connected_account_id: string; status: string; org_id: string | null }>(
+      "select provider, connected_account_id, status, org_id from public.accounting_connections where business_id = $1", [businessId]);
     const conn = c[0];
     if (!conn || conn.status !== "connected") throw conflict("not_connected", "Connect an accounting tool first (Settings → Integrations).");
     if (!cfg.adapters[conn.provider]) throw new ApiError(503, "accounting_off", `${PROVIDER_NAMES[conn.provider]} isn't set up for NoChase yet.`);
+    if (!conn.org_id) throw conflict("company_unknown", `NoChase couldn't read which ${PROVIDER_NAMES[conn.provider]} company is connected. An Admin presses "Check the connection" in Settings → Integrations.`);
     // a run left "running" by a stopped worker doesn't block forever
     await tx.query(`update public.sync_runs set status = 'failed', finished_at = now(), error = 'Stopped before finishing'
                      where business_id = $1 and status = 'running' and started_at < now() - make_interval(mins => $2)`, [businessId, STALE_MINUTES]);
     const { rows: last } = await tx.query<{ started_at: string }>(
-      `select started_at::text from public.sync_runs where business_id = $1 and provider = $2 and status in ('ok', 'partial')
-        order by started_at desc limit 1`, [businessId, conn.provider]);
+      `select started_at::text from public.sync_runs where business_id = $1 and provider = $2 and org_id = $3 and status in ('ok', 'partial')
+        order by started_at desc limit 1`, [businessId, conn.provider, conn.org_id]);
     const since = last[0] ? new Date(Date.parse(last[0].started_at) - 86_400_000) : new Date(Date.now() - FIRST_SYNC_DAYS * 86_400_000);
+    // the tool's ids of the invoices NoChase still has open for this company (to notice deletions, V11-A5)
+    const prefix = `${conn.org_id}:`;
+    const { rows: open } = await tx.query<{ external_id: string }>(
+      `select external_id from public.invoices where business_id = $1 and external_provider = $2 and lifecycle = 'open'
+          and left(external_id, length($3)) = $3`, [businessId, conn.provider, prefix]);
     try {
       await tx.query("savepoint run");
       const { rows } = await tx.query<{ id: string }>(
-        `insert into public.sync_runs (business_id, provider, trigger, started_by, since) values ($1, $2, $3, $4, $5) returning id`,
-        [businessId, conn.provider, trigger, actor, since.toISOString()]);
-      return { runId: rows[0]!.id, provider: conn.provider, accountId: conn.connected_account_id, since: since.toISOString().slice(0, 19) + "Z" };
+        `insert into public.sync_runs (business_id, provider, org_id, trigger, started_by, since) values ($1, $2, $3, $4, $5, $6) returning id`,
+        [businessId, conn.provider, conn.org_id, trigger, actor, since.toISOString()]);
+      return {
+        runId: rows[0]!.id, provider: conn.provider, org: conn.org_id, accountId: conn.connected_account_id,
+        since: since.toISOString().slice(0, 19) + "Z", knownOpen: open.map((o) => o.external_id.slice(prefix.length)),
+      };
     } catch (e) {
       if ((e as { code?: string }).code === "23505") { await tx.query("rollback to savepoint run"); throw conflict("already_running", "A sync is running right now. Wait a moment."); }
       throw e;
     }
   });
-  const finish = (status: "failed", error: string) => inTx((tx) =>
-    tx.query("update public.sync_runs set status = $2, finished_at = now(), error = $3 where id = $1 and status = 'running'", [start.runId, status, error.slice(0, 300)]));
+  const finish = (error: string) => inTx((tx) =>
+    tx.query("update public.sync_runs set status = 'failed', finished_at = now(), error = $2 where id = $1 and status = 'running'", [start.runId, error.slice(0, 300)]));
 
   // 2. read the books (no database connection held)
   let snap: BooksSnapshot;
   try {
-    snap = await cfg.adapters[start.provider]!.snapshot(start.accountId, businessId, start.since);
+    snap = await cfg.adapters[start.provider]!.snapshot(start.accountId, businessId, start.since, start.knownOpen);
   } catch (e) {
     const why = e instanceof BooksServiceError ? `${PROVIDER_NAMES[start.provider]} answered ${e.status}${e.reason ? `: ${e.reason}` : ""}` : `${PROVIDER_NAMES[start.provider]} couldn't be reached`;
-    await finish("failed", why);
+    await finish(why);
     throw new ApiError(502, "accounting_unavailable", `${why}. Nothing was changed; try again later.`);
   }
 
@@ -342,7 +392,10 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
   try {
     return await inTx(async (tx) => {
       await tx.query("select set_config('statement_timeout', '60s', true)");
-      const { counts, problems } = await applySnapshot(tx, businessId, actor, start.provider, snap);
+      // this run must still be the running one (not taken over as stale, V11-A8)
+      const { rowCount } = await tx.query("select 1 from public.sync_runs where id = $1 and status = 'running' for update", [start.runId]);
+      if (!rowCount) throw conflict("already_running", "This sync took too long and was replaced; nothing was changed.");
+      const { counts, problems } = await applySnapshot(tx, businessId, actor, start.provider, start.org, snap);
       const status = problems.length ? "partial" : "ok";
       await tx.query(
         `update public.sync_runs set status = $2, finished_at = now(), customers_added = $3, invoices_added = $4, invoices_updated = $5,
@@ -354,7 +407,7 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
       return { id: start.runId, status, ...counts, problems };
     });
   } catch (e) {
-    await finish("failed", e instanceof ApiError ? e.message : "Saving the sync failed; nothing was changed").catch(() => undefined);
+    await finish(e instanceof ApiError ? e.message : "Saving the sync failed; nothing was changed").catch(() => undefined);
     throw e;
   }
 }
@@ -372,7 +425,7 @@ export function makeAccountingSyncJob(cfg: AccountingConfig): JobHandler {
     try {
       await runSync(cfg, (fn) => withUser(ctx.db, { sub: actor, role: "authenticated" }, fn), ctx.businessId, actor, "daily");
     } catch (e) {
-      if (e instanceof ApiError && ["not_connected", "already_running", "accounting_off"].includes(e.code)) return;
+      if (e instanceof ApiError && ["not_connected", "already_running", "accounting_off", "company_unknown"].includes(e.code)) return;
       // the run is already recorded as failed with its reason; one retry by the queue is enough
       if (e instanceof ApiError && e.code === "accounting_unavailable" && ctx.attempt >= 2) return;
       throw e;

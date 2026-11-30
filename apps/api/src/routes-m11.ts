@@ -28,10 +28,10 @@ const setupError = (what: string, e: unknown) =>
     ? new ApiError(502, "accounting_unavailable", `The accounting service ${what} (${e.status}${e.reason ? `: ${e.reason}` : ""}).`, { provider_status: e.status })
     : new ApiError(502, "accounting_unavailable", "The accounting service couldn't be reached right now. Try again.");
 
-interface Conn { provider: BooksProvider; connected_account_id: string; pending_account_id: string | null; org_name: string | null; status: string; connected_at: string | null }
+interface Conn { provider: BooksProvider; connected_account_id: string; pending_account_id: string | null; org_name: string | null; org_id: string | null; status: string; connected_at: string | null }
 async function connection(tx: Tx, businessId: string, lock = false): Promise<Conn | null> {
   const { rows } = await tx.query<Conn>(
-    `select provider, connected_account_id, pending_account_id, org_name, status, connected_at::text
+    `select provider, connected_account_id, pending_account_id, org_name, org_id, status, connected_at::text
        from public.accounting_connections where business_id = $1 ${lock ? "for update" : ""}`, [businessId]);
   return rows[0] ?? null;
 }
@@ -98,7 +98,7 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
     const adapter = accounting.adapters[c.provider];
     if (!adapter) throw off(c.provider);
     const target = c.pending_account_id ?? c.connected_account_id;
-    let s: { active: boolean; orgName: string | null };
+    let s: { active: boolean; orgName: string | null; orgId: string | null };
     try { s = await adapter.connectionStatus(target, mm.businessId); } catch (e) { throw setupError("couldn't confirm the connection", e); }
     let oldToRevoke: string | null = null;
     const result = await asUser(req, async (tx, user) => {
@@ -108,19 +108,19 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
         if (s.active) {
           oldToRevoke = now.connected_account_id;
           await tx.query(`update public.accounting_connections set connected_account_id = pending_account_id, pending_account_id = null, status = 'connected',
-                            org_name = coalesce($2, org_name), connected_at = now(), connected_by = $3 where business_id = $1`, [mm.businessId, s.orgName, user.id]);
+                            org_name = $2, org_id = $4, connected_at = now(), connected_by = $3 where business_id = $1`, [mm.businessId, s.orgName, user.id, s.orgId]);
         } else {
           await tx.query("update public.accounting_connections set pending_account_id = null where business_id = $1", [mm.businessId]);
         }
       } else {
         const status = s.active ? "connected" : "failed";
-        await tx.query(`update public.accounting_connections set status = $2, org_name = coalesce($3, org_name),
+        await tx.query(`update public.accounting_connections set status = $2, org_name = coalesce($3, org_name), org_id = coalesce($4, org_id),
                           connected_at = case when $2 = 'connected' and status <> 'connected' then now() else connected_at end where business_id = $1`,
-          [mm.businessId, status, s.orgName]);
+          [mm.businessId, status, s.orgName, s.orgId]);
       }
-      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "accounting", entityId: mm.businessId, action: s.active ? "books_connected" : "books_connect_failed", after: { provider: c.provider, org_name: s.orgName } });
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "accounting", entityId: mm.businessId, action: s.active ? "books_connected" : "books_connect_failed", after: { provider: c.provider, org_name: s.orgName, org_id: s.orgId, company_changed: Boolean(c.org_id && s.orgId && c.org_id !== s.orgId) } });
       const after = await connection(tx, mm.businessId);
-      return { status: after?.status ?? "failed", provider: c.provider, org_name: after?.org_name ?? null };
+      return { status: after?.status ?? "failed", provider: c.provider, org_name: after?.org_name ?? null, company_known: Boolean(after?.org_id) };
     });
     if (oldToRevoke && oldToRevoke !== target) { try { await adapter.disconnect(oldToRevoke); } catch { /* the new one works */ } }
     return result;

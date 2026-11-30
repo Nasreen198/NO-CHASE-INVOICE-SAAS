@@ -3,9 +3,10 @@
  * changes or deletes anything in the books (M11-T07 checks every tool name used against READ_TOOLS).
  *
  * QuickBooks Online through Composio (toolkit "quickbooks", REST v3.1, as documented on 2026-11-30):
- *   QUICKBOOKS_GET_COMPANY_INFO       {}                         -> CompanyInfo.CompanyName
+ *   QUICKBOOKS_GET_COMPANY_INFO       {}                         -> CompanyInfo.{Id, CompanyName}
  *   QUICKBOOKS_QUERY_ENTITIES         { query }                  -> QueryResponse.{Invoice|Payment|Preferences}[]
- *   QUICKBOOKS_GET_CHANGED_ENTITIES   { entities, changedSince } -> deleted invoices (30-day look-back at most)
+ * Deletions: every invoice NoChase still has open is looked up by id; one the books no longer have was deleted
+ * (audit V11-A5: no 30-day look-back limit, and a failed look-up fails the sync instead of being skipped).
  * Answers are read defensively (the wrapping around QueryResponse isn't documented): the readers look for the
  * entity list a few levels down. Amounts arrive as JSON numbers in the invoice's currency.
  */
@@ -32,16 +33,22 @@ export interface BooksSnapshot {
   invoices: BookInvoice[];
   /** the books' invoice id -> the latest payment date seen for it (YYYY-MM-DD) */
   lastPaid: Record<string, string>;
-  /** invoices deleted in the books since the last sync */
+  /** invoices NoChase had open that the books no longer have (deleted) */
   deletedIds: string[];
+  /** true when the books had more invoices than one sync reads (the rest come next time) */
+  truncated: boolean;
 }
 
 export interface BooksAdapter {
   connectLink(businessId: string, callbackUrl: string): Promise<{ redirectUrl: string; connectedAccountId: string }>;
-  connectionStatus(connectedAccountId: string, businessId: string): Promise<{ active: boolean; orgName: string | null }>;
+  /** orgId: the company's own id in the tool (QuickBooks "realm"), so links never mix companies (V11-A1). */
+  connectionStatus(connectedAccountId: string, businessId: string): Promise<{ active: boolean; orgName: string | null; orgId: string | null }>;
   disconnect(connectedAccountId: string): Promise<void>;
-  /** Open invoices, plus everything changed since `since` (ISO time; the first sync asks for the last 90 days). */
-  snapshot(connectedAccountId: string, businessId: string, since: string): Promise<BooksSnapshot>;
+  /**
+   * Open invoices, plus everything changed since `since` (ISO time; the first sync asks for the last 90 days), plus
+   * the invoices in `knownOpen` (the tool's ids NoChase still has open): those the books no longer have are deleted.
+   */
+  snapshot(connectedAccountId: string, businessId: string, since: string, knownOpen: string[]): Promise<BooksSnapshot>;
 }
 export interface AccountingConfig { adapters: Partial<Record<BooksProvider, BooksAdapter>>; appUrl: string | null }
 
@@ -51,7 +58,7 @@ export class BooksServiceError extends Error {
 }
 
 /** Every Composio tool this file may call. All of them only read (M11-T07). */
-export const READ_TOOLS = ["QUICKBOOKS_GET_COMPANY_INFO", "QUICKBOOKS_QUERY_ENTITIES", "QUICKBOOKS_GET_CHANGED_ENTITIES"] as const;
+export const READ_TOOLS = ["QUICKBOOKS_GET_COMPANY_INFO", "QUICKBOOKS_QUERY_ENTITIES"] as const;
 type ReadTool = (typeof READ_TOOLS)[number];
 
 const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
@@ -66,6 +73,13 @@ export function findList(v: unknown, key: string, depth = 5): Array<Record<strin
     if (found.length) return found;
   }
   return [];
+}
+function findObject(v: unknown, key: string, depth = 5): Record<string, unknown> | undefined {
+  if (depth < 0 || !v || typeof v !== "object") return undefined;
+  const o = v as Record<string, unknown>;
+  if (o[key] && typeof o[key] === "object" && !Array.isArray(o[key])) return o[key] as Record<string, unknown>;
+  for (const k of Object.keys(o)) { const f = findObject(o[k], key, depth - 1); if (f) return f; }
+  return undefined;
 }
 function findValue(v: unknown, key: string, depth = 5): unknown {
   if (depth < 0 || !v || typeof v !== "object") return undefined;
@@ -152,15 +166,16 @@ export class ComposioQuickBooks implements BooksAdapter {
     }
     return r.data ?? r;
   }
-  private async query(cid: string, bid: string, entity: string, where: string): Promise<Array<Record<string, unknown>>> {
-    const all: Array<Record<string, unknown>> = [];
+  /** Pages in a fixed order (V11-A7); `full` is false when more rows exist than one sync reads. */
+  private async query(cid: string, bid: string, entity: string, where: string): Promise<{ rows: Array<Record<string, unknown>>; full: boolean }> {
+    const rows: Array<Record<string, unknown>> = [];
     for (let page = 0; page < MAX_PAGES; page++) {
-      const q = `SELECT * FROM ${entity}${where ? ` WHERE ${where}` : ""} STARTPOSITION ${page * PAGE + 1} MAXRESULTS ${PAGE}`;
+      const q = `SELECT * FROM ${entity}${where ? ` WHERE ${where}` : ""} ORDERBY Id STARTPOSITION ${page * PAGE + 1} MAXRESULTS ${PAGE}`;
       const list = findList(await this.tool("QUICKBOOKS_QUERY_ENTITIES", cid, bid, { query: q }), entity);
-      all.push(...list);
-      if (list.length < PAGE) break;
+      rows.push(...list);
+      if (list.length < PAGE) return { rows, full: true };
     }
-    return all;
+    return { rows, full: false };
   }
   async connectLink(businessId: string, callbackUrl: string) {
     const r = await this.call("POST", "/connected_accounts/link", { auth_config_id: this.authConfigId, user_id: businessId, callback_url: callbackUrl });
@@ -172,24 +187,40 @@ export class ComposioQuickBooks implements BooksAdapter {
   async connectionStatus(connectedAccountId: string, businessId: string) {
     const r = await this.call("GET", `/connected_accounts/${encodeURIComponent(connectedAccountId)}`);
     const active = str(r.status).toUpperCase() === "ACTIVE" && r.is_disabled !== true;
-    if (!active) return { active: false, orgName: null };
+    if (!active) return { active: false, orgName: null, orgId: null };
     let orgName: string | null = null;
+    let orgId: string | null = null;
     try {
       const d = await this.tool("QUICKBOOKS_GET_COMPANY_INFO", connectedAccountId, businessId, {});
-      orgName = str(findValue(d, "CompanyName")).slice(0, 200) || null;
-    } catch { /* the name is shown when it can be read */ }
-    return { active, orgName };
+      const info = findObject(d, "CompanyInfo") ?? {};
+      orgName = str(info.CompanyName ?? findValue(d, "CompanyName")).slice(0, 200) || null;
+      orgId = str(info.Id).slice(0, 100) || null;
+    } catch { /* checked below: without the company id the connection isn't used */ }
+    // the realm id is also on Composio's connection record on some versions
+    if (!orgId) orgId = str(findValue(r, "realmId") ?? findValue(r, "realm_id")).slice(0, 100) || null;
+    return { active, orgName, orgId };
   }
   async disconnect(connectedAccountId: string) {
     await this.call("DELETE", `/connected_accounts/${encodeURIComponent(connectedAccountId)}?revoke_on_delete=true`);
   }
-  async snapshot(cid: string, bid: string, since: string): Promise<BooksSnapshot> {
-    const sinceQ = since.replace(/'/g, "");
+  async snapshot(cid: string, bid: string, since: string, knownOpen: string[]): Promise<BooksSnapshot> {
+    const sinceQ = since.replace(/[^0-9TZ:.-]/g, "");
     const open = await this.query(cid, bid, "Invoice", "Balance > '0'");
     const changed = await this.query(cid, bid, "Invoice", `MetaData.LastUpdatedTime >= '${sinceQ}'`);
     const byId = new Map<string, BookInvoice>();
-    for (const raw of [...open, ...changed]) { const i = qbInvoice(raw); if (i) byId.set(i.id, i); }
-    const payments = await this.query(cid, bid, "Payment", `TxnDate >= '${sinceQ.slice(0, 10)}'`);
+    for (const raw of [...open.rows, ...changed.rows]) { const i = qbInvoice(raw); if (i) byId.set(i.id, i); }
+    // invoices NoChase still has open but this read didn't bring: paid long ago, or deleted (V11-A5)
+    const missing = knownOpen.filter((id) => /^\d{1,20}$/.test(id) && !byId.has(id));
+    const found = new Set<string>();
+    for (let k = 0; k < missing.length; k += 100) {
+      const ids = missing.slice(k, k + 100).map((id) => `'${id}'`).join(", ");
+      for (const raw of (await this.query(cid, bid, "Invoice", `Id IN (${ids})`)).rows) {
+        const i = qbInvoice(raw);
+        if (i) { byId.set(i.id, i); found.add(i.id); }
+      }
+    }
+    const deletedIds = missing.filter((id) => !found.has(id));
+    const payments = (await this.query(cid, bid, "Payment", `TxnDate >= '${sinceQ.slice(0, 10)}'`)).rows;
     // invoices without a currency use the company's home currency
     if ([...byId.values()].some((i) => !i.currency)) {
       try {
@@ -198,15 +229,7 @@ export class ComposioQuickBooks implements BooksAdapter {
         if (home) for (const i of byId.values()) if (!i.currency) i.currency = home;
       } catch { /* listed as a problem per invoice */ }
     }
-    // deleted invoices (QuickBooks looks back 30 days at most)
-    const deletedIds: string[] = [];
-    if (Date.now() - Date.parse(since) <= 29 * 86_400_000) {
-      try {
-        const d = await this.tool("QUICKBOOKS_GET_CHANGED_ENTITIES", cid, bid, { entities: "Invoice", changedSince: since });
-        for (const i of findList(d, "Invoice")) if (str(i.status).toLowerCase() === "deleted" && str(i.Id)) deletedIds.push(str(i.Id));
-      } catch { /* deletions are picked up on a later sync */ }
-    }
-    return { invoices: [...byId.values()], lastPaid: qbLastPaid(payments), deletedIds };
+    return { invoices: [...byId.values()], lastPaid: qbLastPaid(payments), deletedIds, truncated: !open.full || !changed.full };
   }
 }
 
@@ -224,6 +247,9 @@ export class FakeBooks implements BooksAdapter {
   links = 0;
   active = true;
   orgName = "Sandbox Company";
+  orgId = "9341";
+  truncated = false;
+  knownAsked: string[][] = [];
   invoices: BookInvoice[] = [];
   lastPaid: Record<string, string> = {};
   deletedIds: string[] = [];
@@ -231,11 +257,15 @@ export class FakeBooks implements BooksAdapter {
   sinceAsked: string[] = [];
   disconnected: string[] = [];
   async connectLink(businessId: string) { this.links += 1; return { redirectUrl: `https://connect.example.com/qb/${businessId}`, connectedAccountId: `qb_${businessId.slice(0, 8)}_${this.links}` }; }
-  async connectionStatus() { return { active: this.active, orgName: this.active ? this.orgName : null }; }
+  async connectionStatus() { return { active: this.active, orgName: this.active ? this.orgName : null, orgId: this.active ? this.orgId : null }; }
   async disconnect(id: string) { this.disconnected.push(id); }
-  async snapshot(_c: string, _b: string, since: string) {
+  async snapshot(_c: string, _b: string, since: string, knownOpen: string[]) {
     if (this.fail) throw new BooksServiceError(500, "books down");
     this.sinceAsked.push(since);
-    return { invoices: this.invoices.map((i) => ({ ...i })), lastPaid: { ...this.lastPaid }, deletedIds: [...this.deletedIds] };
+    this.knownAsked.push(knownOpen);
+    const have = new Set(this.invoices.map((i) => i.id));
+    // like QuickBooks: an id NoChase asks about that the books don't have any more is deleted
+    const deletedIds = [...new Set([...this.deletedIds, ...knownOpen.filter((id) => !have.has(id))])];
+    return { invoices: this.invoices.map((i) => ({ ...i })), lastPaid: { ...this.lastPaid }, deletedIds, truncated: this.truncated };
   }
 }

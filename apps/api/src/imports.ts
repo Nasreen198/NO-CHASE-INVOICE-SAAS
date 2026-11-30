@@ -500,7 +500,8 @@ export async function applyPayments(tx: Tx, businessId: string, actor: string, s
   );
   await syncLifecycle(tx, businessId, actor, [...new Set(p.map((x) => x.invoice_id))]);
   const bounced = [...new Set(p.filter((x) => x.kind === "reversal").map((x) => x.invoice_id))];
-  await addReopenHolds(tx, businessId, actor, bounced, "A payment bounced. Check before chasing.");
+  // a sync taking back its own payment means the books now show less paid (V11-A2); anything else is a bounce
+  await addReopenHolds(tx, businessId, actor, bounced, source === "sync" ? "The books now show less paid on this invoice. Check before chasing." : "A payment bounced. Check before chasing.");
   if (bounced.length) await recheckDrafts(tx, businessId, actor, { invoiceIds: bounced });
   return rows;
 }

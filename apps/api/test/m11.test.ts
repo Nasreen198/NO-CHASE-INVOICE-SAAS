@@ -116,7 +116,7 @@ describe("M11-T01: connect, status, disconnect", () => {
     expect((await sync()).json().code).toBe("not_connected");
     expect((await call(member, "POST", "/accounting/connection/confirm")).statusCode).toBe(403);
     const c = await call(admin, "POST", "/accounting/connection/confirm");
-    expect(c.json()).toEqual({ status: "connected", provider: "quickbooks", org_name: "Sandbox Company" });
+    expect(c.json()).toEqual({ status: "connected", provider: "quickbooks", org_name: "Sandbox Company", company_known: true });
     // one tool at a time (D71 #1)
     expect((await call(admin, "POST", "/accounting/connect", { provider: "quickbooks" })).statusCode).toBe(200);
     expect((await call(viewer, "GET", "/accounting/connection")).json().connection.status).toBe("connected"); // still working until confirmed
@@ -147,7 +147,7 @@ describe("M11-T02..T05: syncing the books", () => {
     expect(books.sinceAsked[0]! < new Date(Date.now() - 80 * 86_400_000).toISOString()).toBe(true); // first sync: 90 days back
     // the CSV invoice was linked (not duplicated), keeps its source, and is now paid
     const csv = await invoice("1037");
-    expect(csv).toMatchObject({ source: "import", external_id: "130", lifecycle: "settled", balance_minor: "0" });
+    expect(csv).toMatchObject({ source: "import", external_id: "9341:130", lifecycle: "settled", balance_minor: "0" });
     expect((await owner.query("select count(*)::int n from invoices where business_id = $1 and invoice_number = '1037'", [biz])).rows[0].n).toBe(1);
     expect((await owner.query("select paid_on::text, source from payments where invoice_id = $1", [csv.id])).rows).toEqual([{ paid_on: "2026-11-20", source: "sync" }]);
     // a new synced invoice with a part payment
@@ -230,6 +230,51 @@ describe("M11-T02..T05: syncing the books", () => {
     const src = readFileSync(new URL("../../../supabase/migrations/20261130003200_m11_accounting_sync.sql", import.meta.url), "utf8");
     expect(src.indexOf("'name', 'accounting_sync'")).toBeLessThan(src.indexOf("'name', 'daily'"));
     expect(src.indexOf("'name', 'accounting_sync'")).toBeGreaterThan(0);
+  });
+
+  it("audit V11-A2: payments a person recorded in NoChase are never undone by the books; the gap is listed", async () => {
+    books.invoices = [...books.invoices, inv({ id: "140", number: "1050", customerId: "1", customerName: "Amy's Bird Sanctuary", total: "500.00", balance: "500.00" })];
+    await sync();
+    const i = await invoice("1050");
+    await owner.query("insert into payments (business_id, invoice_id, amount_minor, currency, paid_on, source) values ($1, $2, 20000, 'USD', current_date, 'manual')", [biz, i.id]);
+    const j = (await sync()).json();
+    expect(j.problems).toContainEqual({ kind: "payment", ref: "1050", reason: "NoChase has payments recorded that QuickBooks doesn't show yet; check they're entered there" });
+    expect((await owner.query("select count(*)::int n from payments where invoice_id = $1 and kind = 'reversal'", [i.id])).rows[0].n).toBe(0);
+    expect(await invoice("1050")).toMatchObject({ balance_minor: "30000" });
+    // the books catch up: nothing more is recorded
+    books.invoices = books.invoices.map((b) => (b.id === "140" ? { ...b, balance: "300.00" } : b));
+    expect((await sync()).json().problems.filter((p: J) => p.ref === "1050")).toEqual([]);
+    expect((await owner.query("select count(*)::int n from payments where invoice_id = $1", [i.id])).rows[0].n).toBe(1);
+  });
+
+  it("audit V11-A3/A4: client names differing in letter case don't stop the sync; a live invoice wins over a voided copy; a person's void stays", async () => {
+    books.invoices = [...books.invoices,
+      inv({ id: "150", number: "1060", customerId: "50", customerName: "Zeta Co", total: "0", balance: "0", voided: true }),
+      inv({ id: "151", number: "1060", customerId: "50", customerName: "Zeta Co", total: "80.00", balance: "80.00" }),
+      inv({ id: "152", number: "1061", customerId: "51", customerName: "ZETA CO ", total: "90.00", balance: "90.00" })];
+    const j = (await sync()).json();
+    expect(j.status).not.toBe("failed");
+    expect(await invoice("1060")).toMatchObject({ lifecycle: "open", external_id: "9341:151", customer: "Zeta Co" });
+    expect((await invoice("1061")).customer).toBe("Zeta Co");
+    // voided in NoChase by a person: the books don't reopen it
+    await owner.query("update invoices set lifecycle = 'void', voided_reason = 'Duplicate of 1060' where business_id = $1 and invoice_number = '1061'", [biz]);
+    const k = (await sync()).json();
+    expect(k.problems).toContainEqual({ kind: "invoice", ref: "1061", reason: "Voided in NoChase, but still open in QuickBooks; nothing was changed" });
+    expect(await invoice("1061")).toMatchObject({ lifecycle: "void" });
+  });
+
+  it("audit V11-A1: another company's ids never match the first company's invoices", async () => {
+    expect((await call(admin, "POST", "/accounting/connect", { provider: "quickbooks" })).statusCode).toBe(200);
+    books.orgId = "7777";
+    expect((await call(admin, "POST", "/accounting/connection/confirm")).json()).toMatchObject({ status: "connected", company_known: true });
+    const before = await invoice("1037");
+    books.invoices = [inv({ id: "130", number: "7001", customerId: "24", customerName: "Other Company Client", total: "999.00", balance: "999.00" })];
+    const j = (await sync()).json();
+    expect(j).toMatchObject({ invoices_added: 1 });
+    expect(books.sinceAsked.at(-1)! < new Date(Date.now() - 80 * 86_400_000).toISOString()).toBe(true); // a first sync for this company
+    expect(books.knownAsked.at(-1)).toEqual([]); // the first company's open invoices aren't looked up here
+    expect(await invoice("1037")).toEqual(before); // untouched
+    expect(await invoice("7001")).toMatchObject({ external_id: "7777:130" });
   });
 
   it("disconnect keeps the synced invoices and stops syncing", async () => {
