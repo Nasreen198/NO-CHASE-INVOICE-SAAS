@@ -53,7 +53,7 @@
 | Free tier | Hobby plan: about 100,000 tool calls and 50,000 trigger events a month per recent sources (older pages say 20,000); check the live pricing page |
 | Privacy | Email content passes through Composio (US; SOC 2 Type II); its "Don't store data" setting is switched on; standard plans don't promise zero retention. Synthetic data and test mailboxes only in the demo |
 | Failure | Composio down or the mailbox signed out: the client page and the new-email list say so plainly; everything else in NoChase works |
-| To confirm in the live test | The Gmail field names in tool answers and webhook payloads (the adapter reads the common spellings) and the tool-execute body shape |
+| Live test (2026-11-30) | Passed on the test project: link, status, `GMAIL_GET_PROFILE`, `GMAIL_FETCH_EMAILS`, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID`, `POST /trigger_instances/GMAIL_NEW_GMAIL_MESSAGE/upsert` (needs `user_id` = business id), signed webhook in about 30 s. Scopes: Composio's default Gmail config asks for full mail plus contacts and profile; narrow to read-only before real customers |
 | Lock-in | Medium: an adapter (`apps/api/src/mail.ts`) keeps Composio behind one interface |
 
 ## Cloudflare Pages (web app, decision D41)

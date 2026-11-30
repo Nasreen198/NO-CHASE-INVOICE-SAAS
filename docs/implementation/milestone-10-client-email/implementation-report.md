@@ -59,3 +59,27 @@ Branch `milestone-10-client-email`. Scope: `milestone.md`, decision D67. Gmail i
 - **The live test with Nasreen's Composio account and a test Gmail (M10-T10).** It confirms the real Gmail field names and the tool-execute body, which the adapter reads tolerantly. Set-up steps are in `milestone.md` ("Needs from Nasreen").
 - Outlook (REQ-MAIL-006).
 - The M10 audit, then the rollout.
+
+## Live test and fixes (2026-11-30)
+- **Passed end to end:**
+  - connect;
+  - alerts on;
+  - client emails live;
+  - signed alert in about 30 s;
+  - listed under Replies;
+  - read live;
+  - dismissed.
+- **Fixes found by the live test:**
+  - Composio's own reason is shown when connecting fails;
+  - NoChase switches on the new-email trigger itself (Composio's dashboard has no button for it);
+  - `user_id` is sent with the trigger;
+  - the return address is tidied;
+  - "Check the connection" for Admins.
+- **Confirmed against the real service:**
+  - the REST paths for link, account status, tool execute (`GMAIL_GET_PROFILE`, `GMAIL_FETCH_EMAILS`, `GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID`) and `trigger_instances/{slug}/upsert`;
+  - the webhook signature format;
+  - the Gmail field names the adapter reads.
+- **For the audit:**
+  1. Composio's default Gmail sign-in asks Google for full mail access plus contacts and profile details. NoChase only reads mail, so narrow it to read-only before real customers (a custom auth config or scopes).
+  2. On a draft, the Money panel's "Issued" label should say "Issue date".
+  3. Recording a reply the general way for a client with a waiting email could offer to link them.
