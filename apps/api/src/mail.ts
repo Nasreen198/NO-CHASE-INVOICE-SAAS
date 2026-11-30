@@ -118,8 +118,9 @@ export class ComposioMail implements MailProvider {
     await this.call("DELETE", `/connected_accounts/${encodeURIComponent(connectedAccountId)}?revoke_on_delete=true`);
   }
   /** POST /trigger_instances/{slug}/upsert: creates the trigger, or keeps the existing one (to confirm in the live test). */
-  async ensureNewMailTrigger(connectedAccountId: string) {
-    await this.call("POST", "/trigger_instances/GMAIL_NEW_GMAIL_MESSAGE/upsert", { connected_account_id: connectedAccountId, trigger_config: { labelIds: "INBOX", interval: 1 } });
+  async ensureNewMailTrigger(connectedAccountId: string, businessId: string) {
+    // user_id is required when the Composio project has 2FA on (live test, 2026-11-30); it is the business id.
+    await this.call("POST", "/trigger_instances/GMAIL_NEW_GMAIL_MESSAGE/upsert", { user_id: businessId, connected_account_id: connectedAccountId, trigger_config: { labelIds: "INBOX", interval: 1 } });
   }
   async search(connectedAccountId: string, businessId: string, query: string, max: number) {
     const d = await this.tool("GMAIL_FETCH_EMAILS", connectedAccountId, businessId, { user_id: "me", query, max_results: max, verbose: true, include_payload: false });
