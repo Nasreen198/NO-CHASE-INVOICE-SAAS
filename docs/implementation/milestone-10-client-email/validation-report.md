@@ -192,3 +192,15 @@ V10-A5, A7 (accepted), V10-S1 (before real customers), Outlook (next), M10-T06 (
 4. Deploy the function (test, then demo).
 5. Merge.
 6. Reconnect the test Gmail on the test project for the next demo.
+
+## Rollout (2026-11-30)
+Milestone 10 (Gmail) is live.
+1. **D68 confirmed by Nasreen**, with #5 changed: Viewers don't see client emails (API 403, sections hidden); they see the mailbox status.
+2. **Backup of demo** before any change: 667 rows; restore check PASS (40 links).
+3. **Migrations 2900, 3000 and 3100 applied to demo.** Demo and test have identical migrations and 67/67 policies.
+4. **Composio for demo:** a separate Composio project, so test and demo each have their own API key, Gmail auth config and signed webhook. Secrets set by Nasreen on the demo project; `WEB_APP_URL` is the live site.
+5. **Function deployed by Nasreen:** test (version 26), then demo (version 13), both from the same rebuilt bundle that includes the Viewer change. The first demo deploy used a bundle built before the Viewer change; it was rebuilt and deployed again before email was switched on.
+6. **Read-only checks:** health 200 on both; email routes ask for sign-in (401); unsigned webhook refused (401); the live site loads.
+7. **Merged to `main`.**
+
+Still to do: reconnect the test Gmail on the test project (the test business was removed by the cleanup) and connect a test mailbox on demo through Settings → Integrations.
