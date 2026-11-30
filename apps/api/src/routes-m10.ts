@@ -13,7 +13,7 @@ import type { Db, Tx } from "./db.js";
 import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { notFoundLogged } from "./routes-m2.js";
-import { MailServiceError, readNewMailEvent, verifyWebhook, type MailConfig } from "./mail.js";
+import { emailOf, MailServiceError, outlookQuery, readNewMailEvent, verifyWebhook, type MailConfig, type MailProvider } from "./mail.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -61,6 +61,12 @@ async function connection(tx: Tx, businessId: string, lock = false): Promise<Con
 
 export function registerM10(app: FastifyInstance, h: M10Helpers) {
   const { asUser, requireRole, mail, db } = h;
+  // M10b: Gmail (M10) or Outlook; a business connects one of them
+  type Kind = "gmail" | "outlook";
+  const NAME: Record<Kind, string> = { gmail: "Gmail", outlook: "Outlook" };
+  const adapter = (p: string | undefined): MailProvider | null => (p === "outlook" ? mail.outlook ?? null : mail.provider);
+  const available = (): Kind[] => (["gmail", "outlook"] as Kind[]).filter((k) => adapter(k));
+  const searchFor = (p: string, emails: string[]) => (p === "outlook" ? outlookQuery(emails) : clientQuery(emails));
 
   // ---- status (every role) ----
   app.get("/mail/connection", async (req) =>
@@ -68,7 +74,8 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
       const c = await connection(tx, mm.businessId);
       return {
-        available: Boolean(mail.provider),
+        available: available().length > 0,
+        providers: available(),
         connection: c ? { provider: c.provider, mailbox_email: c.mailbox_email, status: c.status, connected_at: c.connected_at, last_event_at: c.last_event_at } : null,
       };
     }),
@@ -77,10 +84,18 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
   // ---- connect (Admin): a sign-in link. A working mailbox keeps working until the new sign-in is confirmed (V10-A3). ----
   app.post("/mail/connect", WRITE_LIMIT, async (req) => {
     const mm = await asUser(req, async (_tx, _user, m) => requireRole(m, ["admin"]));
-    if (!mail.provider || !mail.appUrl) throw mailOff();
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const kind = (body.provider ?? "gmail") as Kind;
+    if (kind !== "gmail" && kind !== "outlook") throw bad("Choose Gmail or Outlook.", "provider");
+    const chosen = adapter(kind);
+    if (!chosen || !mail.appUrl) throw mailOff();
+    const current = await asUser(req, (tx) => connection(tx, mm.businessId));
+    if (current && current.status === "connected" && current.provider !== kind) {
+      throw conflict("other_mailbox_connected", `${NAME[current.provider as Kind] ?? current.provider} is connected. Disconnect it first (one business mailbox).`);
+    }
     let link: { redirectUrl: string; connectedAccountId: string };
     try {
-      link = await mail.provider.connectLink(mm.businessId, `${mail.appUrl.replace(/\/$/, "")}/settings/integrations?mail=back`);
+      link = await chosen.connectLink(mm.businessId, `${mail.appUrl.replace(/\/$/, "")}/settings/integrations?mail=back`);
     } catch (e) { throw setupError("refused to start the connection", e); }
     return asUser(req, async (tx, user) => {
       const c = await connection(tx, mm.businessId, true);
@@ -89,12 +104,12 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       } else {
         await tx.query(
           `insert into public.mail_connections (business_id, provider, connected_account_id, status, connected_by)
-           values ($1, 'gmail', $2, 'pending', $3)
-           on conflict (business_id) do update set provider = 'gmail', connected_account_id = excluded.connected_account_id, pending_account_id = null,
+           values ($1, $4, $2, 'pending', $3)
+           on conflict (business_id) do update set provider = excluded.provider, connected_account_id = excluded.connected_account_id, pending_account_id = null,
              mailbox_email = null, status = 'pending', connected_by = excluded.connected_by, connected_at = null, last_event_at = null`,
-          [mm.businessId, link.connectedAccountId, user.id]);
+          [mm.businessId, link.connectedAccountId, user.id, kind]);
       }
-      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: "mailbox_connect_started", after: { provider: "gmail" } });
+      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: "mailbox_connect_started", after: { provider: kind } });
       return { redirect_url: link.redirectUrl };
     });
   });
@@ -106,22 +121,23 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       return { mm, c: await connection(tx, mm.businessId) };
     });
     const { mm, c } = first;
-    if (!mail.provider) throw mailOff();
-    if (!c || c.status === "disconnected") throw conflict("not_started", "Start with Connect Gmail.");
+    if (!c || c.status === "disconnected") throw conflict("not_started", "Start with Connect.");
+    const chosen = adapter(c.provider);
+    if (!chosen) throw mailOff();
     // a new sign-in waiting (reconnect), else the current one
     const target = c.pending_account_id ?? c.connected_account_id;
     let s: { active: boolean; email: string | null };
-    try { s = await mail.provider.connectionStatus(target, mm.businessId); } catch (e) { throw setupError("couldn't confirm the connection", e); }
+    try { s = await chosen.connectionStatus(target, mm.businessId); } catch (e) { throw setupError("couldn't confirm the connection", e); }
     let alerts = "off";
     if (s.active) {
-      try { await mail.provider.ensureNewMailTrigger(target, mm.businessId); alerts = "on"; }
+      try { await chosen.ensureNewMailTrigger(target, mm.businessId); alerts = "on"; }
       catch (e) { alerts = e instanceof MailServiceError ? `off (${e.status}${e.reason ? `: ${e.reason}` : ""})` : "off"; }
     }
     // the old sign-in is replaced only once the new one works
     let oldToRevoke: string | null = null;
     const result = await asUser(req, async (tx, user) => {
       const now = await connection(tx, mm.businessId, true);
-      if (!now) throw conflict("not_started", "Start with Connect Gmail.");
+      if (!now) throw conflict("not_started", "Start with Connect.");
       if (c.pending_account_id && now.pending_account_id === c.pending_account_id) {
         if (s.active) {
           oldToRevoke = now.connected_account_id;
@@ -140,7 +156,7 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       const after = await connection(tx, mm.businessId);
       return { status: after?.status ?? "failed", mailbox_email: after?.mailbox_email ?? null, new_mail_alerts: alerts };
     });
-    if (oldToRevoke && oldToRevoke !== target) { try { await mail.provider.disconnect(oldToRevoke); } catch { /* the new one works; the old grant can be removed in Composio */ } }
+    if (oldToRevoke && oldToRevoke !== target) { try { await chosen.disconnect(oldToRevoke); } catch { /* the new one works; the old grant can be removed in Composio */ } }
     return result;
   });
 
@@ -152,9 +168,10 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
     });
     if (!c || c.status === "disconnected") return { status: "disconnected" };
     let revokeFailed = false;
-    if (mail.provider) {
+    const was = adapter(c.provider);
+    if (was) {
       for (const id of [c.connected_account_id, c.pending_account_id].filter((x): x is string => Boolean(x))) {
-        try { await mail.provider.disconnect(id); } catch { revokeFailed = true; }
+        try { await was.disconnect(id); } catch { revokeFailed = true; }
       }
     }
     return asUser(req, async (tx, user) => {
@@ -179,13 +196,15 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
           order by is_billing desc, created_at, id`, [mm.businessId, id]);
       return { mm, c, contacts };
     });
-    if (!mail.provider) return { state: "off", emails: [] };
+    if (!available().length) return { state: "off", emails: [] };
     if (!first.c || first.c.status !== "connected") return { state: "not_connected", emails: [] };
+    const reader = adapter(first.c.provider);
+    if (!reader) return { state: "off", emails: [] };
     const emails = [...new Set(first.contacts.map((x) => x.email))].filter((e) => SAFE_EMAIL.test(e)).slice(0, 10);
     if (!emails.length) return { state: "no_contact_email", emails: [] };
     try {
-      const items = await mail.provider.search(first.c.connected_account_id, first.mm.businessId, clientQuery(emails), 25);
-      return { state: "ok", mailbox_email: first.c.mailbox_email, emails: items };
+      const items = await reader.search(first.c.connected_account_id, first.mm.businessId, searchFor(first.c.provider, emails), 25);
+      return { state: "ok", provider: first.c.provider, mailbox_email: first.c.mailbox_email, emails: items };
     } catch { throw mailDown(); }
   });
 
@@ -211,10 +230,11 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       if (!rows[0]) await notFoundLogged(tx, "mail_message_business", id, mm.businessId, user.id);
       return { mm, msg: rows[0]!, c: await connection(tx, mm.businessId) };
     });
-    if (!mail.provider) throw mailOff();
     if (!first.c || first.c.status !== "connected") throw conflict("not_connected", "Connect the mailbox in Settings to read this email.");
+    const reader = adapter(first.c.provider);
+    if (!reader) throw mailOff();
     try {
-      const msg = await mail.provider.message(first.c.connected_account_id, first.mm.businessId, first.msg.provider_message_id);
+      const msg = await reader.message(first.c.connected_account_id, first.mm.businessId, first.msg.provider_message_id);
       return { id, customer_id: first.msg.customer_id, status: first.msg.status, email: msg };
     } catch { throw mailDown(); }
   });
@@ -263,6 +283,29 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       }
       const e = readNewMailEvent(req.body);
       if (!e) return { kept: false };
+      if (!e.from) {
+        // Outlook: find the business for this connection, then read the sender from Outlook (no connection held)
+        if (!mail.outlook) return { kept: false };
+        const k = await db.connect();
+        let biz: string | null = null;
+        try {
+          await k.query("begin");
+          biz = (await k.query<{ b: string | null }>("select private.mail_account_business($1) as b", [e.connectedAccountId])).rows[0]?.b ?? null;
+          await k.query("commit");
+        } catch (err) { await k.query("rollback").catch(() => undefined); throw err; } finally { k.release(); }
+        if (!biz) return { kept: false };
+        try {
+          const m = await mail.outlook.message(e.connectedAccountId, biz, e.messageId);
+          if (!m?.from) return { kept: false };
+          e.from = emailOf(m.from);
+          e.threadId = e.threadId ?? m.threadId;
+          e.receivedAt = e.receivedAt ?? (m.date ? new Date(m.date).toISOString() : null);
+        } catch {
+          // Composio retries a failed delivery; nothing is kept now
+          reply.status(502);
+          return { kept: false };
+        }
+      }
       const c = await db.connect();
       try {
         await c.query("begin");
