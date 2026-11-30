@@ -295,7 +295,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const { container, findByText, getByText, unmount } = render(<MemoryRouter><ul><AccountingCard /></ul></MemoryRouter>);
     await findByText("Sandbox Company_US_1");
     expect(container.textContent).toMatch(/last sync .*3 new invoices, 1 invoice updated, 2 payments recorded, 2 new clients/);
-    getByText(/1 item couldn't come in from the last sync/);
+    getByText(/1 item couldn't come in .sync of/);
+    expect(container.textContent).toMatch(/Failed: QuickBooks answered 500/);
     getByText("Sync now");
     expect(runSummary({ ...booksConn.runs[0]!, invoices_added: 0, invoices_updated: 0, payments_recorded: 0, customers_added: 0 } as never)).toBe("No changes");
     expect(await violations(container)).toEqual([]);

@@ -20,9 +20,9 @@ interface Run {
 interface Info { available: Provider[]; connection: Connection | null; runs: Run[] }
 
 const when = (d: string | null) => {
-  if (!d) return "";
+  if (!d) return "—";
   const t = pgTime(d);
-  return Number.isNaN(t.getTime()) ? "" : t.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return Number.isNaN(t.getTime()) ? "—" : t.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 };
 const errText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 /** The sign-in address must be Composio's own. */
@@ -30,7 +30,7 @@ const composioUrl = (u: string) => { try { const x = new URL(u); return x.protoc
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export function runSummary(r: Run): string {
   if (r.status === "running") return "Running…";
-  if (r.status === "failed") return r.error ?? "Failed";
+  if (r.status === "failed") return `Failed: ${r.error ?? "no reason given"}`;
   const parts = [
     r.invoices_added ? `${plural(r.invoices_added, "new invoice")}` : "",
     r.invoices_updated ? `${plural(r.invoices_updated, "invoice")} updated` : "",
@@ -50,14 +50,21 @@ export function AccountingCard() {
   const [info, setInfo] = useState<Info | null>(null);
   const [choice, setChoice] = useState<Provider>("quickbooks");
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNoticeText] = useState<{ text: string; warn: boolean } | null>(null);
+  const setNotice = (text: string | null, warn = false) => setNoticeText(text ? { text, warn } : null);
+  const statusRef = useRef<HTMLParagraphElement>(null);
   const [busy, setBusy] = useState<"" | "opening" | "checking" | "syncing" | "disconnecting">("");
   const [confirmOff, setConfirmOff] = useState(false);
   const started = useRef(false);
   const yesRef = useRef<HTMLButtonElement>(null);
   const offRef = useRef<HTMLButtonElement>(null);
-  const load = useCallback(() => api<Info>("/accounting/connection").then((i) => { setInfo(i); if (i.available[0] && !i.available.includes(choice)) setChoice(i.available[0]); })
-    .catch((e) => setError(errText(e, "Could not load the accounting status."))), [choice]);
+  const load = useCallback(() => api<Info>("/accounting/connection").then((i) => {
+    setInfo(i);
+    const c = i.connection;
+    // a waiting or failed sign-in is finished (or retried) with its own tool, never another one (review M11-W1)
+    if (c && (c.status === "pending" || c.status === "failed")) setChoice(c.provider);
+    else if (i.available[0]) setChoice((cur) => (i.available.includes(cur) ? cur : i.available[0]!));
+  }).catch((e) => setError(errText(e, "Could not load the accounting status."))), []);
 
   useEffect(() => {
     if (started.current) return;
@@ -71,7 +78,9 @@ export function AccountingCard() {
     if (back && isAdmin) {
       setBusy("checking");
       api<{ status: string; provider: Provider; org_name: string | null }>("/accounting/connection/confirm", { method: "POST" })
-        .then((r) => setNotice(r.status === "connected" ? `${NAMES[r.provider]} connected${r.org_name ? `: ${r.org_name}` : ""}. Press Sync now to bring in your invoices.` : `${NAMES[r.provider]} didn't connect. Try again.`))
+        .then((r) => (r.status === "connected"
+          ? setNotice(`${NAMES[r.provider]} connected${r.org_name ? `: ${r.org_name}` : ""}. Press Sync now to bring in your invoices.`)
+          : setNotice(`${NAMES[r.provider]} didn't connect. Try again.`, true)))
         .catch((e) => setError(errText(e, "Could not confirm the connection.")))
         .finally(() => { setBusy(""); if (back) tidy(); void load(); });
     } else {
@@ -92,7 +101,11 @@ export function AccountingCard() {
   }
   async function check() {
     setBusy("checking"); setError(null); setNotice(null);
-    try { const r = await api<{ status: string }>("/accounting/connection/confirm", { method: "POST" }); setNotice(r.status === "connected" ? "The connection works." : "The connection needs reconnecting."); await load(); }
+    try {
+      const r = await api<{ status: string }>("/accounting/connection/confirm", { method: "POST" });
+      if (r.status === "connected") setNotice("The connection works."); else setNotice("The connection needs reconnecting.", true);
+      await load();
+    }
     catch (e) { setError(errText(e, "Could not check the connection.")); } finally { setBusy(""); }
   }
   async function syncNow() {
@@ -108,21 +121,26 @@ export function AccountingCard() {
     setBusy("disconnecting"); setError(null); setNotice(null); setConfirmOff(false);
     try {
       const r = await api<{ revoke_failed?: boolean }>("/accounting/connection", { method: "DELETE" });
-      if (r.revoke_failed) setNotice("Disconnected here. Composio couldn't be reached to remove the access; remove it there too.");
+      setNotice(r.revoke_failed ? "Disconnected here. Composio couldn't be reached to remove the access; remove it there too." : "Disconnected. Synced invoices stay; they no longer update.", Boolean(r.revoke_failed));
       await load();
+      setTimeout(() => statusRef.current?.focus(), 0); // the buttons that had focus are gone (review M11-W7)
     } catch (e) { setError(errText(e, "Could not disconnect.")); } finally { setBusy(""); }
   }
 
   const c = info?.connection;
   const connected = c?.status === "connected";
   const name = c ? NAMES[c.provider] : NAMES[choice];
-  const last = info?.runs[0];
-  const problems = info?.runs.find((r) => r.status !== "running" && r.status !== "failed")?.problems ?? [];
+  // this tool's syncs only (after switching tools the older tool's runs stay in the list)
+  const runs = (info?.runs ?? []).filter((r) => !c || r.provider === c.provider);
+  const last = runs[0];
+  const problemRun = runs.find((r) => r.status === "ok" || r.status === "partial");
+  const problems = problemRun?.problems ?? [];
+  const toolList = info?.available.length ? info.available.map((p) => NAMES[p]).join(", ") : "QuickBooks";
   return (
     <li className="flex flex-col gap-2 border-t border-line py-3 first:border-t-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-xl">
-          <p className="text-[13px] font-semibold">Accounting: {connected ? name : "QuickBooks, Xero or Zoho Books"}</p>
+          <p className="text-[13px] font-semibold">Accounting: {connected ? name : toolList}</p>
           <p className="text-[12px] text-muted">Clients, invoices and payments come in from your books every morning before the daily check, and whenever you press Sync now. Read only: NoChase never changes your books. A payment recorded there stops the reminders here.</p>
         </div>
         {!info ? <Pill>Checking…</Pill> : !info.available.length ? <Pill>Not set up yet</Pill>
@@ -151,10 +169,10 @@ export function AccountingCard() {
             </>
           ) : null}
           {connected && canSync ? <Button variant="accent" disabled={busy !== ""} onClick={() => void syncNow()}>{busy === "syncing" ? "Syncing…" : "Sync now"}</Button> : null}
-          {connected && isAdmin ? <Button variant="ghost" disabled={busy !== ""} onClick={() => void check()}>{busy === "checking" ? "Checking…" : "Check the connection"}</Button> : null}
+          {isAdmin && c && c.status !== "disconnected" ? <Button variant="ghost" disabled={busy !== ""} onClick={() => void check()}>{busy === "checking" ? "Checking…" : c.status === "connected" ? "Check the connection" : "I've signed in: check again"}</Button> : null}
           {connected && isAdmin && !confirmOff ? <Button ref={offRef} variant="ghost" disabled={busy !== ""} onClick={() => setConfirmOff(true)}>Disconnect</Button> : null}
           {confirmOff ? (
-            <span role="group" aria-label={`Confirm disconnecting ${name}`} className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2 text-[12.5px]">
+            <span role="group" aria-label={`Confirm disconnecting ${name}`} onKeyDown={(e) => { if (e.key === "Escape") { setConfirmOff(false); setTimeout(() => offRef.current?.focus(), 0); } }} className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2 text-[12.5px]">
               Disconnect {name}? Synced invoices stay in NoChase but stop updating.
               <Button ref={yesRef} variant="accent" className="px-3 py-1.5 text-xs" onClick={() => void disconnect()}>Yes</Button>
               <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => { setConfirmOff(false); setTimeout(() => offRef.current?.focus(), 0); }}>No</Button>
@@ -163,22 +181,22 @@ export function AccountingCard() {
         </div>
       ) : null}
       {info?.available.length && !isAdmin && !connected ? <p className="text-[12px] text-dim">Only an Admin can connect the accounting tool.</p> : null}
-      {notice ? <p role="status" className="text-[12px] text-ok">{notice}</p> : null}
+      <p ref={statusRef} tabIndex={-1} role="status" className={notice?.warn ? "text-[12px] font-semibold text-accent2" : "text-[12px] text-ok"}>{notice?.text ?? ""}</p>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {problems.length ? (
         <details className="text-[12px]">
-          <summary className="cursor-pointer font-semibold text-accent2">{plural(problems.length, "item")} couldn't come in from the last sync</summary>
+          <summary className="cursor-pointer font-semibold text-accent2">{plural(problems.length, "item")} couldn't come in (sync of {when(problemRun!.started_at)})</summary>
           <ul className="mt-1.5 flex flex-col gap-1 pl-4">
             {problems.map((p, k) => <li key={k} className="list-disc break-words"><b>{p.ref}</b>: {p.reason}</li>)}
           </ul>
           <p className="mt-1 text-dim">Fix them in {name}; they come in at the next sync.</p>
         </details>
       ) : null}
-      {info && info.runs.length > 1 ? (
+      {runs.length > 1 ? (
         <details className="text-[12px]">
           <summary className="cursor-pointer text-muted">Recent syncs</summary>
           <ul className="mt-1.5 flex flex-col gap-1">
-            {info.runs.map((r) => <li key={r.id} className="break-words"><span className="text-muted">{when(r.started_at)} · {r.trigger === "daily" ? "daily" : "Sync now"} ·</span> {runSummary(r)}</li>)}
+            {runs.map((r) => <li key={r.id} className="break-words"><span className="text-muted">{when(r.started_at)} · {r.trigger === "daily" ? "daily" : "Sync now"} ·</span> {runSummary(r)}</li>)}
           </ul>
         </details>
       ) : null}
