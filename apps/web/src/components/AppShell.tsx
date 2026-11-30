@@ -257,8 +257,11 @@ export function AppShell() {
       {overlay ? <div aria-hidden /> : null}
       {overlay ? <button type="button" aria-label="Close the menu" onClick={() => setOpen(false)} className="fixed inset-0 z-30 cursor-default bg-black/40" /> : null}
       {/* Fixed while the page scrolls (D58); scrolls on its own if the window is short. */}
-      <aside className={cn("flex flex-col gap-1 overflow-y-auto rounded-[var(--radius-panel)] bg-side py-4 text-side-ink",
-        overlay ? "fixed left-2.5 top-2.5 z-40 h-[calc(100dvh-20px)] w-[248px] px-3 shadow-2xl" : "sticky top-2.5 h-[calc(100dvh-20px)]",
+      {/* Phones: the menu sits flush against the left edge, full height, with no gap around it (Nasreen, 2026-11-30). */}
+      <aside className={cn("flex flex-col gap-1 overflow-y-auto bg-side py-4 text-side-ink",
+        narrow ? "rounded-r-[var(--radius-panel)]" : "rounded-[var(--radius-panel)]",
+        overlay ? "fixed left-0 top-0 z-40 h-[100dvh] w-[248px] px-3 shadow-2xl"
+          : narrow ? "sticky top-0 -my-2.5 -ml-2.5 h-[100dvh]" : "sticky top-2.5 h-[calc(100dvh-20px)]",
         !overlay && (iconsOnly ? (narrow ? "px-1.5" : "px-2") : "px-3"))} aria-label="Main navigation"
         // Phones: tapping any link (even the page you're on) folds the menu again (audit V8-W10).
         onClick={(e) => { if (overlay && (e.target as HTMLElement).closest("a")) setOpen(false); }}>
