@@ -203,4 +203,6 @@ Milestone 10 (Gmail) is live.
 6. **Read-only checks:** health 200 on both; email routes ask for sign-in (401); unsigned webhook refused (401); the live site loads.
 7. **Merged to `main`.**
 
-Still to do: reconnect the test Gmail on the test project (the test business was removed by the cleanup) and connect a test mailbox on demo through Settings → Integrations.
+8. **Live check on demo (Nasreen, test addresses only):** the demo test Gmail connected; Reply-to set to the same mailbox so client replies to reminders land there; an email from a test client contact showed on the client page and arrived as a signed alert in "New emails from clients" (database: one marker, no content, handled).
+
+Still to do: reconnect the test Gmail on the test project (the test business was removed by the cleanup).
