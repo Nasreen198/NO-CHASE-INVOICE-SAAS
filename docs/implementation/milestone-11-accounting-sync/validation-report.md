@@ -134,3 +134,16 @@ Then the live QuickBooks test on the demo:
 1. Nasreen adds `COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID` on the demo project, from the "NoChase demo" Composio project.
 2. Nasreen connects with an Intuit login.
 3. Sync now, then a read-only check of the results.
+
+## Rollout (2026-11-30)
+M11 (QuickBooks sync, read only) and D72 (Nasreen's UI and client-detail changes) are live.
+1. **Backups of demo** before each change: 681 rows each time; restore checks PASS.
+2. **Migrations 3200, 3300 and 3400 applied to demo.** Demo and test have identical migrations.
+3. **D72 after the audit** (bigger dashboard titles, red outstanding, greeting only on the dashboard, Settings menu, softer dark mode, new-client fields, Services list). Tests: API d72 3/3, m9 21/21, m9-audit 13/13, m11 13/13; web 37/37; phone and laptop screenshots, no sideways scrolling.
+4. **Fix found while testing D72:** the Accounting card sent the chosen tool double-encoded, so Connect would have been refused.
+5. **Function deployed by Nasreen:** test (v28), then demo (v14), the same bundle. Read-only checks: health 200 on both; `/services`, `/accounting/connection` and `/mail/connection` ask for sign-in.
+6. **Merged to `main`.**
+
+Still to do:
+- The live QuickBooks test: Nasreen's Intuit login, a Composio QuickBooks auth config (managed sign-in, accounting only), and `COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID` on the demo project.
+- Outlook (D72 #7).
