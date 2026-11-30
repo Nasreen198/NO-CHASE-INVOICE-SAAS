@@ -83,7 +83,8 @@ describe("M10-T01/T02: connect, status, disconnect", () => {
     expect(r.json().redirect_url).toMatch(/^https:\/\/connect\.example\.com\//);
     expect((await call(viewer, "GET", "/mail/connection")).json().connection.status).toBe("pending");
     const c = await call(admin, "POST", "/mail/connection/confirm");
-    expect(c.json()).toEqual({ status: "connected", mailbox_email: "billing@test.example.com" });
+    expect(c.json()).toEqual({ status: "connected", mailbox_email: "billing@test.example.com", new_mail_alerts: "on" });
+    expect(fake.triggers).toHaveLength(1);
     expect((await call(member, "GET", "/mail/connection")).json()).toMatchObject({ available: true, connection: { status: "connected", mailbox_email: "billing@test.example.com" } });
     expect((await call(member, "DELETE", "/mail/connection")).statusCode).toBe(403);
   });

@@ -97,10 +97,16 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
         throw mailDown();
       }
       const status = s.active ? "connected" : "failed";
+      // New-email alerts: switched on here, so every connected mailbox gets them (repeating is harmless).
+      let alerts = "off";
+      if (s.active) {
+        try { await mail.provider.ensureNewMailTrigger(c.connected_account_id, mm.businessId); alerts = "on"; }
+        catch (e) { alerts = e instanceof MailServiceError ? `off (${e.status}${e.reason ? `: ${e.reason}` : ""})` : "off"; }
+      }
       await tx.query("update public.mail_connections set status = $2, mailbox_email = $3, connected_at = case when $2 = 'connected' then now() else connected_at end where business_id = $1",
         [mm.businessId, status, s.email]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: s.active ? "mailbox_connected" : "mailbox_connect_failed", after: { provider: c.provider, mailbox: s.email } });
-      return { status, mailbox_email: s.email };
+      return { status, mailbox_email: s.email, new_mail_alerts: alerts };
     }),
   );
 

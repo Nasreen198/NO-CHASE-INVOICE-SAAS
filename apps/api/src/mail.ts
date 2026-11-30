@@ -31,6 +31,8 @@ export interface MailProvider {
   search(connectedAccountId: string, businessId: string, query: string, max: number): Promise<MailItem[]>;
   /** One message by id. */
   message(connectedAccountId: string, businessId: string, messageId: string): Promise<MailItem | null>;
+  /** Switches on the "new email" trigger for this mailbox (repeating it changes nothing). */
+  ensureNewMailTrigger(connectedAccountId: string, businessId: string): Promise<void>;
 }
 export interface MailConfig { provider: MailProvider | null; webhookSecret: string | null; appUrl: string | null }
 
@@ -115,6 +117,10 @@ export class ComposioMail implements MailProvider {
   async disconnect(connectedAccountId: string) {
     await this.call("DELETE", `/connected_accounts/${encodeURIComponent(connectedAccountId)}?revoke_on_delete=true`);
   }
+  /** POST /trigger_instances/{slug}/upsert: creates the trigger, or keeps the existing one (to confirm in the live test). */
+  async ensureNewMailTrigger(connectedAccountId: string) {
+    await this.call("POST", "/trigger_instances/GMAIL_NEW_GMAIL_MESSAGE/upsert", { connected_account_id: connectedAccountId, trigger_config: { labelIds: "INBOX", interval: 1 } });
+  }
   async search(connectedAccountId: string, businessId: string, query: string, max: number) {
     const d = await this.tool("GMAIL_FETCH_EMAILS", connectedAccountId, businessId, { user_id: "me", query, max_results: max, verbose: true, include_payload: false });
     const list = (Array.isArray(d.messages) ? d.messages : Array.isArray(d) ? d : []) as Array<Record<string, unknown>>;
@@ -186,4 +192,7 @@ export class FakeMail implements MailProvider {
   async disconnect(id: string) { this.disconnected.push(id); }
   async search(_c: string, _b: string, query: string, max: number) { if (this.fail) throw new Error("mailbox service answered 500"); this.lastQuery = query; return this.messages.slice(0, max); }
   async message(_c: string, _b: string, id: string) { return this.messages.find((m) => m.id === id) ?? null; }
+  triggers: string[] = [];
+  triggerFail = false;
+  async ensureNewMailTrigger(id: string) { if (this.triggerFail) throw new MailServiceError(400, "trigger refused"); if (!this.triggers.includes(id)) this.triggers.push(id); }
 }

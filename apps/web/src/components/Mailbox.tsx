@@ -32,14 +32,27 @@ export function MailboxCard() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmOff, setConfirmOff] = useState(false);
+  const [alerts, setAlerts] = useState<string | null>(null);
+  async function check() {
+    setBusy(true); setError(null);
+    try { const r = await api<{ new_mail_alerts: string }>("/mail/connection/confirm", { method: "POST" }); setAlerts(r.new_mail_alerts); await load(); }
+    catch (e) { setError(errText(e, "Could not check the mailbox.")); } finally { setBusy(false); }
+  }
   const load = useCallback(() => api<{ available: boolean; connection: Connection | null }>("/mail/connection").then(setInfo).catch((e) => setError(errText(e, "Could not load the mailbox status."))), []);
 
   useEffect(() => {
     // Back from the sign-in: confirm the connection once, then tidy the address bar.
     if (params.get("mail") === "back" && isAdmin) {
       setBusy(true);
-      api("/mail/connection/confirm", { method: "POST" }).catch((e) => setError(errText(e, "Could not confirm the mailbox.")))
-        .finally(() => { setBusy(false); params.delete("mail"); setParams(params, { replace: true }); void load(); });
+      api<{ new_mail_alerts: string }>("/mail/connection/confirm", { method: "POST" }).then((r) => setAlerts(r.new_mail_alerts))
+        .catch((e) => setError(errText(e, "Could not confirm the mailbox.")))
+        .finally(() => {
+          setBusy(false);
+          // the sign-in service adds its own fields to the return address; none of them are needed here
+          for (const k of ["mail", "status", "connected_account_id"]) params.delete(k);
+          setParams(params, { replace: true });
+          void load();
+        });
     } else void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -74,6 +87,7 @@ export function MailboxCard() {
       {info?.available && isAdmin ? (
         <div className="flex flex-wrap items-center gap-2">
           {!connected ? <Button disabled={busy} onClick={() => void connect()}>{busy ? "Opening…" : c?.status === "failed" ? "Reconnect Gmail" : "Connect Gmail"}</Button> : null}
+          {connected ? <Button variant="ghost" disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check the connection"}</Button> : null}
           {connected && !confirmOff ? <Button variant="ghost" disabled={busy} onClick={() => setConfirmOff(true)}>Disconnect</Button> : null}
           {confirmOff ? (
             <span role="group" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2 text-[12.5px]">
@@ -85,6 +99,7 @@ export function MailboxCard() {
         </div>
       ) : info?.available && !isAdmin ? <p className="text-[12px] text-dim">Only an Admin can connect or disconnect the mailbox.</p> : null}
       {info?.available && !connected && isAdmin ? <p className="text-[11px] text-dim">Google's sign-in screen shows "Composio", the service NoChase uses to read the mailbox. Use the business mailbox your reminders reply to.</p> : null}
+      {alerts ? <p role="status" className={alerts === "on" ? "text-[12px] text-ok" : "text-[12px] font-semibold text-accent2"}>New-email alerts: {alerts === "on" ? "on (new client emails appear under Replies within about 2 minutes)" : alerts}</p> : null}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
     </li>
   );
