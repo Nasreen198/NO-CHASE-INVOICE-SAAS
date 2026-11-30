@@ -127,7 +127,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
     const submit = (e: FormEvent) => {
       e.preventDefault();
       void save({ name: s.name, time_zone: s.time_zone, home_currency: s.home_currency, reply_to_email: s.reply_to_email,
-        address: s.address ?? null, tax_number: s.tax_number ?? null, billing_email: s.billing_email ?? null, invoice_prefix: s.invoice_prefix ?? "INV-" });
+        address: s.address ?? null, tax_number: s.tax_number ?? null, billing_email: s.billing_email ? s.billing_email.trim() || null : null, invoice_prefix: s.invoice_prefix ?? "INV-" });
     };
     return (
       <Panel>
@@ -152,15 +152,26 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
           <Field label="Tax number (optional)" htmlFor="taxno" hint="GSTIN, VAT, ABN or similar.">
             <Input id="taxno" maxLength={50} disabled={!isAdmin} value={s.tax_number ?? ""} onChange={(e) => setS({ ...s, tax_number: e.target.value || null })} />
           </Field>
-          <Field label="Billing email (optional)" htmlFor="bill" hint="Shown on invoices; clients ask here for payment details.">
-            <Input id="bill" type="email" maxLength={254} disabled={!isAdmin} value={s.billing_email ?? ""} onChange={(e) => setS({ ...s, billing_email: e.target.value || null })} />
-          </Field>
           <Field label="Invoice number prefix" htmlFor="prefix" hint="New invoices get this plus a running number, e.g. INV-0001.">
             <Input id="prefix" maxLength={12} pattern="[A-Za-z0-9\/_.\-]{0,12}" disabled={!isAdmin} value={s.invoice_prefix ?? "INV-"} onChange={(e) => setS({ ...s, invoice_prefix: e.target.value })} />
           </Field>
-          <Field label="Reply-to email" htmlFor="rt" hint="Client replies go here. Required before any reminder is sent.">
+          {/* One accounts email (Nasreen, 2026-11-30): replies to reminders land here, and it's printed on invoices.
+              A different address on invoices is optional. */}
+          <Field label="Accounts email" htmlFor="rt" hint="Clients' replies to reminders arrive here, and it's printed on your invoices. Use the mailbox you connect in Integrations. Needed before any reminder is sent.">
             <Input id="rt" type="email" disabled={!isAdmin} value={s.reply_to_email ?? ""} onChange={(e) => setS({ ...s, reply_to_email: e.target.value || null })} />
           </Field>
+          <div className="flex flex-col gap-2 sm:col-span-2">
+            <label className="flex min-h-11 items-center gap-2 text-[13px]">
+              <input type="checkbox" disabled={!isAdmin} checked={s.billing_email != null}
+                onChange={(e) => setS({ ...s, billing_email: e.target.checked ? (s.billing_email ?? "") : null })} />
+              Show a different email on invoices
+            </label>
+            {s.billing_email != null ? (
+              <Field label="Email on invoices" htmlFor="bill" hint="Printed on invoices instead of the accounts email, for questions about paying.">
+                <Input id="bill" type="email" maxLength={254} required disabled={!isAdmin} value={s.billing_email} onChange={(e) => setS({ ...s, billing_email: e.target.value })} />
+              </Field>
+            ) : null}
+          </div>
           {footer}
         </form>
       </Panel>

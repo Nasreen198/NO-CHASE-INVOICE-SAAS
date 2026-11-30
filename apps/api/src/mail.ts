@@ -179,7 +179,7 @@ export function outlookQuery(emails: string[], now = new Date()): string {
 }
 
 export class ComposioOutlook extends ComposioMail {
-  async connectionStatus(connectedAccountId: string, businessId: string) {
+  override async connectionStatus(connectedAccountId: string, businessId: string) {
     const r = await this.call("GET", `/connected_accounts/${encodeURIComponent(connectedAccountId)}`);
     const active = str(r.status).toUpperCase() === "ACTIVE" && r.is_disabled !== true;
     if (!active) return { active: false, email: null };
@@ -191,10 +191,10 @@ export class ComposioOutlook extends ComposioMail {
     } catch { /* the address is shown when it can be read */ }
     return { active, email };
   }
-  async ensureNewMailTrigger(connectedAccountId: string, businessId: string) {
+  override async ensureNewMailTrigger(connectedAccountId: string, businessId: string) {
     await this.call("POST", "/trigger_instances/OUTLOOK_MESSAGE_TRIGGER/upsert", { user_id: businessId, connected_account_id: connectedAccountId, trigger_config: {} });
   }
-  async search(connectedAccountId: string, businessId: string, query: string, max: number) {
+  override async search(connectedAccountId: string, businessId: string, query: string, max: number) {
     let list: Array<Record<string, unknown>>;
     try {
       const d = await this.tool("OUTLOOK_SEARCH_MESSAGES", connectedAccountId, businessId, { query, size: Math.min(max, 25), user_id: "me" });
@@ -213,7 +213,7 @@ export class ComposioOutlook extends ComposioMail {
     return list.map(outlookItem).filter((x): x is MailItem => x !== null)
       .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "")).slice(0, max);
   }
-  async message(connectedAccountId: string, businessId: string, messageId: string) {
+  override async message(connectedAccountId: string, businessId: string, messageId: string) {
     const d = await this.tool("OUTLOOK_GET_MESSAGE", connectedAccountId, businessId, { message_id: messageId, user_id: "me" });
     return outlookItem(d);
   }

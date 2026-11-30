@@ -67,7 +67,7 @@ export function Replies() {
         <PanelTitle>Client replies</PanelTitle>
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <p className="max-w-3xl text-[12.5px] text-muted">
-            Clients reply to your own mailbox (the reply-to address in Settings). Read the reply there, then record here what they said: NoChase
+            Clients reply to your own mailbox (the accounts email in Settings → Your company). Read the reply there, then record here what they said: NoChase
             takes the next step and won't chase where it shouldn't. If an Admin connects the business mailbox (Settings &gt; Integrations),
             new client emails are also listed above, ready to record.
           </p>
@@ -124,7 +124,7 @@ export function Replies() {
           </ul>
         ) : null}
         {replies && replies.length >= LIMIT ? <p className="mt-2 text-[11.5px] text-muted">Showing the latest {LIMIT} replies. Older ones are in the <Link to="/audit" className="underline">Audit log</Link>.</p> : null}
-        <p className="mt-3 text-[11px] text-dim">With a Gmail mailbox, "Open in Gmail" searches the business mailbox (your reply-to address) for emails to or from the client, or mentioning the invoices. Sign in to that Gmail account in this browser once. You can also record a reply from an invoice on the <Link to="/invoices" className="underline">Invoices</Link> page.</p>
+        <p className="mt-3 text-[11px] text-dim">With a Gmail mailbox, "Open in Gmail" searches the business mailbox (your accounts email) for emails to or from the client, or mentioning the invoices. Sign in to that Gmail account in this browser once. You can also record a reply from an invoice on the <Link to="/invoices" className="underline">Invoices</Link> page.</p>
       </Panel>
     </div>
   );

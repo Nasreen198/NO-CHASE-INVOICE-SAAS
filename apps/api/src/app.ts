@@ -100,7 +100,7 @@ const SETTINGS_COLUMNS = Object.keys(SETTINGS_FIELDS);
 
 /** Friendly field names for validation messages shown to users. */
 const FIELD_LABELS: Record<string, string> = {
-  name: "Business name", time_zone: "Time zone", home_currency: "Home currency", reply_to_email: "Reply-to email",
+  name: "Business name", time_zone: "Time zone", home_currency: "Home currency", reply_to_email: "Accounts email",
   grace_days: "Promise grace", min_gap_days: "Minimum gap", claim_check_days: "'Client says paid' check",
   freshness_days: "Payment data freshness", escalation_after: "Escalate after",
   admin_only_approval: "Admin-only approval", sending_enabled: "Sending",
