@@ -71,6 +71,7 @@ export interface Settings {
   tax_number?: string | null;
   billing_email?: string | null;
   invoice_prefix?: string;
+  phone_e164?: string | null;
 }
 
 /** Downloads a file from the API (with the user's token) and saves it in the browser. */

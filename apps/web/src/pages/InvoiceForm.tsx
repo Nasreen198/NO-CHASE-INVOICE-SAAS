@@ -10,6 +10,7 @@ import { formatMoney } from "../lib/money";
 import { lineTotal, minorToInput, priceMinor, quantityMilli, rateHundredths, taxOf, trimQty } from "../lib/invoiceMath";
 import { todayIn } from "./Invoices";
 import { DIAL_CODES, defaultDialIso, EMAIL_OK, toE164 } from "../lib/dialCodes";
+import { COMMON_SERVICES, SERVICE_GROUPS } from "../lib/serviceCatalog";
 
 const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
 const areaClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
@@ -190,25 +191,25 @@ export function InvoiceForm() {
 
       <Panel>
         <PanelTitle aside={currency}>Items</PanelTitle>
-        {services !== null && services.length === 0 ? (
-          <p className="mb-3 rounded-lg bg-card px-3 py-2 text-[12.5px] text-muted">
-            Your services list is empty, so pick <b className="text-ink">Other</b> and type the work.{" "}
-            {me?.membership?.role === "admin" ? <><Link to="/settings/company" className="text-accent2 underline">Add your services</Link> once in Settings → Your company, and they appear here.</> : "An Admin can add your services in Settings → Your company."}
-          </p>
-        ) : null}
         <ol className="flex flex-col gap-3">
           {lines.map((l, i) => (
             <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl bg-card p-3 sm:grid-cols-[minmax(0,1fr)_90px_140px_120px_auto] sm:items-end">
               <Field label={`Item ${i + 1}: service`} htmlFor={`l-d-${i}`}>
                 {(() => {
-                  const list = services ?? [];
+                  // the business's own services first, then the common ones, then "Other" (D74)
+                  const mine = services ?? [];
+                  const list = [...mine, ...COMMON_SERVICES.filter((c) => !mine.some((m) => m.toLowerCase() === c.toLowerCase()))];
                   const typed = l.other || (l.description !== "" && !list.includes(l.description));
                   return (
                     <div className="flex flex-col gap-1.5">
                       <select id={`l-d-${i}`} className={selectClass} value={typed ? OTHER : l.description} required
                         onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? (e.target.value === OTHER ? { ...x, other: true, description: list.includes(x.description) ? "" : x.description } : { ...x, other: false, description: e.target.value }) : x)))}>
-                        <option value="">{services === null ? "Loading services…" : list.length ? "Choose a service" : "No services yet: pick Other"}</option>
-                        {list.map((s) => <option key={s} value={s}>{s}</option>)}
+                        <option value="">Choose a service</option>
+                        {mine.length ? <optgroup label="Your services">{mine.map((s) => <option key={s} value={s}>{s}</option>)}</optgroup> : null}
+                        {SERVICE_GROUPS.map((g) => {
+                          const items = g.items.filter((c) => !mine.some((m) => m.toLowerCase() === c.toLowerCase()));
+                          return items.length ? <optgroup key={g.group} label={g.group}>{items.map((c) => <option key={c} value={c}>{c}</option>)}</optgroup> : null;
+                        })}
                         <option value={OTHER}>Other (type it)</option>
                       </select>
                       {typed ? <Input aria-label={`Item ${i + 1}: other service`} required maxLength={500} placeholder="Describe the work" value={l.description} onChange={(e) => setLine(i, "description", e.target.value)} /> : null}
