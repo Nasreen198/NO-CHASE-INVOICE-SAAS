@@ -163,7 +163,7 @@ export function Dashboard() {
   // ---- Dashboard v2 (Nasreen, 2026-12-01): 7 parts instead of 12; every part leads to something to do ----
   const ageMinor = (k: BucketKey): bigint => (conv ? BigInt(conv.buckets[k]) : homeRow ? BigInt(homeRow.buckets[k].total_minor) : 0n);
   const tiles: Array<{ label: string; minor: bigint; color: string }> = [
-    { label: "Not due", minor: ageMinor("not_due"), color: "var(--color-side-muted)" },
+    { label: "Not due", minor: ageMinor("not_due"), color: "var(--color-grey)" },
     { label: "1–30 days late", minor: ageMinor("d1_30"), color: "var(--color-c3)" },
     { label: "31–60 days late", minor: ageMinor("d31_60"), color: "var(--color-c4)" },
     { label: "60+ days late", minor: ageMinor("d61_90") + ageMinor("d90_plus"), color: "var(--color-c5)" },
@@ -171,7 +171,6 @@ export function Dashboard() {
   const openInvoices = conv ? conv.invoices : homeRow?.invoices ?? 0;
   const ci = overview?.coming_in;
   const p = activity?.paid_after_reminder;
-  const ringLen = 2 * Math.PI * 15.9;
   const expectedMax = ci ? ci.weeks.reduce((m, w) => { const t = BigInt(w.promised_minor) + BigInt(w.due_minor); return t > m ? t : m; }, 0n) : 0n;
   const ciMoney = (v: string | bigint) => `${ci?.approximate ? "≈ " : ""}${formatMoney(v.toString(), ci?.currency ?? home, ci?.exponent ?? 2)}`;
 
@@ -193,43 +192,46 @@ export function Dashboard() {
         </p>
       ) : null}
 
-      <div className="grid gap-2.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-        {/* 1. money owed: the hero, midnight blue and gold */}
-        <section aria-labelledby="owed-title" className="rounded-[var(--radius-panel)] bg-side p-5 text-side-ink ring-1 ring-side-line">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h2 id="owed-title" className="text-[13px] font-medium text-side-muted">Money owed to you{conv ? "" : ` (${cur})`}</h2>
-              <p className="mt-1 whitespace-nowrap text-[clamp(19px,6vw,32px)] font-semibold leading-tight tracking-tight text-side-gold">
-                {data ? `${approx}${formatMoney(homeTotal.toString(), cur, figExp)}` : "–"}
-              </p>
-              <p className="mt-1 text-[12px] text-side-muted">
-                {!data ? errors.outstanding ?? "Loading…" : hasInvoices ? `${openInvoices} open invoice${openInvoices === 1 ? "" : "s"}` : "No invoices yet: import or create one to start."}
-              </p>
-            </div>
-            {homeTotal > 0n ? (
-              <svg viewBox="0 0 42 42" role="img" aria-label={`${Math.round(overdueShare * 100)}% is overdue`} className="h-16 w-16 shrink-0 sm:h-[88px] sm:w-[88px]">
-                <circle cx="21" cy="21" r="15.9" fill="none" stroke="var(--color-side-on)" strokeWidth="5.5" />
-                <circle cx="21" cy="21" r="15.9" fill="none" stroke="var(--color-side-gold)" strokeWidth="5.5" strokeLinecap="round"
-                  strokeDasharray={`${Math.max(overdueShare * ringLen, 0.01)} ${ringLen}`} transform="rotate(-90 21 21)" />
-                <text x="21" y="22.5" textAnchor="middle" fontSize="8" fontWeight="600" fill="var(--color-side-ink)">{Math.round(overdueShare * 100)}%</text>
-                <text x="21" y="29" textAnchor="middle" fontSize="4" fill="var(--color-side-muted)">overdue</text>
-              </svg>
-            ) : null}
-          </div>
-          {homeTotal > 0n ? (
-            <ul className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4" aria-label="Money owed by how late it is">
+      {/* Dashboard v3 (Nasreen, 2026-12-01): the five numbers first, in one row of equal boxes */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.25fr)_repeat(4,minmax(0,1fr))]">
+        {/* money owed: one compact midnight tile among the numbers (Nasreen, 2026-12-01) */}
+        <section aria-labelledby="owed-title" className="col-span-2 rounded-[var(--radius-panel)] bg-side px-4 py-3.5 text-side-ink ring-1 ring-side-line sm:col-span-1">
+          <h2 id="owed-title" className="text-[12.5px] font-medium text-side-muted">Money owed{conv ? "" : ` (${cur})`}</h2>
+          <p className="mt-1 truncate text-[22px] font-semibold tracking-tight text-side-gold" title={data ? formatMoney(homeTotal.toString(), cur, figExp) : undefined}>
+            {data ? `${approx}${formatMoney(homeTotal.toString(), cur, figExp)}` : "–"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-side-muted">
+            {!data ? errors.outstanding ?? "Loading…" : !hasInvoices ? "No invoices yet" : `${homeTotal > 0n ? `${Math.round(overdueShare * 100)}% overdue · ` : ""}${openInvoices} open invoice${openInvoices === 1 ? "" : "s"}`}
+          </p>
+        </section>
+        <Figure title={`Collected, ${days} days`} value={overview ? `${recApprox}${fmt(receivedTotal)}` : "–"} tone="ok"
+          note={overview ? (hasReversal ? "after bounced payments" : `in ${recConv ? home : recCurrency}`) : errors.overview ?? "Loading…"} />
+        <Figure title="Promised this week" value={ci ? ciMoney(ci.promised_this_week_minor) : "–"}
+          note={ci ? (ci.promised_clients ? `${ci.promised_clients} client${ci.promised_clients === 1 ? "" : "s"} promised to pay` : "No promises due this week") : errors.overview ?? "Loading…"} />
+        <Figure title="Paid after a reminder" value={p ? (p.reminded ? `${Math.round((p.paid / p.reminded) * 100)}%` : "–") : "–"}
+          note={p ? (p.reminded ? `${p.paid} of ${p.reminded} reminded invoices, last 30 days` : "No reminders in the last 30 days") : errors.activity ?? "Loading…"} />
+        <Figure title="Average days late" value={overview?.avg_days_late != null ? String(overview.avg_days_late) : "–"}
+          note={overview ? (overview.overdue_invoices ? `across ${overview.overdue_invoices} overdue invoice${overview.overdue_invoices === 1 ? "" : "s"}` : "Nothing is overdue") : errors.overview ?? "Loading…"} />
+      </div>
+
+      {/* owed by age: one slim bar (the four age groups), per-currency amounts only when there are several */}
+      {homeTotal > 0n ? (
+        <Panel className="px-4 py-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
+            <h2 className="text-[13px] font-semibold">Owed by age</h2>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-muted" aria-label="Money owed by how late it is">
               {tiles.map((t) => (
-                <li key={t.label} className="min-w-0 rounded-[10px] bg-side2 px-2.5 py-2">
-                  <p className="flex items-center gap-1.5 text-[11px] text-side-muted"><span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} />{t.label}</p>
-                  <p className="mt-0.5 truncate text-[13px] font-semibold" title={formatMoney(t.minor.toString(), cur, figExp)}>{approx}{formatMoney(t.minor.toString(), cur, figExp)}</p>
-                </li>
+                <li key={t.label} className="flex items-center gap-1.5"><span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} />{t.label} <b className="font-semibold text-ink tabular-nums">{approx}{formatMoney(t.minor.toString(), cur, figExp)}</b></li>
               ))}
             </ul>
-          ) : null}
+          </div>
+          <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-track" aria-hidden>
+            {tiles.map((t) => <div key={t.label} style={{ width: `${Number((t.minor * 1000n) / homeTotal) / 10}%`, background: t.color }} />)}
+          </div>
           {conv && ownTotals.length > 1 ? (
-            <div className="mt-3 text-[11px] text-side-muted">
+            <div className="mt-2.5 text-[11px] text-dim">
               <ul className="flex flex-wrap gap-1.5" aria-label="Outstanding in each currency">
-                {ownTotals.map((t) => <li key={t.currency} className="rounded-md bg-side2 px-2 py-0.5 tabular-nums text-side-ink">{t.text}{t.converted ? "" : " (not converted)"}</li>)}
+                {ownTotals.map((t) => <li key={t.currency} className="rounded-md bg-card px-2 py-0.5 tabular-nums text-ink">{t.text}{t.converted ? "" : " (not converted)"}</li>)}
               </ul>
               <p className="mt-1.5">
                 ≈ Converted into {home} at the rates of {long(conv.rates_as_of)}, for an overview only.
@@ -238,8 +240,11 @@ export function Dashboard() {
               </p>
             </div>
           ) : null}
-        </section>
+        </Panel>
+      ) : null}
 
+      {/* what to do: each list keeps its own height */}
+      <div className="grid items-start gap-2.5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         {/* 2. needs you today, with the next step on each row */}
         <section aria-labelledby="needs-title" className="flex flex-col rounded-[var(--radius-panel)] bg-panel p-4">
           <div className="flex items-baseline justify-between gap-2">
@@ -266,80 +271,6 @@ export function Dashboard() {
           {/* tasks for a person: escalations and client questions (FR-19, FR-17) */}
           <TaskList />
         </section>
-      </div>
-
-      {/* 3. four figures that show whether money is coming in */}
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Figure title={`Collected, ${days} days`} value={overview ? `${recApprox}${fmt(receivedTotal)}` : "–"} tone="ok"
-          note={overview ? (hasReversal ? "after bounced payments" : `in ${recConv ? home : recCurrency}`) : errors.overview ?? "Loading…"} />
-        <Figure title="Promised this week" value={ci ? ciMoney(ci.promised_this_week_minor) : "–"}
-          note={ci ? (ci.promised_clients ? `${ci.promised_clients} client${ci.promised_clients === 1 ? "" : "s"} promised to pay` : "No promises due this week") : errors.overview ?? "Loading…"} />
-        <Figure title="Paid after a reminder" value={p ? (p.reminded ? `${Math.round((p.paid / p.reminded) * 100)}%` : "–") : "–"}
-          note={p ? (p.reminded ? `${p.paid} of ${p.reminded} reminded invoices, last 30 days` : "No reminders in the last 30 days") : errors.activity ?? "Loading…"} />
-        <Figure title="Average days late" value={overview?.avg_days_late != null ? String(overview.avg_days_late) : "–"}
-          note={overview ? (overview.overdue_invoices ? `across ${overview.overdue_invoices} overdue invoice${overview.overdue_invoices === 1 ? "" : "s"}` : "Nothing is overdue") : errors.overview ?? "Loading…"} />
-      </div>
-
-      <div className="grid gap-2.5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        {/* 4. cash in: collected (past) and expected (next 4 weeks) */}
-        <Panel>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <PanelTitle>Cash in</PanelTitle>
-            <div role="group" aria-label="Period" className="flex rounded-lg bg-card p-0.5 text-[12px]">
-              {[30, 90].map((n) => (
-                <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)}
-                  className={cn("rounded-md px-2.5 py-1", days === n ? "bg-panel font-semibold text-ink shadow-sm" : "text-muted")}>{n} days</button>
-              ))}
-            </div>
-          </div>
-          {errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load payments: {errors.overview}</p> : null}
-          {!overview && !errors.overview ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
-          {overview ? (
-            series.some((s) => s.had) ? (
-              <>
-                <Wave points={points} label={`${recCurrency} collected over the last ${days} days: ${fmt(receivedTotal)} in total`} />
-                <details className="mt-1 text-[12px] text-muted">
-                  <summary className="cursor-pointer select-none text-[11px] underline">Payment days as a list</summary>
-                  <table className="mt-1 w-full max-w-md text-left tabular-nums">
-                    <caption className="sr-only">{recCurrency} payments by day, last {days} days</caption>
-                    <thead><tr className="text-[11px] text-dim"><th scope="col" className="py-1 font-medium">Date</th><th scope="col" className="py-1 text-right font-medium">That day</th><th scope="col" className="py-1 text-right font-medium">Total so far</th></tr></thead>
-                    <tbody>
-                      {series.filter((s) => s.had).map((s) => (
-                        <tr key={s.date} className="border-t border-line text-ink"><td className="py-1">{long(s.date)}</td><td className="py-1 text-right">{fmt(s.amt)}</td><td className="py-1 text-right">{fmt(s.run)}</td></tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </details>
-              </>
-            ) : <p className="grid h-24 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">No payments in the last {days} days.</p>
-          ) : null}
-          {ci ? (
-            <div className="mt-3 border-t border-line pt-3">
-              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted">
-                <b className="font-semibold text-ink">Expected, next 4 weeks</b>
-                <span className="flex items-center gap-1"><span aria-hidden className="h-2 w-2 rounded-full bg-accent" />promised</span>
-                <span className="flex items-center gap-1"><span aria-hidden className="h-2 w-2 rounded-full bg-grey" />falling due</span>
-              </p>
-              <ul className="mt-2 grid grid-cols-4 gap-2" aria-label="Money expected in the next four weeks">
-                {ci.weeks.map((w, k) => {
-                  const pr = BigInt(w.promised_minor), du = BigInt(w.due_minor), tot = pr + du;
-                  const h = (v: bigint) => (expectedMax > 0n ? Math.max(v > 0n ? 3 : 0, Number((v * 60n) / expectedMax)) : 0);
-                  return (
-                    <li key={w.from} className="flex min-w-0 flex-col items-center gap-1">
-                      <div className="flex h-[64px] w-full max-w-[56px] flex-col justify-end gap-0.5" aria-hidden>
-                        <div className="w-full rounded-sm bg-accent" style={{ height: h(pr) }} />
-                        <div className="w-full rounded-sm bg-grey" style={{ height: h(du) }} />
-                      </div>
-                      <span className="w-full truncate text-center text-[11px] font-semibold tabular-nums" title={ciMoney(tot)}>{tot > 0n ? ciMoney(tot) : "–"}</span>
-                      <span className="text-[10.5px] text-dim">{k === 0 ? "This week" : `From ${short(w.from)}`}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ) : null}
-        </Panel>
-
         {/* 5. chase first: the top 5; the full list is on Priority */}
         <Panel>
           <PanelTitle aside={<Link to="/priority" className="text-accent2 underline">See all</Link>}>Chase first</PanelTitle>
@@ -369,6 +300,66 @@ export function Dashboard() {
           </ol>
         </Panel>
       </div>
+
+      {/* cash in: collected (past) and expected (next 4 weeks) */}
+      <Panel>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <PanelTitle>Cash in</PanelTitle>
+          <div role="group" aria-label="Period" className="flex rounded-lg bg-card p-0.5 text-[12px]">
+            {[30, 90].map((n) => (
+              <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)}
+                className={cn("rounded-md px-2.5 py-1", days === n ? "bg-panel font-semibold text-ink shadow-sm" : "text-muted")}>{n} days</button>
+            ))}
+          </div>
+        </div>
+        {errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load payments: {errors.overview}</p> : null}
+        {!overview && !errors.overview ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
+        {overview ? (
+          series.some((s) => s.had) ? (
+            <>
+              <Wave points={points} label={`${recCurrency} collected over the last ${days} days: ${fmt(receivedTotal)} in total`} />
+              <details className="mt-1 text-[12px] text-muted">
+                <summary className="cursor-pointer select-none text-[11px] underline">Payment days as a list</summary>
+                <table className="mt-1 w-full max-w-md text-left tabular-nums">
+                  <caption className="sr-only">{recCurrency} payments by day, last {days} days</caption>
+                  <thead><tr className="text-[11px] text-dim"><th scope="col" className="py-1 font-medium">Date</th><th scope="col" className="py-1 text-right font-medium">That day</th><th scope="col" className="py-1 text-right font-medium">Total so far</th></tr></thead>
+                  <tbody>
+                    {series.filter((s) => s.had).map((s) => (
+                      <tr key={s.date} className="border-t border-line text-ink"><td className="py-1">{long(s.date)}</td><td className="py-1 text-right">{fmt(s.amt)}</td><td className="py-1 text-right">{fmt(s.run)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+            </>
+          ) : <p className="grid h-24 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">No payments in the last {days} days.</p>
+        ) : null}
+        {ci ? (
+          <div className="mt-3 border-t border-line pt-3">
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted">
+              <b className="font-semibold text-ink">Expected, next 4 weeks</b>
+              <span className="flex items-center gap-1"><span aria-hidden className="h-2 w-2 rounded-full bg-accent" />promised</span>
+              <span className="flex items-center gap-1"><span aria-hidden className="h-2 w-2 rounded-full bg-grey" />falling due</span>
+            </p>
+            <ul className="mt-2 grid grid-cols-4 gap-2" aria-label="Money expected in the next four weeks">
+              {ci.weeks.map((w, k) => {
+                const pr = BigInt(w.promised_minor), du = BigInt(w.due_minor), tot = pr + du;
+                const h = (v: bigint) => (expectedMax > 0n ? Math.max(v > 0n ? 3 : 0, Number((v * 60n) / expectedMax)) : 0);
+                return (
+                  <li key={w.from} className="flex min-w-0 flex-col items-center gap-1">
+                    <div className="flex h-[64px] w-full max-w-[56px] flex-col justify-end gap-0.5" aria-hidden>
+                      <div className="w-full rounded-sm bg-accent" style={{ height: h(pr) }} />
+                      <div className="w-full rounded-sm bg-grey" style={{ height: h(du) }} />
+                    </div>
+                    <span className="w-full truncate text-center text-[11px] font-semibold tabular-nums" title={ciMoney(tot)}>{tot > 0n ? ciMoney(tot) : "–"}</span>
+                    <span className="text-[10.5px] text-dim">{k === 0 ? "This week" : `From ${short(w.from)}`}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
+      </Panel>
+
 
       <DailyCheckLine activity={activity} />
     </div>
