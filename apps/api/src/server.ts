@@ -23,7 +23,7 @@ const app = await buildApp({
   email: emailConfigFromEnv((k) => process.env[k]),
   ai: aiConfigFromEnv((k) => process.env[k]), // OPENROUTER_API_KEY, OPENROUTER_MODEL
   mail: mailConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_GMAIL_AUTH_CONFIG_ID, COMPOSIO_WEBHOOK_SECRET, WEB_APP_URL
-  accounting: accountingConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, WEB_APP_URL (accounting sync is off without them)
+  accounting: accountingConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)
 });
 
 // D17 guard: the API's own database login must not be able to bypass row-level security.

@@ -48,7 +48,7 @@ export interface BooksAdapter {
    * Open invoices, plus everything changed since `since` (ISO time; the first sync asks for the last 90 days), plus
    * the invoices in `knownOpen` (the tool's ids NoChase still has open): those the books no longer have are deleted.
    */
-  snapshot(connectedAccountId: string, businessId: string, since: string, knownOpen: string[]): Promise<BooksSnapshot>;
+  snapshot(connectedAccountId: string, businessId: string, since: string, knownOpen: string[], orgId?: string): Promise<BooksSnapshot>;
 }
 export interface AccountingConfig { adapters: Partial<Record<BooksProvider, BooksAdapter>>; appUrl: string | null }
 
@@ -58,7 +58,8 @@ export class BooksServiceError extends Error {
 }
 
 /** Every Composio tool this file may call. All of them only read (M11-T07). */
-export const READ_TOOLS = ["QUICKBOOKS_GET_COMPANY_INFO", "QUICKBOOKS_QUERY_ENTITIES"] as const;
+export const READ_TOOLS = ["QUICKBOOKS_GET_COMPANY_INFO", "QUICKBOOKS_QUERY_ENTITIES",
+  "XERO_GET_CONNECTIONS", "XERO_LIST_INVOICES", "XERO_LIST_PAYMENTS"] as const;
 type ReadTool = (typeof READ_TOOLS)[number];
 
 const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
@@ -139,7 +140,8 @@ const MAX_PAGES = 20; // up to 10,000 invoices per sync
 
 export class ComposioQuickBooks implements BooksAdapter {
   constructor(private key: string, private authConfigId: string) {}
-  private async call(method: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
+  protected label = "QuickBooks";
+  protected async call(method: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
     const res = await fetch(`${BASE}${path}`, {
       method, signal: AbortSignal.timeout(20_000),
       headers: { "x-api-key": this.key, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) },
@@ -157,13 +159,15 @@ export class ComposioQuickBooks implements BooksAdapter {
     }
     try { return text ? JSON.parse(text) as Record<string, unknown> : {}; } catch { throw new Error("accounting service sent an unexpected answer"); }
   }
-  private async tool(slug: ReadTool, connectedAccountId: string, businessId: string, args: Record<string, unknown>) {
+  protected async tool(slug: ReadTool, connectedAccountId: string, businessId: string, args: Record<string, unknown>) {
     const r = await this.call("POST", `/tools/execute/${slug}`, { connected_account_id: connectedAccountId, user_id: businessId, arguments: args });
     if (r.successful === false || (r.error !== undefined && r.error !== null && r.error !== "")) {
       // the tool's own short message helps with set-up problems (no data is in it)
       const msg = str(obj(r).error) || str(obj(r.error).message);
-      throw new BooksServiceError(502, msg ? msg.slice(0, 200) : "QuickBooks couldn't be read (reconnect it in Settings)");
+      throw new BooksServiceError(502, msg ? msg.slice(0, 200) : `${this.label} couldn't be read (reconnect it in Settings)`);
     }
+    // some tools send their answer as a JSON string
+    if (typeof r.data === "string") { try { return JSON.parse(r.data) as unknown; } catch { return r.data; } }
     return r.data ?? r;
   }
   /** Pages in a fixed order (V11-A7); `full` is false when more rows exist than one sync reads. */
@@ -233,11 +237,115 @@ export class ComposioQuickBooks implements BooksAdapter {
   }
 }
 
+/** Xero dates arrive as "/Date(1700000000000+0000)/" or ISO text; YYYY-MM-DD or null. */
+export function xeroDay(v: unknown): string | null {
+  const s = str(v);
+  const ms = /\/Date\((-?\d+)(?:[+-]\d{4})?\)\//.exec(s);
+  if (ms) { const d = new Date(Number(ms[1])); return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10); }
+  return isoDay(s);
+}
+/** One Xero sales invoice (ACCREC) -> BookInvoice; null for bills, drafts and anything unreadable (D71 #2). */
+export function xeroInvoice(i: Record<string, unknown>): BookInvoice | null {
+  if (str(i.Type) && str(i.Type) !== "ACCREC") return null;
+  const status = str(i.Status).toUpperCase();
+  if (status === "DRAFT" || status === "SUBMITTED") return null; // not approved yet
+  const id = str(i.InvoiceID);
+  const c = obj(i.Contact);
+  if (!id || !str(c.ContactID)) return null;
+  const voided = status === "VOIDED" || status === "DELETED";
+  const total = decimalOf(i.Total) ?? "";
+  return {
+    id, number: str(i.InvoiceNumber).trim() || null,
+    customerId: str(c.ContactID), customerName: str(c.Name).trim(),
+    email: str(c.EmailAddress).trim() || null,
+    currency: str(i.CurrencyCode).trim().toUpperCase() || null,
+    total: voided ? "0" : total,
+    balance: voided ? "0" : decimalOf(i.AmountDue) ?? "",
+    issueDate: xeroDay(i.DateString ?? i.Date), dueDate: xeroDay(i.DueDateString ?? i.DueDate),
+    voided,
+  };
+}
+/** Latest payment date per Xero invoice id. */
+export function xeroLastPaid(payments: Array<Record<string, unknown>>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const p of payments) {
+    if (str(p.Status).toUpperCase() === "DELETED") continue;
+    const id = str(obj(p.Invoice).InvoiceID);
+    const day = xeroDay(p.Date);
+    if (id && day && (!out[id] || out[id]! < day)) out[id] = day;
+  }
+  return out;
+}
+
+/**
+ * Xero through Composio (D69; built 2026-12-01 after Nasreen chose Xero for testing). READ ONLY.
+ * Composio has no managed Xero app: the business's Composio auth config uses our own (free, instant) Xero developer app.
+ *   XERO_GET_CONNECTIONS {}                                   -> [{ tenantId, tenantName }]  (the organisation)
+ *   XERO_LIST_INVOICES  { tenantId, where, Statuses, InvoiceIDs, page, If-Modified-Since } -> Invoices[]
+ *   XERO_LIST_PAYMENTS  { tenant_id, page, If-Modified-Since } -> Payments[]
+ * Every call names the organisation (tenant) explicitly, so a business never reads another Xero organisation.
+ */
+export class ComposioXero extends ComposioQuickBooks {
+  protected override label = "Xero";
+  private async tenants(cid: string, bid: string) {
+    const d = await this.tool("XERO_GET_CONNECTIONS", cid, bid, {});
+    const list = Array.isArray(d) ? d as Array<Record<string, unknown>> : findList(d, "connections").length ? findList(d, "connections") : findList(d, "data").length ? findList(d, "data") : findList(d, "items");
+    return list.map((t) => ({ id: str(t.tenantId ?? t.tenant_id), name: str(t.tenantName ?? t.tenant_name), type: str(t.tenantType ?? t.tenant_type) }))
+      .filter((t) => t.id && (!t.type || t.type.toUpperCase() === "ORGANISATION"));
+  }
+  private async pages(cid: string, bid: string, slug: "XERO_LIST_INVOICES" | "XERO_LIST_PAYMENTS", key: "Invoices" | "Payments", args: Record<string, unknown>) {
+    const rows: Array<Record<string, unknown>> = [];
+    for (let page = 1; page <= MAX_PAGES * 5; page++) {
+      const list = findList(await this.tool(slug, cid, bid, { ...args, page }), key);
+      rows.push(...list);
+      if (list.length < 100) return { rows, full: true };
+    }
+    return { rows, full: false };
+  }
+  override async connectionStatus(connectedAccountId: string, businessId: string) {
+    const r = await this.call("GET", `/connected_accounts/${encodeURIComponent(connectedAccountId)}`);
+    const active = str(r.status).toUpperCase() === "ACTIVE" && r.is_disabled !== true;
+    if (!active) return { active: false, orgName: null, orgId: null };
+    try {
+      const t = (await this.tenants(connectedAccountId, businessId))[0];
+      return { active, orgName: t?.name.slice(0, 200) || null, orgId: t?.id.slice(0, 100) || null };
+    } catch { return { active, orgName: null, orgId: null }; }
+  }
+  override async snapshot(cid: string, bid: string, since: string, knownOpen: string[], orgId?: string): Promise<BooksSnapshot> {
+    const tenantId = orgId ?? (await this.tenants(cid, bid))[0]?.id;
+    if (!tenantId) throw new BooksServiceError(409, "No Xero organisation is connected");
+    const sales = 'Type=="ACCREC"';
+    const open = await this.pages(cid, bid, "XERO_LIST_INVOICES", "Invoices", { tenantId, where: sales, Statuses: "AUTHORISED" });
+    const changed = await this.pages(cid, bid, "XERO_LIST_INVOICES", "Invoices", { tenantId, where: sales, "If-Modified-Since": since });
+    const byId = new Map<string, BookInvoice>();
+    for (const raw of [...open.rows, ...changed.rows]) { const i = xeroInvoice(raw); if (i) byId.set(i.id, i); }
+    // invoices NoChase still has open but this read didn't bring: paid long ago, voided or deleted (V11-A5)
+    const missing = knownOpen.filter((id) => /^[0-9a-f-]{36}$/i.test(id) && !byId.has(id));
+    const found = new Set<string>();
+    for (let k = 0; k < missing.length; k += 40) {
+      const r = await this.pages(cid, bid, "XERO_LIST_INVOICES", "Invoices", { tenantId, InvoiceIDs: missing.slice(k, k + 40).join(","), includeArchived: true });
+      for (const raw of r.rows) {
+        const id = str(raw.InvoiceID);
+        if (!id) continue;
+        found.add(id);
+        const i = xeroInvoice({ ...raw, Type: raw.Type ?? "ACCREC" });
+        if (i) byId.set(i.id, i);
+      }
+    }
+    const payments = (await this.pages(cid, bid, "XERO_LIST_PAYMENTS", "Payments", { tenant_id: tenantId, "If-Modified-Since": since })).rows;
+    return { invoices: [...byId.values()], lastPaid: xeroLastPaid(payments), deletedIds: missing.filter((id) => !found.has(id)), truncated: !open.full || !changed.full };
+  }
+}
+
 export function accountingConfigFromEnv(get: (k: string) => string | undefined): AccountingConfig {
   const key = get("COMPOSIO_API_KEY")?.trim();
   const qb = get("COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID")?.trim();
+  const xero = get("COMPOSIO_XERO_AUTH_CONFIG_ID")?.trim();
   return {
-    adapters: key && qb ? { quickbooks: new ComposioQuickBooks(key, qb) } : {},
+    adapters: {
+      ...(key && qb ? { quickbooks: new ComposioQuickBooks(key, qb) } : {}),
+      ...(key && xero ? { xero: new ComposioXero(key, xero) } : {}),
+    },
     appUrl: get("WEB_APP_URL")?.trim() || null,
   };
 }
