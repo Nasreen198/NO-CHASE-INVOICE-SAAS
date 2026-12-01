@@ -1,12 +1,14 @@
 /**
  * Dashboard overview (design v7). Runs against the TEST project through the restricted API login. Synthetic data only.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
 import { createUser, localStack, ownerPool } from "./local.js";
+
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 }); // the remote test database is slow from here
 
 let app: FastifyInstance;
 let db: Db;
@@ -100,6 +102,22 @@ describe("GET /dashboard/overview", () => {
     expect(usd.total_minor).toBe("50000");
     expect(usd.days).toEqual([{ date: (await owner.query("select (now()::date - 10)::text d")).rows[0].d, amount_minor: "43000" }, { date: today, amount_minor: "7000" }]);
     expect(j.received[1]).toMatchObject({ currency: "INR", exponent: 2, total_minor: "500000" });
+  });
+
+  it("dashboard v2: money expected in the next 4 weeks (promised by its date, otherwise by due date) and promised this week", async () => {
+    const a2 = (await owner.query("select id from invoices where business_id = $1 and invoice_number = 'A-2'", [biz])).rows[0].id;
+    await owner.query("insert into promises (business_id, invoice_id, amount_minor, promised_date) values ($1, $2, 10000, (now()::date + 3))", [biz, a2]);
+    try {
+      const ci = (await call(viewer, "GET", "/dashboard/overview")).json().coming_in;
+      expect(ci).toMatchObject({ currency: "USD", exponent: 2, approximate: false, promised_this_week_minor: "10000", promised_clients: 1 });
+      expect(ci.weeks).toHaveLength(4);
+      expect(ci.weeks[0]).toMatchObject({ from: today, promised_minor: "10000", due_minor: "0" });
+      // B-1 (USD 300.00 open, due in 10 days) falls due in the second week; draft, paid and other-business invoices don't count
+      expect(ci.weeks[1]).toMatchObject({ promised_minor: "0", due_minor: "30000" });
+      expect(ci.weeks.slice(2).every((w: J) => w.promised_minor === "0" && w.due_minor === "0")).toBe(true);
+    } finally {
+      await owner.query("delete from promises where invoice_id = $1", [a2]);
+    }
   });
 
   it("someone without a business is refused", async () => {

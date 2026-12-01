@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { Panel, PanelTitle } from "../components/ui";
-import { ActivityRow, TaskList, useRefresh } from "../components/Activity";
-import { Donut, Rings, ShareRing, Spark, Wave, type WavePoint } from "../components/charts";
+import { DailyCheckLine, TaskList, useRefresh } from "../components/Activity";
+import { Wave, type WavePoint } from "../components/charts";
 import { useAuth } from "../auth/AuthProvider";
-import { api, type PriorityClientRow } from "../lib/api";
+import { api, type Activity, type PriorityClientRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
 import { ISO_CURRENCIES } from "../lib/currencies";
 import { cn } from "../lib/cn";
@@ -39,6 +39,9 @@ export interface Overview {
   received_from: string;
   received: Array<{ currency: string; exponent: number; total_minor: string; days: Array<{ date: string; amount_minor: string }> }>;
   received_converted?: (ConvBase & { days: Array<{ date: string; amount_minor: string }> }) | Unavailable;
+  /** dashboard v2: money expected in the next 4 weeks (home currency, display only) */
+  coming_in?: { currency: string; exponent: number; approximate: boolean; promised_this_week_minor: string; promised_clients: number;
+    weeks: Array<{ from: string; promised_minor: string; due_minor: string }>; not_converted: string[] };
 }
 
 const BUCKETS: Array<[BucketKey, string, string]> = [
@@ -74,6 +77,7 @@ export function Dashboard() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [needs, setNeeds] = useState<NeedsYou | null>(null);
   const [priority, setPriority] = useState<PriorityClientRow[] | null>(null);
+  const [activity, setActivity] = useState<Activity | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [ageCur, setAgeCur] = useState<string | null>(null);
   // D44: one currency switch for the key figures and the money chart (each currency on its own; never converted).
@@ -89,6 +93,7 @@ export function Dashboard() {
     // A failure must never read as "nothing to do" (audit V3-04).
     api<NeedsYou>("/needs-you-today").then(setNeeds).catch(fail("needs"));
     api<{ clients: PriorityClientRow[] }>("/priority").then((r) => setPriority(r.clients)).catch(fail("priority"));
+    api<Activity>("/dashboard/activity").then((x) => setActivity(x?.paid_after_reminder ? x : null)).catch(fail("activity"));
   }, []);
   useEffect(loadAll, [loadAll]);
   // After "Run it now" or a closed task, the figures, Needs you today and Priority reload too.
@@ -149,44 +154,38 @@ export function Dashboard() {
   const overdueShare = homeTotal > 0n ? Number((overdueMinor * 1000n) / homeTotal) / 1000 : 0;
   const others = (data?.currencies.length ?? 0) - (homeRow ? 1 : 0);
   const figExp = conv?.exponent ?? homeRow?.exponent ?? exp;
-  const approx = conv ? "≈ " : "";
+  // "≈" only when other currencies were converted into the home currency
+  const approx = conv && (data?.currencies ?? []).some((c) => c.currency !== home) ? "≈ " : "";
+  const recApprox = recConv && (overview?.received ?? []).some((r) => r.currency !== home) ? "≈ " : "";
   const ownTotals = (data?.currencies ?? []).map((c) => ({ currency: c.currency, text: formatMoney(c.total_minor, c.currency, c.exponent), converted: !conv?.not_converted.includes(c.currency) }));
   const sc = overview?.status_counts;
 
+  // ---- Dashboard v2 (Nasreen, 2026-12-01): 7 parts instead of 12; every part leads to something to do ----
+  const ageMinor = (k: BucketKey): bigint => (conv ? BigInt(conv.buckets[k]) : homeRow ? BigInt(homeRow.buckets[k].total_minor) : 0n);
+  const tiles: Array<{ label: string; minor: bigint; color: string }> = [
+    { label: "Not due", minor: ageMinor("not_due"), color: "var(--color-side-muted)" },
+    { label: "1–30 days late", minor: ageMinor("d1_30"), color: "var(--color-c3)" },
+    { label: "31–60 days late", minor: ageMinor("d31_60"), color: "var(--color-c4)" },
+    { label: "60+ days late", minor: ageMinor("d61_90") + ageMinor("d90_plus"), color: "var(--color-c5)" },
+  ];
+  const openInvoices = conv ? conv.invoices : homeRow?.invoices ?? 0;
+  const ci = overview?.coming_in;
+  const p = activity?.paid_after_reminder;
+  const ringLen = 2 * Math.PI * 15.9;
+  const expectedMax = ci ? ci.weeks.reduce((m, w) => { const t = BigInt(w.promised_minor) + BigInt(w.due_minor); return t > m ? t : m; }, 0n) : 0n;
+  const ciMoney = (v: string | bigint) => `${ci?.approximate ? "≈ " : ""}${formatMoney(v.toString(), ci?.currency ?? home, ci?.exponent ?? 2)}`;
+
   return (
     <div className="flex flex-col gap-2.5">
-      {/* key figures: converted into the home currency (M8, CHG-20); per-currency switch only when rates are missing */}
+      {/* one currency at a time only when exchange rates are missing (M8 fallback) */}
       {!conv && figList.length > 1 ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] text-dim">Show amounts in</span>
-          <CurrencyChips list={figList} value={cur} onChange={setFigCur} label="Currency for the key figures and money coming in" />
+          <CurrencyChips list={figList} value={cur} onChange={setFigCur} label="Currency for the key figures and cash in" />
         </div>
       ) : null}
-      <div className="grid grid-cols-1 gap-2.5 min-[520px]:grid-cols-2 lg:grid-cols-4">
-        <Kpi title={`Outstanding (${conv ? `in ${home}` : cur})`} value={data ? `${approx}${fmt(homeTotal, cur, figExp)}` : "–"} valueClass="text-due"
-          note={!data ? errors.outstanding ?? "Loading…" : conv ? `${conv.invoices} invoice${conv.invoices === 1 ? "" : "s"}${ownTotals.length > 1 ? ` in ${ownTotals.length} currencies` : ""}`
-            : `${homeRow?.invoices ?? 0} invoice${homeRow?.invoices === 1 ? "" : "s"}${others ? ` · ${others} other currenc${others === 1 ? "y" : "ies"} (switch above)` : ""}`}
-          extra={conv && ownTotals.length > 1 ? (
-            <ul className="mt-1.5 flex flex-wrap gap-1" aria-label="Outstanding in each currency">
-              {ownTotals.map((t) => <li key={t.currency} className={cn("rounded-md px-1.5 py-0.5 text-[11px] tabular-nums", t.converted ? "bg-c1 text-on-rank" : "bg-card2 text-muted")}>{t.text}{t.converted ? "" : " (not converted)"}</li>)}
-            </ul>
-          ) : null} />
-        <Kpi title={`Overdue (${conv ? `in ${home}` : cur})`} value={homeTotal > 0n ? `${Math.round(overdueShare * 100)}%` : "–"} valueClass="text-accent2"
-          note={!data ? errors.outstanding ?? "Loading…" : homeTotal > 0n ? `${approx}${fmt(overdueMinor, cur, figExp)} of ${approx}${fmt(homeTotal, cur, figExp)}` : `Nothing owed in ${cur}`}
-          side={homeTotal > 0n ? <ShareRing share={overdueShare} /> : null} />
-        <Kpi title={`Received (${recConv ? `in ${home}` : recCurrency})`} value={overview ? `${recConv ? "≈ " : ""}${fmt(receivedTotal)}` : "–"} valueClass="text-ok"
-          note={overview ? `last ${days} days${hasReversal ? " · after bounced payments" : ""}` : errors.overview ?? "Loading…"}
-          side={<Spark values={spark} color="var(--color-teal)" fill="color-mix(in srgb, var(--color-teal) 16%, transparent)" />} />
-        <Kpi title="Average days late" value={overview?.avg_days_late != null ? String(overview.avg_days_late) : "–"}
-          note={overview ? (overview.overdue_invoices ? `across ${overview.overdue_invoices} overdue invoice${overview.overdue_invoices === 1 ? "" : "s"}` : "Nothing is overdue") : errors.overview ?? "Loading…"} />
-      </div>
-      {conv ? (
-        <p className="-mt-1 px-1 text-[11px] text-dim">
-          {"≈"} Converted into {home} at the rates of {long(conv.rates_as_of)}, for an overview only. Every invoice, reminder and payment stays in its own currency.
-          {(() => { const left = [...new Set([...conv.not_converted, ...(recConv?.not_converted ?? [])])].sort(); return left.length ? ` Not converted (no rate), so not in the totals: ${left.join(", ")}.` : ""; })()}{" "}
-          <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">Rates by Exchange Rate API</a>
-        </p>
-      ) : convDown && (data?.currencies.length ?? 0) > 1 ? (
+      {/* why the figures aren't converted (M8 fallback) */}
+      {convDown && (data?.currencies.length ?? 0) > 1 ? (
         <p className="-mt-1 px-1 text-[11px] text-dim">
           {convDown.reason === "stale_rates" ? `Exchange rates are out of date (last ${convDown.rates_as_of}), so`
             : convDown.reason === "home_not_listed" ? `The rates source has no rate for ${home}, so`
@@ -194,197 +193,113 @@ export function Dashboard() {
         </p>
       ) : null}
 
-      {/* this week, and the daily job (D39 / FR-19) */}
-      <ActivityRow />
-
-      <div className="grid gap-2.5 lg:grid-cols-[1fr_1fr_1.15fr]">
-        {/* needs you today */}
-        <section className="rounded-[var(--radius-panel)] bg-need p-4 shadow-[inset_0_0_0_1px_var(--color-need-line)]">
-          <PanelTitle>Needs you today</PanelTitle>
-          <p className="text-[40px] font-bold leading-none tracking-tight text-c5">{needs ? needs.count : "–"}</p>
-          {needs && needs.count > 0 ? (
-            <ul id="needs-list" className={cn("mt-3 text-[12px]", allNeeds && "max-h-[320px] overflow-auto")}>
-              {(allNeeds ? needs.items : needs.items.slice(0, 4)).map((i) => (
-                <li key={i.id} className="flex justify-between gap-3 border-t border-need-line py-2">
-                  <Link to={`/invoices/${i.id}`} className="min-w-0 truncate"><b>{i.invoice_number}</b> {i.customer_name}</Link>
-                  <span className="shrink-0 text-right font-semibold text-accent2">{i.next_step}</span>
+      <div className="grid gap-2.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+        {/* 1. money owed: the hero, midnight blue and gold */}
+        <section aria-labelledby="owed-title" className="rounded-[var(--radius-panel)] bg-side p-5 text-side-ink ring-1 ring-side-line">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 id="owed-title" className="text-[13px] font-medium text-side-muted">Money owed to you{conv ? "" : ` (${cur})`}</h2>
+              <p className="mt-1 whitespace-nowrap text-[clamp(19px,6vw,32px)] font-semibold leading-tight tracking-tight text-side-gold">
+                {data ? `${approx}${formatMoney(homeTotal.toString(), cur, figExp)}` : "–"}
+              </p>
+              <p className="mt-1 text-[12px] text-side-muted">
+                {!data ? errors.outstanding ?? "Loading…" : hasInvoices ? `${openInvoices} open invoice${openInvoices === 1 ? "" : "s"}` : "No invoices yet: import or create one to start."}
+              </p>
+            </div>
+            {homeTotal > 0n ? (
+              <svg viewBox="0 0 42 42" role="img" aria-label={`${Math.round(overdueShare * 100)}% is overdue`} className="h-16 w-16 shrink-0 sm:h-[88px] sm:w-[88px]">
+                <circle cx="21" cy="21" r="15.9" fill="none" stroke="var(--color-side-on)" strokeWidth="5.5" />
+                <circle cx="21" cy="21" r="15.9" fill="none" stroke="var(--color-side-gold)" strokeWidth="5.5" strokeLinecap="round"
+                  strokeDasharray={`${Math.max(overdueShare * ringLen, 0.01)} ${ringLen}`} transform="rotate(-90 21 21)" />
+                <text x="21" y="22.5" textAnchor="middle" fontSize="8" fontWeight="600" fill="var(--color-side-ink)">{Math.round(overdueShare * 100)}%</text>
+                <text x="21" y="29" textAnchor="middle" fontSize="4" fill="var(--color-side-muted)">overdue</text>
+              </svg>
+            ) : null}
+          </div>
+          {homeTotal > 0n ? (
+            <ul className="mt-4 grid grid-cols-2 gap-1.5 sm:grid-cols-4" aria-label="Money owed by how late it is">
+              {tiles.map((t) => (
+                <li key={t.label} className="min-w-0 rounded-[10px] bg-side2 px-2.5 py-2">
+                  <p className="flex items-center gap-1.5 text-[11px] text-side-muted"><span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} />{t.label}</p>
+                  <p className="mt-0.5 truncate text-[13px] font-semibold" title={formatMoney(t.minor.toString(), cur, figExp)}>{approx}{formatMoney(t.minor.toString(), cur, figExp)}</p>
                 </li>
               ))}
             </ul>
           ) : null}
-          {needs && needs.count > 0 ? (
-            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-need-line pt-2 text-[12px]">
-              {/* Only the invoices that need a person today; the full list is on the Invoices page. */}
-              {needs.count > 4 ? (
-                <button type="button" aria-expanded={allNeeds} aria-controls="needs-list" onClick={() => setAllNeeds(!allNeeds)} className="font-semibold text-accent2 underline">
-                  {allNeeds ? "Show fewer" : `and ${needs.count - 4} more`}
-                </button>
-              ) : <span />}
-              <Link to="/invoices" className="text-muted underline hover:text-ink">Show all invoices</Link>
+          {conv && ownTotals.length > 1 ? (
+            <div className="mt-3 text-[11px] text-side-muted">
+              <ul className="flex flex-wrap gap-1.5" aria-label="Outstanding in each currency">
+                {ownTotals.map((t) => <li key={t.currency} className="rounded-md bg-side2 px-2 py-0.5 tabular-nums text-side-ink">{t.text}{t.converted ? "" : " (not converted)"}</li>)}
+              </ul>
+              <p className="mt-1.5">
+                ≈ Converted into {home} at the rates of {long(conv.rates_as_of)}, for an overview only.
+                {(() => { const left = [...new Set([...conv.not_converted, ...(recConv?.not_converted ?? [])])].sort(); return left.length ? ` Not converted (no rate), so not in the totals: ${left.join(", ")}.` : ""; })()}{" "}
+                <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">Rates by Exchange Rate API</a>
+              </p>
             </div>
-          ) : errors.needs ? (
-            <p role="alert" className="mt-2 text-[12px] font-semibold text-accent2">Couldn't load this list: {errors.needs}</p>
-          ) : !needs ? (
-            <p role="status" className="mt-2 text-[12px] text-muted">Loading…</p>
-          ) : (
-            <p className="mt-2 text-[12px] text-muted">{hasInvoices ? "No invoice needs you today." : "No invoices yet. Use Import invoices in the menu to get started."}</p>
-          )}
+          ) : null}
+        </section>
+
+        {/* 2. needs you today, with the next step on each row */}
+        <section aria-labelledby="needs-title" className="flex flex-col rounded-[var(--radius-panel)] bg-panel p-4">
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 id="needs-title" className="flex items-center gap-2 text-[14px] font-semibold"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />Needs you today</h2>
+            {needs ? <span className="rounded-full bg-need px-2 py-0.5 text-[11.5px] font-semibold text-accent2">{needs.count}</span> : null}
+          </div>
+          {errors.needs ? <p role="alert" className="mt-2 text-[12px] font-semibold text-accent2">Couldn't load this list: {errors.needs}</p>
+            : !needs ? <p role="status" className="mt-2 text-[12px] text-muted">Loading…</p>
+            : needs.count === 0 ? <p className="mt-2 text-[12.5px] text-muted">{hasInvoices ? "Nothing needs you today." : "No invoices yet."}</p> : (
+              <ul id="needs-list" className="mt-2 text-[12.5px]">
+                {(allNeeds ? needs.items : needs.items.slice(0, 5)).map((i) => (
+                  <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line py-2 first:border-t-0">
+                    <span className="min-w-[150px] flex-1"><span className="block truncate font-semibold">{i.customer_name}</span><span className="block truncate text-[11.5px] text-muted">{i.invoice_number} · {i.status.label}</span></span>
+                    <Link to={`/invoices/${i.id}`} className="max-w-full rounded-lg border border-line px-2.5 py-1.5 text-left text-[11.5px] font-semibold hover:bg-card">{i.next_step}</Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          {needs && needs.count > 5 ? (
+            <button type="button" aria-expanded={allNeeds} aria-controls="needs-list" onClick={() => setAllNeeds(!allNeeds)} className="mt-1 self-start text-[12px] font-semibold text-accent2 underline">
+              {allNeeds ? "Show fewer" : `${needs.count - 5} more`}
+            </button>
+          ) : null}
           {/* tasks for a person: escalations and client questions (FR-19, FR-17) */}
           <TaskList />
         </section>
+      </div>
 
-        {/* where the invoices stand */}
+      {/* 3. four figures that show whether money is coming in */}
+      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+        <Figure title={`Collected, ${days} days`} value={overview ? `${recApprox}${fmt(receivedTotal)}` : "–"} tone="ok"
+          note={overview ? (hasReversal ? "after bounced payments" : `in ${recConv ? home : recCurrency}`) : errors.overview ?? "Loading…"} />
+        <Figure title="Promised this week" value={ci ? ciMoney(ci.promised_this_week_minor) : "–"}
+          note={ci ? (ci.promised_clients ? `${ci.promised_clients} client${ci.promised_clients === 1 ? "" : "s"} promised to pay` : "No promises due this week") : errors.overview ?? "Loading…"} />
+        <Figure title="Paid after a reminder" value={p ? (p.reminded ? `${Math.round((p.paid / p.reminded) * 100)}%` : "–") : "–"}
+          note={p ? (p.reminded ? `${p.paid} of ${p.reminded} reminded invoices, last 30 days` : "No reminders in the last 30 days") : errors.activity ?? "Loading…"} />
+        <Figure title="Average days late" value={overview?.avg_days_late != null ? String(overview.avg_days_late) : "–"}
+          note={overview ? (overview.overdue_invoices ? `across ${overview.overdue_invoices} overdue invoice${overview.overdue_invoices === 1 ? "" : "s"}` : "Nothing is overdue") : errors.overview ?? "Loading…"} />
+      </div>
+
+      <div className="grid gap-2.5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        {/* 4. cash in: collected (past) and expected (next 4 weeks) */}
         <Panel>
-          <PanelTitle aside="counts of invoices">Where the invoices stand</PanelTitle>
-          {sc ? (
-            <Donut label="Invoices by status" selected={group} onSelect={(k) => setGroup(k === group ? null : (k as StatusGroup))} slices={[
-              { key: "overdue", label: "Overdue", value: sc.overdue, color: "var(--color-c3)" },
-              { key: "not_due", label: "Not due yet", value: sc.not_due, color: "var(--color-grey)" },
-              { key: "on_hold", label: "On hold", value: sc.on_hold, color: "var(--color-c5)" },
-              { key: "paid", label: "Paid", value: sc.paid, color: "var(--color-teal)" },
-              { key: "draft_void", label: "Draft / void", value: sc.draft_void, color: "color-mix(in srgb, var(--color-dim) 40%, transparent)" },
-            ]} />
-          ) : errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load this: {errors.overview}</p> : <p role="status" className="text-[12px] text-muted">Loading…</p>}
-          {group && overview ? (
-            <div className="mt-3 rounded-[10px] bg-card px-3 py-1">
-              <p className="flex justify-between py-1.5 text-[11px] text-dim">
-                <span aria-live="polite">{GROUP_LABEL[group]}: {overview.status_counts[group]} invoice{overview.status_counts[group] === 1 ? "" : "s"}</span>
-                <button type="button" className="underline" onClick={() => setGroup(null)}>Close</button>
-              </p>
-              <ul className="max-h-[220px] overflow-auto text-[12px]">
-                {overview.status_items[group].map((i) => (
-                  <li key={i.id} className="flex justify-between gap-3 border-t border-line py-1.5">
-                    <Link to={`/invoices/${i.id}`} className="min-w-0 truncate"><b>{i.invoice_number}</b> {i.customer_name}</Link>
-                    <span className="shrink-0 text-right tabular-nums">
-                      {formatMoney(i.amount_minor, i.currency, i.exponent)}
-                      <span className="block text-[11px] text-muted">{i.status}</span>
-                    </span>
-                  </li>
-                ))}
-                {!overview.status_items[group].length ? <li className="border-t border-line py-2 text-muted">None.</li> : null}
-              </ul>
-              {overview.status_counts[group] > overview.status_items[group].length ? (
-                <p className="border-t border-line py-1.5 text-[11px] text-muted">Showing {overview.status_items[group].length}. <Link to="/invoices" className="text-accent2 underline">See all invoices</Link></p>
-              ) : null}
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <PanelTitle>Cash in</PanelTitle>
+            <div role="group" aria-label="Period" className="flex rounded-lg bg-card p-0.5 text-[12px]">
+              {[30, 90].map((n) => (
+                <button key={n} type="button" aria-pressed={days === n} onClick={() => setDays(n)}
+                  className={cn("rounded-md px-2.5 py-1", days === n ? "bg-panel font-semibold text-ink shadow-sm" : "text-muted")}>{n} days</button>
+              ))}
             </div>
-          ) : null}
-          <p className="mt-3 text-[11px] text-dim">{group ? "Amounts are what is still owed (paid, draft and void show the invoice total)." : "Click a slice or a row to see who is in it."} Counts, so currencies never mix.</p>
-        </Panel>
-
-        {/* priority */}
-        <Panel className="lg:row-span-2">
-          <PanelTitle aside={<Link to="/priority" className="text-accent2 underline">see all</Link>}>Priority: who to chase first</PanelTitle>
-          {errors.priority ? <p role="alert" className="text-[12px] text-accent2">Couldn't load the priority list: {errors.priority}</p> : null}
-          {!priority && !errors.priority ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
-          {priority && !priority.length ? <p className="text-[12px] text-muted">Nothing is ready to chase right now.</p> : null}
-          <ol>
-            {priority?.slice(0, 9).map((c) => {
-              const late = Math.max(0, ...c.invoices.map((i) => i.days_late));
-              const totals = [...new Set(c.invoices.map((i) => i.currency))].map((cur) => {
-                const inv = c.invoices.filter((i) => i.currency === cur);
-                return formatMoney(sumMinor(inv.map((i) => i.balance_minor)).toString(), cur, inv[0]!.exponent);
-              });
-              const isOpen = open === c.customer_id;
-              return (
-                <li key={c.customer_id} className="border-t border-line first:border-t-0">
-                  <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : c.customer_id)}
-                    className="grid w-full grid-cols-[24px_1fr_14px] items-center gap-2.5 py-2.5 text-left">
-                    <span className="grid h-[22px] w-[22px] place-items-center rounded-full text-[11px] font-bold" style={{ background: lateColor(late), color: lateText(late) }}>{c.rank}</span>
-                    <span className="min-w-0">
-                      <span className="block truncate text-[12.5px] font-semibold">{c.customer_name}</span>
-                      <span className="block truncate text-[11.5px] text-muted">{totals.join(" + ")} · {late} day{late === 1 ? "" : "s"} late</span>
-                    </span>
-                    <ChevronRight size={14} className={cn("text-dim transition-transform", isOpen && "rotate-90")} aria-hidden />
-                  </button>
-                  {isOpen ? (
-                    <div className="pb-3 pl-[34px] text-[12px] text-muted">
-                      <p>{c.reason}</p>
-                      <ul className="mt-1.5">
-                        {c.invoices.map((i) => (
-                          <li key={i.id}><Link to={`/invoices/${i.id}`} className="underline">{i.number}</Link>: {formatMoney(i.balance_minor, i.currency, i.exponent)} · {i.days_late} days late</li>
-                        ))}
-                      </ul>
-                      <Link to={c.draft_id ? `/approvals/${c.draft_id}` : "/priority"} className="mt-2 inline-block rounded-lg bg-ink px-2.5 py-1.5 text-[11.5px] font-semibold text-panel">
-                        {c.draft_id ? "Review the reminder" : "Prepare a reminder"}
-                      </Link>
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ol>
-          {priority?.length ? <p className="mt-2 text-[11px] text-dim">Number colour = how late (deeper = later). Amounts stay in each client's own currency.</p> : null}
-        </Panel>
-
-        {/* outstanding by age */}
-        <Panel className="lg:col-span-2">
-          <PanelTitle aside="balance after part-payments">Outstanding by age</PanelTitle>
-          {errors.outstanding ? <p role="alert" className="text-[12px] text-accent2">Couldn't load the figures: {errors.outstanding}</p> : null}
-          {!data && !errors.outstanding ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
-          {data && !data.currencies.length ? (
-            <div className="grid h-32 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
-              <p>{hasInvoices ? "Nothing is outstanding." : "No invoices yet. Use Import invoices in the menu to see what's owed."}</p>
-            </div>
-          ) : null}
-          {data && conv && data.currencies.length ? (
-            <>
-              <Rings label={`Outstanding by age in ${home} (approximate)`} center={`≈ ${formatMoney(conv.total_minor, home, conv.exponent)}`}
-                rings={BUCKETS.map(([k, label, color]) => {
-                  const tot = BigInt(conv.total_minor);
-                  const n = data.currencies.filter((c) => !conv.not_converted.includes(c.currency)).reduce((a, c) => a + c.buckets[k].invoices, 0);
-                  return {
-                    key: k, color, label: `${label} · ${n}`,
-                    share: tot > 0n ? Number((BigInt(conv.buckets[k]) * 1000n) / tot) / 1000 : 0,
-                    right: `≈ ${formatMoney(conv.buckets[k], home, conv.exponent)}`,
-                  };
-                })} />
-              {data.currencies.length > 1 ? (
-                <div className="mt-3">
-                  <p className="text-[11px] text-dim">In each currency</p>
-                  <ul className="mt-1 flex flex-wrap gap-1.5">
-                    {ownTotals.map((t) => <li key={t.currency} className="rounded-md bg-card px-2 py-1 text-[12px] tabular-nums">{t.text}{t.converted ? "" : " (not converted)"}</li>)}
-                  </ul>
-                </div>
-              ) : null}
-            </>
-          ) : data && ageRow ? (
-            <>
-              <CurrencyChips list={data.currencies.map((c) => c.currency)} value={ageRow.currency} onChange={setAgeCur} label="Currency for outstanding by age" />
-              <div className="mt-3">
-                <Rings label={`${ageRow.currency} outstanding by age`} center={formatMoney(ageRow.total_minor, ageRow.currency, ageRow.exponent)}
-                  rings={BUCKETS.map(([k, label, color]) => {
-                    const b = ageRow.buckets[k];
-                    const tot = BigInt(ageRow.total_minor);
-                    return {
-                      key: k, color, label: `${label} · ${b.invoices}`,
-                      share: tot > 0n ? Number((BigInt(b.total_minor) * 1000n) / tot) / 1000 : 0,
-                      right: formatMoney(b.total_minor, ageRow.currency, ageRow.exponent),
-                    };
-                  })} />
-              </div>
-              <p className="mt-3 text-[11px] text-dim">One currency at a time (exchange rates not available).</p>
-            </>
-          ) : null}
-        </Panel>
-
-        {/* money coming in */}
-        <Panel className="lg:col-span-3">
-          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />Money coming in ({recConv ? `≈ ${home}` : recCurrency})</h2>
-            <label className="flex min-w-0 max-w-full items-center gap-3 rounded-[10px] bg-card px-3 py-1.5 text-xs text-muted">
-              <span className="whitespace-nowrap">Show the last <b className="inline-block min-w-[52px] text-ink">{days} days</b></span>
-              <input type="range" min={7} max={90} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-24 min-w-0 flex-1 accent-[var(--color-accent)] sm:w-44 sm:flex-none" aria-label="Number of days to show (also sets the Received figure)" />
-            </label>
           </div>
           {errors.overview ? <p role="alert" className="text-[12px] text-accent2">Couldn't load payments: {errors.overview}</p> : null}
           {!overview && !errors.overview ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
           {overview ? (
-            <>
-              {series.some((s) => s.had) ? (
-                <>
-                <Wave points={points} label={`${recCurrency} received over the last ${days} days: ${fmt(receivedTotal)} in total`} />
-                <details className="mt-2 text-[12px] text-muted">
-                  <summary className="cursor-pointer select-none text-[11px] underline">Show the payment days as a list</summary>
+            series.some((s) => s.had) ? (
+              <>
+                <Wave points={points} label={`${recCurrency} collected over the last ${days} days: ${fmt(receivedTotal)} in total`} />
+                <details className="mt-1 text-[12px] text-muted">
+                  <summary className="cursor-pointer select-none text-[11px] underline">Payment days as a list</summary>
                   <table className="mt-1 w-full max-w-md text-left tabular-nums">
                     <caption className="sr-only">{recCurrency} payments by day, last {days} days</caption>
                     <thead><tr className="text-[11px] text-dim"><th scope="col" className="py-1 font-medium">Date</th><th scope="col" className="py-1 text-right font-medium">That day</th><th scope="col" className="py-1 text-right font-medium">Total so far</th></tr></thead>
@@ -395,35 +310,82 @@ export function Dashboard() {
                     </tbody>
                   </table>
                 </details>
-                </>
-              ) : (
-                <div className="grid h-32 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
-                  <p>No payments recorded in the last {days} days.</p>
-                </div>
-              )}
-              <p className="mt-2 text-[11px] text-dim">The wave rises around the days money came in (dots on the bottom line). Move your mouse or finger along it to see the date, that day's payments and the total so far. Credit notes are not counted as money received.</p>
-            </>
+              </>
+            ) : <p className="grid h-24 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">No payments in the last {days} days.</p>
+          ) : null}
+          {ci ? (
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted">
+                <b className="font-semibold text-ink">Expected, next 4 weeks</b>
+                <span className="flex items-center gap-1"><span aria-hidden className="h-2 w-2 rounded-full bg-accent" />promised</span>
+                <span className="flex items-center gap-1"><span aria-hidden className="h-2 w-2 rounded-full bg-grey" />falling due</span>
+              </p>
+              <ul className="mt-2 grid grid-cols-4 gap-2" aria-label="Money expected in the next four weeks">
+                {ci.weeks.map((w, k) => {
+                  const pr = BigInt(w.promised_minor), du = BigInt(w.due_minor), tot = pr + du;
+                  const h = (v: bigint) => (expectedMax > 0n ? Math.max(v > 0n ? 3 : 0, Number((v * 60n) / expectedMax)) : 0);
+                  return (
+                    <li key={w.from} className="flex min-w-0 flex-col items-center gap-1">
+                      <div className="flex h-[64px] w-full max-w-[56px] flex-col justify-end gap-0.5" aria-hidden>
+                        <div className="w-full rounded-sm bg-accent" style={{ height: h(pr) }} />
+                        <div className="w-full rounded-sm bg-grey" style={{ height: h(du) }} />
+                      </div>
+                      <span className="w-full truncate text-center text-[11px] font-semibold tabular-nums" title={ciMoney(tot)}>{tot > 0n ? ciMoney(tot) : "–"}</span>
+                      <span className="text-[10.5px] text-dim">{k === 0 ? "This week" : `From ${short(w.from)}`}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           ) : null}
         </Panel>
+
+        {/* 5. chase first: the top 5; the full list is on Priority */}
+        <Panel>
+          <PanelTitle aside={<Link to="/priority" className="text-accent2 underline">See all</Link>}>Chase first</PanelTitle>
+          {errors.priority ? <p role="alert" className="text-[12px] text-accent2">Couldn't load the list: {errors.priority}</p> : null}
+          {!priority && !errors.priority ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
+          {priority && !priority.length ? <p className="text-[12.5px] text-muted">Nothing is ready to chase right now.</p> : null}
+          <ol className="flex flex-col">
+            {priority?.slice(0, 5).map((c) => {
+              const late = Math.max(0, ...c.invoices.map((i) => i.days_late));
+              const totals = [...new Set(c.invoices.map((i) => i.currency))].map((cu) => {
+                const inv = c.invoices.filter((i) => i.currency === cu);
+                return formatMoney(sumMinor(inv.map((i) => i.balance_minor)).toString(), cu, inv[0]!.exponent);
+              });
+              return (
+                <li key={c.customer_id} className="border-t border-line first:border-t-0">
+                  <Link to={c.draft_id ? `/approvals/${c.draft_id}` : `/clients/${c.customer_id}`} className="flex items-center gap-3 py-2.5">
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-bold" style={{ background: lateColor(late), color: lateText(late) }}>{c.rank}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12.5px] font-semibold">{c.customer_name}</span>
+                      <span className="block truncate text-[11.5px] text-muted">{late} day{late === 1 ? "" : "s"} late{c.draft_id ? " · reminder ready" : ""}</span>
+                    </span>
+                    <span className="shrink-0 text-right text-[12.5px] font-semibold tabular-nums text-due">{totals.join(" + ")}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ol>
+        </Panel>
       </div>
+
+      <DailyCheckLine activity={activity} />
     </div>
   );
 }
 
-function Kpi({ title, value, note, side, valueClass, extra }: { title: string; value: string; note: string; side?: React.ReactNode; valueClass?: string; extra?: React.ReactNode }) {
+/** One supporting figure (dashboard v2). */
+function Figure({ title, value, note, tone }: { title: string; value: string; note: string; tone?: "ok" }) {
   return (
-    // Titles line up at the top of every box, whatever is under them (Nasreen, 2026-11-29); the small chart sits bottom-right.
-    <Panel className="flex items-start justify-between gap-2.5 px-4 py-3.5">
-      <div className="min-w-0">
-        <p className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />{title}</p>
-        <p className={cn("mt-1 whitespace-nowrap font-semibold tracking-tight", value.length > 13 ? "text-[17px]" : value.length > 10 ? "text-[19px]" : "text-[22px]", valueClass)} title={value}>{value}</p>
-        <p className="mt-0.5 text-[11px] text-muted">{note}</p>
-        {extra}
-      </div>
-      {side ? <div className="shrink-0 self-end">{side}</div> : null}
+    <Panel className="px-4 py-3.5">
+      <p className="text-[12.5px] font-medium text-muted">{title}</p>
+      <p className={cn("mt-1 truncate text-[22px] font-semibold tracking-tight", tone === "ok" && "text-ok")} title={value}>{value}</p>
+      <p className="mt-0.5 text-[11px] text-muted">{note}</p>
     </Panel>
   );
 }
+
 
 function CurrencyChips({ list, value, onChange, label }: { list: string[]; value: string; onChange: (c: string) => void; label: string }) {
   if (list.length < 2) return null;

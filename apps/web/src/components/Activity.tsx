@@ -167,3 +167,38 @@ export function TaskList() {
     </div>
   );
 }
+
+/**
+ * Dashboard v2 (Nasreen, 2026-12-01): the daily check as one quiet line instead of a box: when it last ran, what it
+ * did, and "Run it now" for Admins. It prepares drafts only; it never sends.
+ */
+export function DailyCheckLine({ activity }: { activity: Activity | null }) {
+  const { me } = useAuth();
+  const isAdmin = me?.membership?.role === "admin";
+  const tz = me?.business?.time_zone;
+  const [busy, setBusy] = useState(false);
+  const [ran, setRan] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const when = (at: string) => {
+    const opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+    try { return pgTime(at).toLocaleString(undefined, { ...opts, timeZone: tz }); } catch { return pgTime(at).toLocaleString(undefined, opts); }
+  };
+  async function runNow() {
+    setBusy(true); setError(null); setRan(null);
+    try { const s = await api<DailySummary>("/jobs/daily/run", { method: "POST", body: {} }); setRan(summaryLine(s)); refreshAll(); }
+    catch (e) { setError(e instanceof ApiError ? e.message : "Could not run the daily check"); }
+    finally { setBusy(false); }
+  }
+  const last = activity?.last_daily_run;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[11.5px] text-muted">
+      <span>
+        <b className="font-semibold text-ink">Daily check</b>{" "}
+        {last ? <>ran {when(last.started_at)}{last.trigger === "manual" ? " (by a person)" : ""}: {summaryLine(last.summary)}</> : activity ? "hasn't run yet. It runs every morning and prepares reminder drafts; it never sends." : "…"}
+      </span>
+      {isAdmin ? <button type="button" disabled={busy} onClick={() => void runNow()} className="font-semibold text-accent2 underline disabled:opacity-60">{busy ? "Running…" : "Run it now"}</button> : null}
+      <span aria-live="polite">{ran ? <span className="text-ok">Done: {ran}.</span> : null}</span>
+      {error ? <span role="alert" className="font-semibold text-accent2">{error}</span> : null}
+    </div>
+  );
+}
