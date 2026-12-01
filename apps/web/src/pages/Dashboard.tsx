@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { Panel, PanelTitle } from "../components/ui";
 import { DailyCheckLine, TaskList, useRefresh } from "../components/Activity";
 import { Wave, type WavePoint } from "../components/charts";
 import { useAuth } from "../auth/AuthProvider";
-import { api, type Activity, type PriorityClientRow } from "../lib/api";
+import { api, ApiError, type Activity, type PriorityClientRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
 import { ISO_CURRENCIES } from "../lib/currencies";
 import { cn } from "../lib/cn";
@@ -24,7 +24,7 @@ interface NeedsYou {
   today: string;
   payments_fresh_on: string | null;
   count: number;
-  items: Array<{ id: string; invoice_number: string; customer_name: string; next_step: string; status: { label: string } }>;
+  items: Array<{ id: string; invoice_number: string; customer_name: string; next_step: string; status: { label: string }; chase?: { allowed: boolean } }>;
 }
 type StatusGroup = "overdue" | "not_due" | "on_hold" | "paid" | "draft_void";
 const GROUP_LABEL: Record<StatusGroup, string> = { overdue: "Overdue", not_due: "Not due yet", on_hold: "On hold", paid: "Paid", draft_void: "Draft / void" };
@@ -78,6 +78,15 @@ export function Dashboard() {
   const [needs, setNeeds] = useState<NeedsYou | null>(null);
   const [priority, setPriority] = useState<PriorityClientRow[] | null>(null);
   const [activity, setActivity] = useState<Activity | null>(null);
+  const [reminding, setReminding] = useState<string | null>(null);
+  const [remindError, setRemindError] = useState<string | null>(null);
+  const navigate = useNavigate();
+  // "Remind": NoChase drafts the email for this client, then you review and approve it (nothing is sent here)
+  async function remind(customerId: string) {
+    setReminding(customerId); setRemindError(null);
+    try { const x = await api<{ id: string }>("/reminders/generate", { method: "POST", body: { customer_id: customerId } }); navigate(`/approvals/${x.id}`); }
+    catch (e) { setRemindError(e instanceof ApiError ? e.message : "Could not prepare the reminder."); setReminding(null); }
+  }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [ageCur, setAgeCur] = useState<string | null>(null);
   // D44: one currency switch for the key figures and the money chart (each currency on its own; never converted).
@@ -170,6 +179,11 @@ export function Dashboard() {
   ];
   const openInvoices = conv ? conv.invoices : homeRow?.invoices ?? 0;
   const ci = overview?.coming_in;
+  const canRemind = me?.membership?.role === "admin" || me?.membership?.role === "member";
+  // D76 (Nasreen, 2026-12-01): plain "ready to chase" belongs to "Who to remind next"; To do today keeps the rest
+  const plainChase = (i: NeedsYou["items"][number]) => Boolean(i.chase?.allowed) && i.next_step.startsWith("Ready to chase");
+  const todo = needs ? needs.items.filter((i) => !plainChase(i)) : [];
+  const readyClients = needs ? new Set(needs.items.filter(plainChase).map((i) => i.customer_name)).size : 0;
   const p = activity?.paid_after_reminder;
   const expectedMax = ci ? ci.weeks.reduce((m, w) => { const t = BigInt(w.promised_minor) + BigInt(w.due_minor); return t > m ? t : m; }, 0n) : 0n;
   const ciMoney = (v: string | bigint) => `${ci?.approximate ? "≈ " : ""}${formatMoney(v.toString(), ci?.currency ?? home, ci?.exponent ?? 2)}`;
@@ -245,17 +259,18 @@ export function Dashboard() {
 
       {/* what to do: each list keeps its own height */}
       <div className="grid items-start gap-2.5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-        {/* 2. needs you today, with the next step on each row */}
+        {/* To do today (D76): jobs only a person can do; reminders are in "Who to remind next" */}
         <section aria-labelledby="needs-title" className="flex flex-col rounded-[var(--radius-panel)] bg-panel p-4">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 id="needs-title" className="flex items-center gap-2 text-[14px] font-semibold"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />Needs you today</h2>
-            {needs ? <span className="rounded-full bg-need px-2 py-0.5 text-[11.5px] font-semibold text-accent2">{needs.count}</span> : null}
+            <h2 id="needs-title" className="flex items-center gap-2 text-[14px] font-semibold"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />To do today</h2>
+            {needs ? <span className="rounded-full bg-need px-2 py-0.5 text-[11.5px] font-semibold text-accent2">{todo.length}</span> : null}
           </div>
+          <p className="mt-0.5 text-[11.5px] text-muted">Jobs only you can do: check a payment, record a reply, make a call, decide on a missed promise.</p>
           {errors.needs ? <p role="alert" className="mt-2 text-[12px] font-semibold text-accent2">Couldn't load this list: {errors.needs}</p>
             : !needs ? <p role="status" className="mt-2 text-[12px] text-muted">Loading…</p>
-            : needs.count === 0 ? <p className="mt-2 text-[12.5px] text-muted">{hasInvoices ? "Nothing needs you today." : "No invoices yet."}</p> : (
+            : todo.length === 0 ? <p className="mt-2 text-[12.5px] text-muted">{hasInvoices ? "Nothing unusual today." : "No invoices yet."}</p> : (
               <ul id="needs-list" className="mt-2 text-[12.5px]">
-                {(allNeeds ? needs.items : needs.items.slice(0, 5)).map((i) => (
+                {(allNeeds ? todo : todo.slice(0, 5)).map((i) => (
                   <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line py-2 first:border-t-0">
                     <span className="min-w-[150px] flex-1"><span className="block truncate font-semibold">{i.customer_name}</span><span className="block truncate text-[11.5px] text-muted">{i.invoice_number} · {i.status.label}</span></span>
                     <Link to={`/invoices/${i.id}`} className="max-w-full rounded-lg border border-line px-2.5 py-1.5 text-left text-[11.5px] font-semibold hover:bg-card">{i.next_step}</Link>
@@ -263,20 +278,27 @@ export function Dashboard() {
                 ))}
               </ul>
             )}
-          {needs && needs.count > 5 ? (
+          {todo.length > 5 ? (
             <button type="button" aria-expanded={allNeeds} aria-controls="needs-list" onClick={() => setAllNeeds(!allNeeds)} className="mt-1 self-start text-[12px] font-semibold text-accent2 underline">
-              {allNeeds ? "Show fewer" : `${needs.count - 5} more`}
+              {allNeeds ? "Show fewer" : `${todo.length - 5} more`}
             </button>
+          ) : null}
+          {readyClients ? (
+            <p className="mt-2 rounded-lg bg-card px-3 py-2 text-[12px] text-muted">
+              <b className="text-ink">{readyClients} client{readyClients === 1 ? " is" : "s are"} ready for a reminder</b>: see <a href="#remind-title" className="text-accent2 underline">Who to remind next</a>.
+            </p>
           ) : null}
           {/* tasks for a person: escalations and client questions (FR-19, FR-17) */}
           <TaskList />
         </section>
-        {/* 5. chase first: the top 5; the full list is on Priority */}
+        {/* Who to remind next (D76): clients in order; NoChase drafts the email, you approve it */}
         <Panel>
-          <PanelTitle aside={<Link to="/priority" className="text-accent2 underline">See all</Link>}>Chase first</PanelTitle>
+          <PanelTitle id="remind-title" aside={<Link to="/priority" className="text-accent2 underline">See all</Link>}>Who to remind next</PanelTitle>
+          <p className="-mt-1 mb-1 text-[11.5px] text-muted">Biggest and oldest first. Remind drafts the email; you approve it before it's sent.</p>
           {errors.priority ? <p role="alert" className="text-[12px] text-accent2">Couldn't load the list: {errors.priority}</p> : null}
+          {remindError ? <p role="alert" className="text-[12px] font-semibold text-accent2">{remindError}</p> : null}
           {!priority && !errors.priority ? <p role="status" className="text-[12px] text-muted">Loading…</p> : null}
-          {priority && !priority.length ? <p className="text-[12.5px] text-muted">Nothing is ready to chase right now.</p> : null}
+          {priority && !priority.length ? <p className="text-[12.5px] text-muted">Nobody needs a reminder right now.</p> : null}
           <ol className="flex flex-col">
             {priority?.slice(0, 5).map((c) => {
               const late = Math.max(0, ...c.invoices.map((i) => i.days_late));
@@ -285,15 +307,18 @@ export function Dashboard() {
                 return formatMoney(sumMinor(inv.map((i) => i.balance_minor)).toString(), cu, inv[0]!.exponent);
               });
               return (
-                <li key={c.customer_id} className="border-t border-line first:border-t-0">
-                  <Link to={c.draft_id ? `/approvals/${c.draft_id}` : `/clients/${c.customer_id}`} className="flex items-center gap-3 py-2.5">
-                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-bold" style={{ background: lateColor(late), color: lateText(late) }}>{c.rank}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12.5px] font-semibold">{c.customer_name}</span>
-                      <span className="block truncate text-[11.5px] text-muted">{late} day{late === 1 ? "" : "s"} late{c.draft_id ? " · reminder ready" : ""}</span>
-                    </span>
-                    <span className="shrink-0 text-right text-[12.5px] font-semibold tabular-nums text-due">{totals.join(" + ")}</span>
+                <li key={c.customer_id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line py-2.5 first:border-t-0">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-bold" style={{ background: lateColor(late), color: lateText(late) }}>{c.rank}</span>
+                  <Link to={`/clients/${c.customer_id}`} className="min-w-[120px] flex-1">
+                    <span className="block truncate text-[12.5px] font-semibold">{c.customer_name}</span>
+                    <span className="block truncate text-[11.5px] text-muted"><span className="font-semibold text-due">{totals.join(" + ")}</span> · {late} day{late === 1 ? "" : "s"} late</span>
                   </Link>
+                  {c.draft_id ? (
+                    <Link to={`/approvals/${c.draft_id}`} className="rounded-lg bg-ink px-2.5 py-1.5 text-[11.5px] font-semibold text-panel">Review reminder</Link>
+                  ) : canRemind ? (
+                    <button type="button" disabled={reminding !== null} onClick={() => void remind(c.customer_id)}
+                      className="rounded-lg bg-ink px-2.5 py-1.5 text-[11.5px] font-semibold text-panel disabled:opacity-60">{reminding === c.customer_id ? "Drafting…" : "Remind"}</button>
+                  ) : null}
                 </li>
               );
             })}

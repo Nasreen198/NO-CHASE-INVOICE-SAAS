@@ -40,9 +40,9 @@ export function Panel({ className, children }: { className?: string; children: R
   return <section className={cn("rounded-[var(--radius-panel)] bg-panel p-4", className)}>{children}</section>;
 }
 
-export function PanelTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
+export function PanelTitle({ children, aside, id }: { children: ReactNode; aside?: ReactNode; id?: string }) {
   return (
-    <h2 className="mb-3 flex items-center justify-between gap-2 text-[13px] font-semibold text-ink">
+    <h2 id={id} className="mb-3 flex scroll-mt-28 items-center justify-between gap-2 text-[13px] font-semibold text-ink">
       <span className="flex items-center gap-2"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />{children}</span>
       {aside ? <span className="text-[11px] text-dim">{aside}</span> : null}
     </h2>
