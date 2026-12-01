@@ -211,7 +211,7 @@ export function Dashboard() {
         {/* money owed: one compact midnight tile among the numbers (Nasreen, 2026-12-01) */}
         <section aria-labelledby="owed-title" className="col-span-2 rounded-[var(--radius-panel)] bg-side px-4 py-3.5 text-side-ink ring-1 ring-side-line sm:col-span-1">
           <h2 id="owed-title" className="text-[12.5px] font-medium text-side-muted">Money owed{conv ? "" : ` (${cur})`}</h2>
-          <p className="mt-1 truncate text-[22px] font-semibold tracking-tight text-side-gold" title={data ? formatMoney(homeTotal.toString(), cur, figExp) : undefined}>
+          <p className={cn("mt-1 font-semibold tracking-tight text-side-gold [overflow-wrap:anywhere]", fitSize(data ? `${approx}${formatMoney(homeTotal.toString(), cur, figExp)}` : ""))}>
             {data ? `${approx}${formatMoney(homeTotal.toString(), cur, figExp)}` : "–"}
           </p>
           <p className="mt-0.5 text-[11px] text-side-muted">
@@ -260,7 +260,7 @@ export function Dashboard() {
       {/* what to do: each list keeps its own height */}
       <div className="grid items-start gap-2.5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         {/* To do today (D76): jobs only a person can do; reminders are in "Who to remind next" */}
-        <section aria-labelledby="needs-title" className="flex flex-col rounded-[var(--radius-panel)] bg-panel p-4">
+        <section aria-labelledby="needs-title" className="flex flex-col rounded-[var(--radius-panel)] bg-need p-4 shadow-[inset_0_0_0_1.5px_var(--color-need-line)]">
           <div className="flex items-baseline justify-between gap-2">
             <h2 id="needs-title" className="flex items-center gap-2 text-[14px] font-semibold"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />To do today</h2>
             {needs ? <span className="rounded-full bg-need px-2 py-0.5 text-[11.5px] font-semibold text-accent2">{todo.length}</span> : null}
@@ -271,9 +271,9 @@ export function Dashboard() {
             : todo.length === 0 ? <p className="mt-2 text-[12.5px] text-muted">{hasInvoices ? "Nothing unusual today." : "No invoices yet."}</p> : (
               <ul id="needs-list" className="mt-2 text-[12.5px]">
                 {(allNeeds ? todo : todo.slice(0, 5)).map((i) => (
-                  <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line py-2 first:border-t-0">
+                  <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-need-line py-2 first:border-t-0">
                     <span className="min-w-[150px] flex-1"><span className="block truncate font-semibold">{i.customer_name}</span><span className="block truncate text-[11.5px] text-muted">{i.invoice_number} · {i.status.label}</span></span>
-                    <Link to={`/invoices/${i.id}`} className="max-w-full rounded-lg border border-line px-2.5 py-1.5 text-left text-[11.5px] font-semibold hover:bg-card">{i.next_step}</Link>
+                    <Link to={`/invoices/${i.id}`} className="max-w-full rounded-lg border border-need-line bg-panel px-2.5 py-1.5 text-left text-[11.5px] font-semibold hover:bg-card">{i.next_step}</Link>
                   </li>
                 ))}
               </ul>
@@ -284,7 +284,7 @@ export function Dashboard() {
             </button>
           ) : null}
           {readyClients ? (
-            <p className="mt-2 rounded-lg bg-card px-3 py-2 text-[12px] text-muted">
+            <p className="mt-2 rounded-lg bg-panel px-3 py-2 text-[12px] text-muted">
               <b className="text-ink">{readyClients} client{readyClients === 1 ? " is" : "s are"} ready for a reminder</b>: see <a href="#remind-title" className="text-accent2 underline">Who to remind next</a>.
             </p>
           ) : null}
@@ -391,12 +391,16 @@ export function Dashboard() {
   );
 }
 
+/** Amounts are never cut off: long ones get a smaller size (Nasreen, 2026-12-01). */
+const fitSize = (v: string) => (v.length > 16 ? "text-[13.5px] xl:text-[15px] leading-tight" : v.length > 12 ? "text-[15px] xl:text-[18px] leading-tight"
+  : v.length > 9 ? "text-[17px] xl:text-[20px] leading-tight" : "text-[20px] xl:text-[22px] leading-tight");
+
 /** One supporting figure (dashboard v2). */
 function Figure({ title, value, note, tone }: { title: string; value: string; note: string; tone?: "ok" }) {
   return (
     <Panel className="px-4 py-3.5">
       <p className="text-[12.5px] font-medium text-muted">{title}</p>
-      <p className={cn("mt-1 truncate text-[22px] font-semibold tracking-tight", tone === "ok" && "text-ok")} title={value}>{value}</p>
+      <p className={cn("mt-1 font-semibold tracking-tight [overflow-wrap:anywhere]", fitSize(value), tone === "ok" && "text-ok")}>{value}</p>
       <p className="mt-0.5 text-[11px] text-muted">{note}</p>
     </Panel>
   );
