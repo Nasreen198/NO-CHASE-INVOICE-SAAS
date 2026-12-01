@@ -170,7 +170,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
 
   it("dashboard inside the app shell has no violations (with real figures)", async () => {
     const { container, findByText } = render(inShell(<Dashboard />));
-    await findByText(/Money coming in/);
+    await findByText(/Cash in/);
     await findByText("Kite Studio");
     expect(await violations(container)).toEqual([]);
   });
