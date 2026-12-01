@@ -82,3 +82,10 @@ stops the reminders for that invoice. NoChase **never writes** to the books.
 - **Rate limits** (Xero about 60 calls a minute): paging with pauses.
 - **Money and currencies:** amounts converted to minor units with the ISO exponent; any mismatch is a listed problem, never a guess.
 - **Large books:** the first sync is limited to open invoices plus the last 90 days.
+
+## Xero (built 2026-12-01)
+Nasreen chose Xero for the live test (its free Demo Company comes with sample invoices and payments; QuickBooks needs a QuickBooks Online login).
+- Composio has no managed Xero app: the "NoChase demo" Composio project uses our own free Xero developer app (Web app, created instantly, no review).
+- Read tools only: `XERO_GET_CONNECTIONS` (the organisation), `XERO_LIST_INVOICES` (sales invoices: approved and changed since the last sync; open ones looked up by id), `XERO_LIST_PAYMENTS` (payment dates). Every call names the organisation.
+- Same sync rules as QuickBooks; links are `<organisation id>:<invoice id>`; bills (ACCPAY) and drafts are skipped; voided or deleted → void.
+- Secret: `COMPOSIO_XERO_AUTH_CONFIG_ID`. Tests: `m11-xero.test.ts` 3/3 (stand-in); the live test is still to run.

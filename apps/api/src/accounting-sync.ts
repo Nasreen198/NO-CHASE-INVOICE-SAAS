@@ -381,7 +381,7 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
   // 2. read the books (no database connection held)
   let snap: BooksSnapshot;
   try {
-    snap = await cfg.adapters[start.provider]!.snapshot(start.accountId, businessId, start.since, start.knownOpen);
+    snap = await cfg.adapters[start.provider]!.snapshot(start.accountId, businessId, start.since, start.knownOpen, start.org);
   } catch (e) {
     const why = e instanceof BooksServiceError ? `${PROVIDER_NAMES[start.provider]} answered ${e.status}${e.reason ? `: ${e.reason}` : ""}` : `${PROVIDER_NAMES[start.provider]} couldn't be reached`;
     await finish(why);
