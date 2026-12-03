@@ -160,7 +160,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
             and the services it sells. Clients' details are on their own pages. */}
         <PanelTitle aside={roleNote}>Business profile</PanelTitle>
         <p className="-mt-1 mb-4 max-w-2xl text-[12.5px] text-muted">Your own business, the one sending the invoices. Your clients' details are on each client's page.</p>
-        <form onSubmit={(e) => void submit(e)} className="grid gap-4 sm:grid-cols-2">
+        <form onSubmit={(e) => void submit(e)} className="grid gap-4 lg:grid-cols-2">
           <Field label="Your name" htmlFor="pname" hint="Used in the greeting and the account menu. Only you can change it.">
             <Input id="pname" maxLength={80} autoComplete="name" value={personNameDraft} onChange={(e) => { setPersonNameDraft(e.target.value); setSaved(false); }} />
           </Field>
@@ -170,7 +170,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
           <Field label="Business name" htmlFor="name"><Input id="name" required disabled={!isAdmin} value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} /></Field>
           <Field label="Contact number" htmlFor="bphone" hint="Printed on your invoices.">
             <div className="flex gap-2">
-              <select aria-label="Country code" disabled={!isAdmin} className={`${selectClass.replace("w-full ", "")} w-[112px] shrink-0 sm:w-[150px]`} value={phoneTyped.iso}
+              <select aria-label="Country code" disabled={!isAdmin} className={`${selectClass.replace("w-full ", "")} w-[112px] shrink-0 xl:w-[150px]`} value={phoneTyped.iso}
                 onChange={(e) => setPhone({ ...phoneTyped, iso: e.target.value })}>
                 {DIAL_CODES.map((d) => <option key={d.iso} value={d.iso}>+{d.dial} {d.name}</option>)}
               </select>
@@ -240,7 +240,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
       <Panel>
         <PanelTitle aside={roleNote}>Reminder rules</PanelTitle>
         <p className="mb-4 text-[12px] text-muted">These numbers decide when NoChase may prepare a reminder. Every reminder still needs a person's approval.</p>
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        <form onSubmit={submit} className="grid gap-4 lg:grid-cols-2">
           {NUMBERS.map((n) => (
             <Field key={n.key} label={n.label} htmlFor={n.key} hint={`${n.hint} (${n.min}–${n.max})`}>
               <Input id={n.key} type="number" min={n.min} max={n.max} step={1} required disabled={!isAdmin}
