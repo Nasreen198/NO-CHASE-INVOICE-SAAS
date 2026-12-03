@@ -2,7 +2,9 @@
  * Dashboard overview (design v7, approved 2026-11-24). Read-only.
  * - invoice counts by status group (counts, so currencies never mix);
  * - average days late across overdue open invoices;
- * - money received per day for the last 90 days, per currency (payments minus reversals; credit notes are not money).
+ * - money received per day, per currency (payments minus reversals; credit notes are not money), for a chosen period
+ *   (`?range=7d|30d|90d|month`, default 90d) and the period of the same length before it (UI redesign D77, 2026-12-04);
+ * - `/dashboard/recent`: what happened in that period (counts, latest payments and invoice events). Read-only.
  * Amounts stay in minor units per currency; `received_converted` adds a display-only conversion into the home currency (M8, CHG-20).
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -11,6 +13,7 @@ import { businessContext, evaluateInvoices } from "./status.js";
 import { addDays, daysBetween } from "./rules.js";
 import { homeConversion } from "./fx-home.js";
 import { FX_SOURCE_URL } from "./fx.js";
+import { ApiError } from "./errors.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -33,8 +36,42 @@ export interface StatusItem {
 }
 /** Invoices listed per status group on the dashboard (the full list is on the Invoices page). */
 export const STATUS_LIST_MAX = 50;
-/** Days of payment history the chart can show (the slider goes from 7 to 90). */
+/** Days of payment history the chart can show when no period is chosen (the old fixed window). */
 export const RECEIVED_DAYS = 90;
+/** At most this many days of payment history are read for one answer (a period plus the one before it). */
+export const HISTORY_MAX_DAYS = 365;
+
+/** The dashboard's date-range control (D77): last 7 / 30 / 90 days, or this month so far. */
+export const RANGES = ["7d", "30d", "90d", "month"] as const;
+export type RangeKey = (typeof RANGES)[number];
+export interface Period { key: RangeKey; from: string; to: string; days: number; previous_from: string; previous_to: string }
+
+/** Reads `?range=`; anything other than the known values is refused (a repeated parameter uses the first). */
+export function readRange(query: unknown): RangeKey {
+  const raw = (query as Record<string, string | string[] | undefined> | undefined)?.range;
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  if (v === undefined || v === "") return "90d";
+  if (!(RANGES as readonly string[]).includes(v)) {
+    throw new ApiError(400, "validation_failed", `range must be one of ${RANGES.join(", ")}.`, { field: "range" });
+  }
+  return v as RangeKey;
+}
+
+/** The period ending today (the business's date), and the period of the same length just before it. */
+export function periodFor(key: RangeKey, today: string): Period {
+  const from = key === "month" ? `${today.slice(0, 8)}01` : addDays(today, -(Number.parseInt(key, 10) - 1));
+  const days = daysBetween(from, today) + 1;
+  const previous_to = addDays(from, -1);
+  return { key, from, to: today, days, previous_from: addDays(previous_to, -(days - 1)), previous_to };
+}
+
+/** Latest payments and events listed on the dashboard (the full trail is on the Audit page). */
+export const RECENT_MAX = 8;
+/** Invoice events shown as recent activity. */
+export const RECENT_ACTIONS = [
+  "invoice_created", "invoice_issued", "invoice_voided", "hold_added", "hold_released", "promise_recorded", "promise_kept",
+  "dispute_opened", "dispute_resolved", "reminder_approved", "send_blocked",
+];
 
 export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
   const { asUser, requireRole } = h;
@@ -83,7 +120,11 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
         status_items[g] = status_items[g].slice(0, STATUS_LIST_MAX);
       }
 
-      const from = addDays(ctx.today, -(RECEIVED_DAYS - 1));
+      const period = periodFor(readRange(req.query), ctx.today);
+      // the chosen period and the one before it (for "compared with the previous period"); never more than a year
+      const from = period.previous_from;
+      if (daysBetween(from, ctx.today) + 1 > HISTORY_MAX_DAYS) throw new ApiError(400, "validation_failed", "That period is too long.", { field: "range" });
+      const inPeriod = (d: string) => d >= period.from;
       const { rows } = await tx.query<{ currency: string; exponent: number; paid_on: string; amount: string }>(
         `select p.currency::text, i.currency_exponent as exponent, p.paid_on::text,
                 sum(case when p.kind = 'reversal' then -p.amount_minor else p.amount_minor end)::text as amount
@@ -92,17 +133,17 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
           group by 1, 2, 3 order by 1, 3`,
         [mm.businessId, from, ctx.today],
       );
-      const byCur = new Map<string, { currency: string; exponent: number; total_minor: bigint; days: Array<{ date: string; amount_minor: string }> }>();
+      const byCur = new Map<string, { currency: string; exponent: number; total_minor: bigint; previous_total_minor: bigint; days: Array<{ date: string; amount_minor: string }> }>();
       for (const r of rows) {
-        const c = byCur.get(r.currency) ?? { currency: r.currency, exponent: r.exponent, total_minor: 0n, days: [] };
-        c.total_minor += BigInt(r.amount);
+        const c = byCur.get(r.currency) ?? { currency: r.currency, exponent: r.exponent, total_minor: 0n, previous_total_minor: 0n, days: [] };
+        if (inPeriod(r.paid_on)) c.total_minor += BigInt(r.amount); else c.previous_total_minor += BigInt(r.amount);
         c.days.push({ date: r.paid_on, amount_minor: r.amount });
         byCur.set(r.currency, c);
       }
       const home = ctx.homeCurrency;
       const received = [...byCur.values()]
         .sort((a, b) => (a.currency === home ? -1 : b.currency === home ? 1 : a.currency.localeCompare(b.currency)))
-        .map((c) => ({ ...c, total_minor: c.total_minor.toString() }));
+        .map((c) => ({ ...c, total_minor: c.total_minor.toString(), previous_total_minor: c.previous_total_minor.toString() }));
 
       // M8 (CHG-20): money received per day converted into the home currency (display only).
       const conv = await homeConversion(tx, home, ctx.today);
@@ -117,9 +158,10 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
           perDay.set(r.paid_on, (perDay.get(r.paid_on) ?? 0n) + v);
         }
         const days = [...perDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, v]) => ({ date, amount_minor: v.toString() }));
+        const sumWhere = (keep: (d: string) => boolean) => [...perDay.entries()].filter(([d]) => keep(d)).reduce((a, [, v]) => a + v, 0n).toString();
         received_converted = {
           available: true, home_currency: home, exponent: conv.exponent, rates_as_of: conv.day, source: conv.source, source_url: FX_SOURCE_URL,
-          total_minor: [...perDay.values()].reduce((a, b) => a + b, 0n).toString(), days, not_converted: [...notConverted].sort(),
+          total_minor: sumWhere(inPeriod), previous_total_minor: sumWhere((d) => !inPeriod(d)), days, not_converted: [...notConverted].sort(),
         };
       }
 
@@ -167,9 +209,57 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
         status_items,
         avg_days_late: lateN ? Math.round(lateSum / lateN) : null,
         overdue_invoices: lateN,
+        period,
         received_from: from,
         received,
       };
+    }),
+  );
+
+  // ---- what happened in the chosen period (D77): counts, latest payments and invoice events. Read-only. ----
+  app.get("/dashboard/recent", async (req) =>
+    asUser(req, async (tx, _user, m) => {
+      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const ctx = await businessContext(tx, mm.businessId);
+      const period = periodFor(readRange(req.query), ctx.today);
+      const args = [mm.businessId, period.from, period.to];
+      // timestamps are counted by the business's own date (its time zone), like everything else on the dashboard
+      const day = (col: string) => `(${col} at time zone coalesce((select b.time_zone from public.businesses b where b.id = $1), 'UTC'))::date`;
+      const local = (col: string) => `${day(col)} between $2::date and $3::date`;
+      const { rows: counts } = await tx.query<{ payments: number; reminders_sent: number; replies: number; invoices_added: number }>(
+        `select (select count(*)::int from public.payments p where p.business_id = $1 and p.kind = 'payment' and p.paid_on between $2::date and $3::date) as payments,
+                (select count(*)::int from public.deliveries d where d.business_id = $1 and d.result::text = 'sent' and ${local("d.attempted_at")}) as reminders_sent,
+                (select count(*)::int from public.customer_responses r where r.business_id = $1 and ${local("r.created_at")}) as replies,
+                (select count(*)::int from public.invoices i where i.business_id = $1 and i.lifecycle::text <> 'draft' and ${local("i.created_at")}) as invoices_added`,
+        args);
+      // invoices reminded in the period, and how many of them are paid now
+      const { rows: paid } = await tx.query<{ reminded: number; paid: number }>(
+        `with reminded as (
+           select distinct ri.invoice_id from public.deliveries d
+             join public.reminder_invoices ri on ri.reminder_id = d.reminder_id and ri.business_id = d.business_id
+            where d.business_id = $1 and d.result::text = 'sent' and ${local("d.attempted_at")})
+         select count(*)::int as reminded, count(*) filter (where i.lifecycle = 'settled')::int as paid
+           from reminded r join public.invoices i on i.id = r.invoice_id and i.business_id = $1`, args);
+      const { rows: payments } = await tx.query(
+        `select p.id, p.kind::text, p.amount_minor::text, p.currency::text, i.currency_exponent as exponent, p.paid_on::text,
+                i.id as invoice_id, i.invoice_number, c.name as customer_name
+           from public.payments p join public.invoices i on i.id = p.invoice_id and i.business_id = p.business_id
+           join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
+          where p.business_id = $1 and p.paid_on between $2::date and $3::date
+          order by p.paid_on desc, p.created_at desc limit $4`, [...args, RECENT_MAX]);
+      // invoice events people care about (not every edit); the invoice comes from the event itself or its "after" record
+      const { rows: events } = await tx.query(
+        `select a.id::text, a.at::text, a.action, ${day("a.at")}::text as on,
+                i.id as invoice_id, i.invoice_number, coalesce(c.name, rc.name) as customer_name
+           from public.audit_events a
+           left join public.invoices i on i.business_id = a.business_id
+             and i.id::text = case when a.entity = 'invoice' then a.entity_id else a.after ->> 'invoice_id' end
+           left join public.customers c on c.id = i.customer_id and c.business_id = a.business_id
+           left join public.reminders rm on a.entity = 'reminder' and rm.id::text = a.entity_id and rm.business_id = a.business_id
+           left join public.customers rc on rc.id = rm.customer_id and rc.business_id = a.business_id
+          where a.business_id = $1 and a.action = any($5::text[]) and ${local("a.at")}
+          order by a.at desc limit $4`, [...args, RECENT_MAX, RECENT_ACTIONS]);
+      return { today: ctx.today, period, counts: counts[0], paid_after_reminder: paid[0], payments, events };
     }),
   );
 
