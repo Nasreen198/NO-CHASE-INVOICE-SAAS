@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle } from "../components/ui";
+import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, SkeletonRows } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, download, pgTime, type AuditEvent, type TeamMember } from "../lib/api";
 
 const PAGE = 100;
-const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const selectClass = fieldClass;
 /** Plain words for the recorded actions; the filter offers exactly these. */
 const ACTION: Record<string, string> = {
   created: "Created", updated: "Changed", imported: "Imported", updated_by_import: "Changed by an import",
@@ -107,8 +107,8 @@ export function Audit() {
       </form>
       <p className="mb-2 text-[11px] text-dim">Dates and times are in the business's time zone{tz ? ` (${tz.replaceAll("_", " ")})` : ""}.</p>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {!events && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
-      {events && !events.length ? <p className="text-[12.5px] text-muted">{offset > 0 ? "No older entries." : filtered ? "Nothing recorded for this filter." : "Nothing recorded yet."}</p> : null}
+      {!events && !error ? <SkeletonRows rows={6} label="Loading the audit log…" /> : null}
+      {events && !events.length ? <EmptyState title={offset > 0 ? "No older entries" : filtered ? "Nothing recorded for this filter" : "Nothing recorded yet"} /> : null}
       {/* Phones: one card per entry (a table there squeezed "Who" to a letter per line; Nasreen, 2026-11-30) */}
       {events?.length ? (
         <ul className="flex flex-col md:hidden" aria-label="Audit log, newest first">
@@ -130,7 +130,7 @@ export function Audit() {
             </thead>
             <tbody>
               {events.map((e) => (
-                <tr key={e.id} className="border-t border-line align-top">
+                <tr key={e.id} className="border-t border-line align-top transition-colors hover:bg-card/60">
                   <td className="whitespace-nowrap py-2 pr-3 tabular-nums text-muted">{when(e.at)}</td>
                   <td className="min-w-[170px] max-w-[260px] break-words py-2 pr-3">{e.actor_label}</td>
                   <td className="py-2 pr-3"><b className="font-semibold">{label(e.action)}</b><span className="block text-[11px] text-dim">{ENTITY[e.entity] ?? e.entity}</span></td>

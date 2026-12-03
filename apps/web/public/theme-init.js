@@ -1,8 +1,7 @@
-/* Applies the remembered colour theme before the page paints (design v7). Light by default. */
+/* Applies the remembered colour theme before the page paints. Dark midnight by default (D77); "light" if chosen. */
 try {
-  if (localStorage.getItem("nochase-theme") === "dark") {
-    document.documentElement.dataset.theme = "dark";
-    var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute("content", "#0b1020");
-  }
-} catch (e) { /* private window: stay light */ }
+  var light = localStorage.getItem("nochase-theme") === "light";
+  document.documentElement.dataset.theme = light ? "light" : "dark";
+  var m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute("content", light ? "#f6f5f0" : "#121a2c");
+} catch (e) { /* private window: stay dark */ }

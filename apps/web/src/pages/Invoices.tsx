@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import { Download } from "lucide-react";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { Link, useSearchParams } from "react-router-dom";
+import { Download, FileText } from "lucide-react";
+import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows, useMedia } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, download, type InvoiceListItem, type InvoiceRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
+import { cn } from "../lib/cn";
 
-const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const selectClass = fieldClass;
 
 /** Status from the rules engine: always text plus colour, never colour alone (REQ-UI-002). */
 export function StatusPill({ i }: { i: Pick<InvoiceRow, "status"> }) {
@@ -86,13 +87,18 @@ export function Invoices() {
   const [items, setItems] = useState<InvoiceRow[] | null>(null);
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
+  // the dashboard's key figures link here with ?status= (D77); changing the filter keeps the address in step
+  const [params, setParams] = useSearchParams();
+  const STATUSES = ["open", "settled", "draft", "void"];
+  const status = STATUSES.includes(params.get("status") ?? "") ? params.get("status")! : "";
+  const setStatus = (v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set("status", v); else n.delete("status"); return n; }, { replace: true });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [shown, setShown] = useState(PAGE);
   const latest = useRef(0);
+  const wide = useMedia("(min-width: 1280px)");
 
   // Only the newest request may update the list, so slow answers can't overwrite newer ones (V2-17).
   const load = useCallback(async () => {
@@ -142,17 +148,48 @@ export function Invoices() {
         </div>
         <Button variant="ghost" onClick={() => download("/invoices/export.csv", "nochase-invoices.csv").catch((e) => setError(e.message))}><Download size={15} /> Export CSV</Button>
       </div>
-      {loading && !items ? <p role="status" className="mb-3 text-[12.5px] text-muted">Loading invoices…</p> : null}
+      {loading && !items && !error ? <SkeletonRows rows={6} label="Loading invoices…" /> : null}
       {notice ? <p role="status" className="mb-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">{notice}</p> : null}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
       {items && items.length === 0 ? (
-        <div className="grid h-40 place-items-center rounded-xl border border-dashed border-line text-center text-[12.5px] text-muted">
-          {q || status ? "No invoices match." : "No invoices yet. Import a CSV to get started."}
-        </div>
+        q || status ? <EmptyState icon={<FileText size={18} />} title="No invoices match">Try another search or status.</EmptyState>
+          : <EmptyState icon={<FileText size={18} />} title="No invoices yet" action={canWrite ? <Link to="/import" className="mt-1 text-[12.5px] font-semibold text-accent2 underline">Import a CSV to get started</Link> : undefined} />
       ) : null}
-      {items && items.length > 0 ? (
-        <div className="relative overflow-x-auto">
-          <table className="w-full min-w-[900px] border-collapse text-left text-[12.5px]">
+      {/* phones, tablets and small laptops: one card per invoice (D77); the full table from 1280 px */}
+      {items && items.length > 0 && !wide ? (
+        <ul className={cn("grid gap-2 md:grid-cols-2", loading && "opacity-70")} aria-label="Invoices">
+          {items.map((i) => {
+            const received = (BigInt(i.paid_minor) - BigInt(i.reversed_minor)).toString();
+            const issued = i.lifecycle === "open" || i.lifecycle === "settled";
+            return (
+              <li key={i.id} className={cn("flex flex-col gap-2 rounded-xl border border-edge bg-raised p-3 text-[12.5px]", paying === i.id && "md:col-span-2")}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0">
+                    <Link to={`/invoices/${i.id}`} className="font-semibold underline decoration-line underline-offset-2 hover:text-accent2">{i.invoice_number}</Link>
+                    <span className="block truncate text-muted" title={i.customer_name}>{i.customer_name}</span>
+                  </span>
+                  <span className="num shrink-0 text-right text-[14px] font-semibold">{formatMoney(i.balance_minor, i.currency, i.currency_exponent)}<span className="block text-[11px] font-normal text-dim">balance</span></span>
+                </div>
+                <dl className="num grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] gap-x-3 gap-y-2 text-[11.5px]">
+                  <div><dt className="text-dim">Due</dt><dd className="whitespace-nowrap">{i.due_date ?? "–"}</dd></div>
+                  <div><dt className="text-dim">Total</dt><dd>{formatMoney(i.total_minor, i.currency, i.currency_exponent)}</dd></div>
+                  <div><dt className="text-dim">Paid</dt><dd>{formatMoney(received, i.currency, i.currency_exponent)}</dd></div>
+                </dl>
+                <div><StatusPill i={i} /><p className="mt-1 text-[11.5px] leading-snug text-muted">{i.next_step}</p></div>
+                {canWrite && issued ? (
+                  <Button variant="outline" className="self-start px-2.5 py-1.5 text-xs" aria-expanded={paying === i.id} onClick={() => setPaying(paying === i.id ? null : i.id)}>
+                    Record payment<span className="sr-only"> on {i.invoice_number}</span>
+                  </Button>
+                ) : null}
+                {paying === i.id ? <PaymentForm invoice={i} onCancel={() => setPaying(null)} onDone={(msg) => { setPaying(null); setNotice(msg); void load(); }} /> : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {items && items.length > 0 && wide ? (
+        <div className={cn("relative overflow-x-auto", loading && "opacity-70")}>
+          <table className="num w-full min-w-[900px] border-collapse text-left text-[12.5px]">
             <caption className="sr-only">Invoices with their balance in each invoice's own currency</caption>
             <thead className="text-[11px] text-dim">
               <tr>
@@ -174,7 +211,7 @@ export function Invoices() {
                 const issued = i.lifecycle === "open" || i.lifecycle === "settled";
                 return (
                   <Fragment key={i.id}>
-                    <tr className="border-t border-line align-middle">
+                    <tr className="border-t border-line align-middle transition-colors hover:bg-card/60">
                       <td className="py-2.5 pr-3 font-medium"><Link to={`/invoices/${i.id}`} className="underline decoration-line underline-offset-2 hover:text-accent2">{i.invoice_number}</Link></td>
                       <td className="max-w-[220px] truncate py-2.5 pr-3 text-muted" title={i.customer_name}>{i.customer_name}</td>
                       <td className="py-2.5 pr-3 text-muted">{i.due_date ?? "–"}</td>

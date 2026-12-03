@@ -164,7 +164,7 @@ function ClientEmailsList({ customerId }: { customerId: string }) {
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
-    api<{ state: string; mailbox_email?: string | null; provider?: string; emails: MailItem[] }>(`/clients/${customerId}/emails`).then(setData).catch((e) => setError(errText(e, "Could not load emails.")));
+    api<{ state: string; mailbox_email?: string | null; provider?: string; emails: MailItem[] }>(`/clients/${encodeURIComponent(customerId)}/emails`).then(setData).catch((e) => setError(errText(e, "Could not load emails.")));
   }, [customerId]);
   useEffect(() => { load(); }, [load]);
   return (

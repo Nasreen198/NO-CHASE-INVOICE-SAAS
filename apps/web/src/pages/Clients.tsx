@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ExternalLink } from "lucide-react";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { ArrowLeft, ExternalLink, Users } from "lucide-react";
+import { Button, EmptyState, ErrorNote, Field, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { ClientEmails, useMailboxKind } from "../components/Mailbox";
 import { refreshAll } from "../components/Activity";
@@ -61,19 +61,19 @@ export function Clients() {
         <Button type="submit">Search</Button>
       </form>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {!rows && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
-      {rows && !rows.length ? <p className="text-[12.5px] text-muted">{applied ? "No client matches this search." : "No clients yet. Import invoices to add them."}</p> : null}
+      {!rows && !error ? <SkeletonRows rows={6} label="Loading clients…" /> : null}
+      {rows && !rows.length ? <EmptyState icon={<Users size={18} />} title={applied ? "No client matches this search" : "No clients yet"}>{applied ? "Try another name." : "Import invoices to add them."}</EmptyState> : null}
       {rows?.length ? (
         <ul className="divide-y divide-line text-[13px]">
           {rows.map((c) => (
             <li key={c.id}>
-              <Link to={`/clients/${c.id}`} className="grid gap-1 py-3 hover:bg-card2/40 sm:grid-cols-[1.4fr_1.4fr_1fr] sm:items-center sm:gap-3 sm:px-1">
+              <Link to={`/clients/${c.id}`} className="grid gap-1 rounded-lg px-1 py-3 transition-colors hover:bg-card/70 sm:grid-cols-[1.4fr_1.4fr_1fr] sm:items-center sm:gap-3 sm:px-2">
                 <span className="min-w-0">
                   <b className="block truncate">{c.name}</b>
                   <span className="block truncate text-[12px] text-muted">{c.email ?? "No billing email"}</span>
                 </span>
                 <span className="min-w-0">
-                  <span className="block font-semibold tabular-nums">{owedText(c.owed)}</span>
+                  <span className="num block font-semibold">{owedText(c.owed)}</span>
                   <span className="block text-[12px] text-muted">
                     {c.open_invoices ? `${c.open_invoices} open invoice${c.open_invoices === 1 ? "" : "s"}` : "No open invoices"}
                     {c.max_days_late ? ` · up to ${c.max_days_late} days late` : ""}
@@ -150,7 +150,8 @@ const TASK: Record<string, string> = { needs_person: "Call or email them yoursel
 
 /** D51: one client with everything about them. */
 export function ClientDetail() {
-  const { id = "" } = useParams();
+  // ids go into API paths encoded, so a crafted address can't reach another route (security review S-21)
+  const id = encodeURIComponent(useParams().id ?? "");
   const { me } = useAuth();
   const mailKind = useMailboxKind(); // "Open in Gmail" only when the mailbox isn't Outlook
   const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";

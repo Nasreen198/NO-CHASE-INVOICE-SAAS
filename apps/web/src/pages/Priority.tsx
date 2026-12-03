@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Button, ErrorNote, Panel, PanelTitle } from "../components/ui";
+import { CheckCircle2 } from "lucide-react";
+import { Button, EmptyState, ErrorNote, Panel, PanelTitle, SkeletonRows } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, type Draft, type PriorityClientRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
@@ -33,25 +34,28 @@ export function Priority() {
       <PanelTitle aside="why each one is where it is">Priority</PanelTitle>
       <p className="mb-3 text-[12.5px] text-muted">Clients with invoices ready to chase, most urgent first: a broken promise, then the most days late, then the larger amount (only compared within one currency), then fewer reminders sent.</p>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {!rows && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
-      {rows && !rows.length ? <p className="rounded-xl border border-dashed border-line p-6 text-center text-[12.5px] text-muted">Nothing is ready to chase right now. <Link to="/invoices" className="text-accent2 underline">See all invoices</Link></p> : null}
+      {!rows && !error ? <SkeletonRows rows={5} label="Loading the priority list…" /> : null}
+      {rows && !rows.length ? <EmptyState icon={<CheckCircle2 size={18} />} title="Nothing is ready to chase right now" action={<Link to="/invoices" className="text-[12.5px] font-semibold text-accent2 underline">See all invoices</Link>} /> : null}
       <ol className="flex flex-col gap-2.5">
         {rows?.map((c) => (
-          <li key={c.customer_id} className="rounded-xl bg-card p-3">
+          <li key={c.customer_id} className="rounded-xl border border-edge bg-raised p-3 transition-colors hover:border-accent/50">
             <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-1 gap-3">
+              <span aria-hidden className="num grid h-7 w-7 shrink-0 place-items-center rounded-full bg-card2 text-[11.5px] font-bold">{c.rank}</span>
               <div className="min-w-0">
-                <p className="text-[13.5px] font-semibold"><span className="mr-2 text-dim">#{c.rank}</span>{c.customer_name}</p>
+                <p className="text-[13.5px] font-semibold"><span className="sr-only">Number {c.rank}: </span><Link to={`/clients/${c.customer_id}`} className="hover:text-accent2">{c.customer_name}</Link></p>
                 <p className="mt-0.5 text-[12.5px] text-muted">{c.reason}</p>
                 <p className="mt-1.5 flex flex-wrap gap-1.5 text-[11.5px]">
                   {c.invoices.map((i) => (
-                    <Link key={i.id} to={`/invoices/${i.id}`} className="rounded-md bg-card2 px-2 py-0.5 hover:text-accent2">
+                    <Link key={i.id} to={`/invoices/${i.id}`} className="num rounded-md bg-card2 px-2 py-0.5 transition-colors hover:text-accent2">
                       {i.number} · {formatMoney(i.balance_minor, i.currency, i.exponent)}
                     </Link>
                   ))}
                 </p>
               </div>
+              </div>
               {c.draft_id ? (
-                <Link to={`/approvals/${c.draft_id}`} className="inline-flex items-center rounded-lg bg-card2 px-3 py-1.5 text-xs font-semibold hover:bg-line">Open draft</Link>
+                <Link to={`/approvals/${c.draft_id}`} className="inline-flex items-center rounded-xl border border-edge px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-card">Open draft</Link>
               ) : canWrite ? (
                 <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={busy === c.customer_id} onClick={() => void prepare(c.customer_id)}>
                   {busy === c.customer_id ? "Preparing…" : "Prepare reminder"}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { useMailboxKind } from "../components/Mailbox";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, useMedia } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, gmailSearchUrl, pgTime, type InvoiceDetail as Detail, type ReplyAction } from "../lib/api";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
@@ -12,7 +12,7 @@ import { PaymentForm, StatusPill, todayIn } from "./Invoices";
 import { downloadInvoicePdf, openInvoiceTab } from "../lib/invoicePdf";
 import { trimQty } from "../lib/invoiceMath";
 
-const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const selectClass = fieldClass;
 const DISPUTE_REASONS: Array<[string, string]> = [
   ["rate", "Rate / hours"], ["scope", "Scope"], ["po", "PO"], ["wrong_amount", "Wrong amount"], ["quality", "Quality"], ["other", "Other"],
 ];
@@ -72,12 +72,24 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
     } catch (e) { setPdfError(e instanceof Error ? e.message : "Could not make the PDF."); } finally { setPdfBusy(false); }
   }
   const draft = d.lifecycle === "draft";
+  const wideLines = useMedia("(min-width: 640px)");
   const { me } = useAuth();
   const tz = me?.business?.time_zone ?? "UTC";
   return (
     <Panel>
       <PanelTitle aside={draft ? "Draft: not chased until issued" : d.lifecycle === "void" ? "Voided" : `Issued${d.issued_at ? ` ${new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(pgTime(d.issued_at))}` : ""}`}>Invoice lines</PanelTitle>
       {d.lifecycle === "void" && d.voided_reason ? <p className="mb-3 rounded-lg bg-card px-3 py-2 text-[12.5px]">Voided: {d.voided_reason}</p> : null}
+      {/* phones: one line per card (D77) */}
+      {!wideLines ? (
+        <ul className="num flex flex-col text-[13px]" aria-label={`Lines of invoice ${d.invoice_number}`}>
+          {(d.lines ?? []).map((l) => (
+            <li key={l.position} className="flex items-start justify-between gap-3 border-t border-line py-2 first:border-t-0">
+              <span className="min-w-0"><span className="block break-words">{l.description}</span><span className="block text-[11.5px] text-muted">{trimQty(l.quantity)} × {m(l.unit_price_minor)}</span></span>
+              <span className="shrink-0 font-semibold">{m(l.line_total_minor)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
       <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Lines of ${d.invoice_number} (scrolls sideways on small screens)`}>
         <table className="w-full min-w-[480px] text-left text-[13px] tabular-nums">
           <caption className="sr-only">Lines of invoice {d.invoice_number}</caption>
@@ -89,6 +101,7 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
           </tbody>
         </table>
       </div>
+      )}
       <dl className="ml-auto mt-3 grid max-w-xs grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[13px] tabular-nums">
         <dt className="text-muted">Subtotal</dt><dd className="text-right">{d.subtotal_minor ? m(d.subtotal_minor) : "–"}</dd>
         <dt className="text-muted">Tax {d.tax_rate ? `${trimQty(d.tax_rate)}%` : ""}</dt><dd className="text-right">{d.tax_minor ? m(d.tax_minor) : "–"}</dd>
@@ -131,7 +144,8 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
 
 /** FR-07: one invoice with its status, the reason, the next step, holds, actions and history. */
 export function InvoiceDetail() {
-  const { id = "" } = useParams();
+  // ids go into API paths encoded, so a crafted address can't reach another route (security review S-21)
+  const id = encodeURIComponent(useParams().id ?? "");
   const { me } = useAuth();
   const mailKind = useMailboxKind(); // "Open in Gmail" only when the mailbox isn't Outlook
   const role = me?.membership?.role;

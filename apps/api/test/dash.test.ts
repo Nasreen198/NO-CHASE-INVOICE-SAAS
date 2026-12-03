@@ -123,6 +123,66 @@ describe("GET /dashboard/overview", () => {
   it("someone without a business is refused", async () => {
     expect((await call(outsider, "GET", "/dashboard/overview")).statusCode).toBeGreaterThanOrEqual(400);
     expect((await call(outsider, "GET", "/nav-counts")).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call(outsider, "GET", "/dashboard/recent?range=30d")).statusCode).toBeGreaterThanOrEqual(400);
+  });
+
+  // UI redesign (D77): the dashboard's date-range control
+  it("D77: ?range= picks the period; totals cover the period, the period before it is given for comparison", async () => {
+    const d10 = (await owner.query("select (now()::date - 10)::text d")).rows[0].d;
+    const week: J = (await call(viewer, "GET", "/dashboard/overview?range=7d")).json();
+    expect(week.period).toMatchObject({ key: "7d", to: today, days: 7 });
+    expect(week.period.from).toBe((await owner.query("select (now()::date - 6)::text d")).rows[0].d);
+    expect(week.period.previous_to).toBe((await owner.query("select (now()::date - 7)::text d")).rows[0].d);
+    expect(week.received_from).toBe(week.period.previous_from); // the history covers both periods
+    const usd = week.received.find((c: J) => c.currency === "USD");
+    // this week: 100 today minus the 30 bounced; the week before: 400 + 30 ten days ago
+    expect(usd).toMatchObject({ total_minor: "7000", previous_total_minor: "43000" });
+    expect(usd.days.map((x: J) => x.date)).toEqual([d10, today]);
+
+    const month: J = (await call(admin, "GET", "/dashboard/overview?range=month")).json();
+    expect(month.period).toMatchObject({ key: "month", from: `${today.slice(0, 8)}01`, to: today });
+    expect(month.period.days).toBe(Number(today.slice(8, 10)));
+
+    const thirty: J = (await call(admin, "GET", "/dashboard/overview?range=30d")).json();
+    expect(thirty.received.find((c: J) => c.currency === "USD")).toMatchObject({ total_minor: "50000", previous_total_minor: "0" });
+    // no range: the old 90-day window (the 200-day-old payment is never included)
+    const plain: J = (await call(admin, "GET", "/dashboard/overview")).json();
+    expect(plain.period).toMatchObject({ key: "90d", days: 90 });
+  });
+
+  it("D77: an unknown range is refused with a clear message", async () => {
+    for (const bad of ["365d", "1y", "-7d", "7d;drop"]) {
+      for (const url of ["/dashboard/overview", "/dashboard/recent"]) {
+        const r = await call(viewer, "GET", `${url}?range=${encodeURIComponent(bad)}`);
+        expect(r.statusCode, `${url} ${bad}`).toBe(400);
+        expect(r.json()).toMatchObject({ code: "validation_failed" });
+      }
+    }
+  });
+});
+
+describe("GET /dashboard/recent (D77)", () => {
+  it("counts what happened in the period and lists the latest payments and invoice events, this business only", async () => {
+    const r = await call(viewer, "GET", "/dashboard/recent?range=30d");
+    expect(r.statusCode).toBe(200);
+    const j: J = r.json();
+    expect(j.period).toMatchObject({ key: "30d", to: today, days: 30 });
+    // payments (not reversals) paid in the last 30 days: A-1 x2, C-1, B-1; the 200-day-old one and the other business's are left out
+    expect(j.counts).toMatchObject({ payments: 4, reminders_sent: 0, replies: 0, invoices_added: 5 }); // D-1 is a draft
+    expect(j.paid_after_reminder).toEqual({ reminded: 0, paid: 0 });
+    expect(j.payments.map((p: J) => p.invoice_number).sort()).toEqual(["A-1", "A-1", "B-1", "B-1", "C-1"]);
+    expect(j.payments[0].paid_on).toBe(today); // newest first
+    expect(j.payments.find((p: J) => p.kind === "reversal")).toMatchObject({ invoice_number: "B-1", customer_name: "Beta", amount_minor: "3000", currency: "USD", exponent: 2 });
+    expect(j.payments.some((p: J) => p.customer_name === "Xeno")).toBe(false);
+    // the hold on E-1 is an invoice event, with its invoice and client
+    expect(j.events).toEqual(expect.arrayContaining([expect.objectContaining({ action: "hold_added", invoice_number: "E-1", customer_name: "Epsilon", on: today })]));
+    expect(j.events.some((e: J) => e.customer_name === "Xeno")).toBe(false);
+  });
+
+  it("a short period leaves older activity out", async () => {
+    const j: J = (await call(admin, "GET", "/dashboard/recent?range=7d")).json();
+    expect(j.counts.payments).toBe(2); // only today's: A-1 and C-1
+    expect(j.payments.every((p: J) => p.paid_on === today)).toBe(true);
   });
 });
 

@@ -79,6 +79,7 @@ ${d.notes ? `<div class="notes"><p class="dim" style="margin:0">Notes</p><p styl
 export function openInvoiceTab(): Window | null {
   const w = window.open("", "_blank");
   if (w) {
+    w.opener = null; // the invoice tab can't reach back into NoChase (security review S-19)
     w.document.title = "Preparing the invoice…";
     w.document.body.textContent = "Preparing the invoice…";
   }

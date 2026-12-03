@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Navigate, NavLink, useParams } from "react-router-dom";
 import { Activity, Briefcase, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { personName, ThemeSwitch } from "../components/AppShell";
 import { supabase } from "../lib/supabase";
 import { api, ApiError, type Settings as S } from "../lib/api";
@@ -17,8 +17,7 @@ import { AccountingCard } from "../components/Accounting";
 import { ServicesSettings } from "../components/Services";
 import { DIAL_CODES, defaultDialIso, toE164 } from "../lib/dialCodes";
 
-const selectClass =
-  "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
+const selectClass = fieldClass;
 
 const NUMBERS: Array<{ key: keyof S; label: string; min: number; max: number; hint: string }> = [
   { key: "grace_days", label: "Promise grace (days)", min: 0, max: 14, hint: "Wait this long after a promised date before chasing." },
@@ -161,7 +160,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
             and the services it sells. Clients' details are on their own pages. */}
         <PanelTitle aside={roleNote}>Business profile</PanelTitle>
         <p className="-mt-1 mb-4 max-w-2xl text-[12.5px] text-muted">Your own business, the one sending the invoices. Your clients' details are on each client's page.</p>
-        <form onSubmit={(e) => void submit(e)} className="grid gap-4 sm:grid-cols-2">
+        <form onSubmit={(e) => void submit(e)} className="grid gap-4 lg:grid-cols-2">
           <Field label="Your name" htmlFor="pname" hint="Used in the greeting and the account menu. Only you can change it.">
             <Input id="pname" maxLength={80} autoComplete="name" value={personNameDraft} onChange={(e) => { setPersonNameDraft(e.target.value); setSaved(false); }} />
           </Field>
@@ -171,7 +170,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
           <Field label="Business name" htmlFor="name"><Input id="name" required disabled={!isAdmin} value={s.name} onChange={(e) => setS({ ...s, name: e.target.value })} /></Field>
           <Field label="Contact number" htmlFor="bphone" hint="Printed on your invoices.">
             <div className="flex gap-2">
-              <select aria-label="Country code" disabled={!isAdmin} className={`${selectClass.replace("w-full ", "")} w-[112px] shrink-0 sm:w-[150px]`} value={phoneTyped.iso}
+              <select aria-label="Country code" disabled={!isAdmin} className={`${selectClass.replace("w-full ", "")} w-[112px] shrink-0 xl:w-[150px]`} value={phoneTyped.iso}
                 onChange={(e) => setPhone({ ...phoneTyped, iso: e.target.value })}>
                 {DIAL_CODES.map((d) => <option key={d.iso} value={d.iso}>+{d.dial} {d.name}</option>)}
               </select>
@@ -188,7 +187,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
             <Input id="prefix" maxLength={12} pattern="[A-Za-z0-9\/_.\-]{0,12}" disabled={!isAdmin} value={s.invoice_prefix ?? "INV-"} onChange={(e) => setS({ ...s, invoice_prefix: e.target.value })} />
           </Field>
           <Field label="Address (optional)" htmlFor="addr" hint="Printed at the top of your invoices.">
-            <textarea id="addr" rows={2} maxLength={500} disabled={!isAdmin} className="w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60"
+            <textarea id="addr" rows={2} maxLength={500} disabled={!isAdmin} className={fieldClass}
               value={s.address ?? ""} onChange={(e) => setS({ ...s, address: e.target.value || null })} />
           </Field>
           <Field label="Tax number (optional)" htmlFor="taxno" hint="GSTIN, VAT, ABN or similar.">
@@ -241,7 +240,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
       <Panel>
         <PanelTitle aside={roleNote}>Reminder rules</PanelTitle>
         <p className="mb-4 text-[12px] text-muted">These numbers decide when NoChase may prepare a reminder. Every reminder still needs a person's approval.</p>
-        <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        <form onSubmit={submit} className="grid gap-4 lg:grid-cols-2">
           {NUMBERS.map((n) => (
             <Field key={n.key} label={n.label} htmlFor={n.key} hint={`${n.hint} (${n.min}–${n.max})`}>
               <Input id={n.key} type="number" min={n.min} max={n.max} step={1} required disabled={!isAdmin}

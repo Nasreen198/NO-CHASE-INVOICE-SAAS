@@ -3,7 +3,7 @@ import { Button, ErrorNote, Field, Input } from "../components/ui";
 import { warmUp } from "../lib/api";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
-import { Logo } from "../components/Logo";
+import { AuthFrame } from "../components/AuthFrame";
 
 type ServerState = "waking" | "ready" | "unreachable";
 
@@ -39,11 +39,14 @@ export function Login() {
   }
 
   return (
-    <main className="grid min-h-full place-items-center p-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-7"><Logo size={32} /></div>
-        <section className="rounded-[var(--radius-panel)] bg-panel p-6">
-          <h1 className="text-lg font-semibold">Sign in</h1>
+    <AuthFrame footer={
+      <p className="mt-3 text-center text-[11.5px] text-dim" aria-live="polite">
+        {server === "waking" && "Connecting to NoChase…"}
+        {server === "ready" && "Connected"}
+        {server === "unreachable" && "NoChase isn't answering right now. Check your internet connection, then try again."}
+      </p>
+    }>
+          <h1 className="text-[20px] font-semibold tracking-tight">Sign in</h1>
           <p className="mb-5 mt-1 text-[12.5px] text-muted">Zero Chasing. Faster Payments.</p>
           <form onSubmit={onSubmit} className="flex flex-col gap-4">
             <Field label="Email" htmlFor="email">
@@ -53,16 +56,8 @@ export function Login() {
               <Input id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
             </Field>
             {error ? <ErrorNote>{error}</ErrorNote> : null}
-            <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+            <Button type="submit" variant="accent" className="mt-1 min-h-10" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
           </form>
-        </section>
-        <p className="mt-3 text-center text-[11.5px] text-dim" aria-live="polite">
-          {server === "waking" && "Connecting to NoChase…"}
-          {server === "ready" && "Connected"}
-          {server === "unreachable" && "NoChase isn't answering right now. Check your internet connection, then try again."}
-        </p>
-        <p className="mt-6 text-center text-[11px] text-dim">Demo mode · synthetic data · test inboxes only</p>
-      </div>
-    </main>
+    </AuthFrame>
   );
 }

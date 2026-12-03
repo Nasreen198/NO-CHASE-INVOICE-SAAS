@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Plus, Trash2 } from "lucide-react";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle } from "../components/ui";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, type InvoiceDetail } from "../lib/api";
 import { currencies } from "../lib/locale";
@@ -12,8 +12,8 @@ import { todayIn } from "./Invoices";
 import { DIAL_CODES, defaultDialIso, EMAIL_OK, toE164 } from "../lib/dialCodes";
 import { COMMON_SERVICES, SERVICE_GROUPS } from "../lib/serviceCatalog";
 
-const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
-const areaClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const selectClass = fieldClass;
+const areaClass = fieldClass;
 interface Client { id: string; name: string; email: string | null }
 interface Line { description: string; quantity: string; unit_price: string; other?: boolean }
 const blankLine = (): Line => ({ description: "", quantity: "1", unit_price: "" });
@@ -24,7 +24,9 @@ const OTHER = "__other__";
  * recomputes and stores them). Saving keeps it a draft; issuing is a separate step on the invoice page.
  */
 export function InvoiceForm() {
-  const { id } = useParams();
+  // encoded before it goes into an API path (security review S-21)
+  const raw = useParams().id;
+  const id = raw === undefined ? undefined : encodeURIComponent(raw);
   const editing = Boolean(id);
   const { me } = useAuth();
   const nav = useNavigate();
@@ -193,7 +195,7 @@ export function InvoiceForm() {
         <PanelTitle aside={currency}>Items</PanelTitle>
         <ol className="flex flex-col gap-3">
           {lines.map((l, i) => (
-            <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl bg-card p-3 sm:grid-cols-[minmax(0,1fr)_90px_140px_120px_auto] sm:items-end">
+            <li key={i} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl border border-edge bg-raised p-3 sm:grid-cols-[minmax(0,1fr)_90px_140px_120px_auto] sm:items-end">
               <Field label={`Item ${i + 1}: service`} htmlFor={`l-d-${i}`}>
                 {(() => {
                   // the business's own services first, then the common ones, then "Other" (D74)
@@ -217,11 +219,11 @@ export function InvoiceForm() {
                   );
                 })()}
               </Field>
-              <div className="row-span-2 self-end sm:order-last sm:row-span-1">
+              <div className="self-end sm:order-last">
                 <button type="button" aria-label={`Remove item ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
                   className="grid h-10 w-10 place-items-center rounded-lg text-muted hover:bg-card2 hover:text-ink disabled:opacity-40"><Trash2 size={16} /></button>
               </div>
-              <div className="col-span-1 grid grid-cols-3 gap-2 sm:contents">
+              <div className="col-span-2 grid grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] gap-2 sm:contents">
                 <Field label="Qty" htmlFor={`l-q-${i}`}><Input id={`l-q-${i}`} aria-label={`Item ${i + 1}: Qty`} inputMode="decimal" required value={l.quantity} onChange={(e) => setLine(i, "quantity", e.target.value)} /></Field>
                 <Field label="Unit price" htmlFor={`l-p-${i}`}><Input id={`l-p-${i}`} aria-label={`Item ${i + 1}: Unit price`} inputMode="decimal" required placeholder={exp === 0 ? "1500" : exp === 3 ? "12.345" : "150.00"} value={l.unit_price} onChange={(e) => setLine(i, "unit_price", e.target.value)} /></Field>
                 <div className="flex flex-col gap-1.5"><span className="text-xs font-medium text-muted">Amount</span><span className="py-2 text-right text-[13px] tabular-nums">{calc.each[i] != null ? money(calc.each[i]!) : "–"}</span></div>
