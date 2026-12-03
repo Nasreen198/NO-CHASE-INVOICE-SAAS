@@ -89,7 +89,7 @@ QuickBooks (gate 🟡) and Xero are built and merged. Zoho Books is being built 
 | REQ-ACC-007 | Read only: no call writes to the books | M11-T07; `m11-xero.test.ts` | `accounting.ts` (read tools only) | PASS |
 | Live | A real QuickBooks company; Xero's Demo Company; Zoho Books | M11-T10, M11-T11, Zoho test | — | NOT RUN: QuickBooks needs Nasreen's Intuit login, Xero needs the Demo Company connected, Zoho Books isn't built yet |
 
-## UI and client-details decisions (D72–D76, live)
+## UI and client-details decisions (D72–D77, live)
 | Decision | What | Tests | Code | Result |
 |---|---|---|---|---|
 | D72 | Bigger dashboard box titles and the outstanding amount in red; greeting only on the dashboard; Settings menu fixed with a wrapping grid on phones; softer dark mode; a new client needs company, client name, contact number (country code) and a valid email; services list; #7 Outlook (M10b) | `d72.test.ts` (new-client fields, services); `a11y.test.tsx` | `routes-m9.ts`, `app.ts`, `InvoiceForm.tsx`, `Settings.tsx`, `Services.tsx`, `apps/web/src/lib/dialCodes.ts`, migration 3400 | PASS (API and web; browser checked at the M10b audit) |
@@ -97,14 +97,16 @@ QuickBooks (gate 🟡) and Xero are built and merged. Zoho Books is being built 
 | D74 | Business profile in one form, with the business contact number; side Settings menu at every size; common services catalogue | `d72.test.ts` (D74 contact number); web 37/37 | `app.ts`, `Settings.tsx`, `Services.tsx`, `apps/web/src/lib/serviceCatalog.ts`, migration 3600 | PASS (live 2026-12-01) |
 | D75 | Dashboard v2: money owed, Needs you today, four figures, Cash in, Chase first | `dash.test.ts`; web 37/37 | `routes-dash.ts`, `Dashboard.tsx`, `charts.tsx` | PASS (live) |
 | D76 | Dashboard v3 lists: To do today (jobs for a person only); Who to remind next with Remind / Review reminder (drafts only, nothing sent) | `dash.test.ts`; web 37/37; laptop check | `routes-dash.ts`, `Dashboard.tsx` | PASS (live) |
-| D77 | UI redesign | — | — | In progress (frontend session); to be mapped when its milestone report lands |
+| D77 | UI redesign, midnight blue + gold, dark by default (PR #4 steps 1–4, PR #7 phase B): dashboard with periods (7/30/90 days, month, 6 months) and recent activity; Ctrl+K search, bell and Create menu; card lists with skeleton, empty and error states; invoice list filters and sort; invoice form in four groups with a live preview; Priority as an action centre | `dash.test.ts` 9/9; web 48/48; screenshot passes at 375/768/1440 px (`ui-redesign/implementation-report.md`, `phase-b-report.md`) | `apps/web/src/**`, `routes-dash.ts` | PASS (live 2026-12-04) |
+| AI draft | Fill an invoice from an email or a description: `POST /ai/invoice-draft` suggests fields only (never saves or issues); "AI isn't set up yet" while AI is off; onboarding asks for the business contact number | `ai-invoice-draft.test.ts` 8/8 | `routes-ai.ts`, `InvoiceForm.tsx`, migration 20261205000200 | PASS (live 2026-12-04; AI itself stays off until the OpenRouter key is added) |
+| Security 2026-12 | Security review fixes (PR #3): approvals/deliveries guards, column grants, CORS and CSP, web sign-in hardening | `security-2026-12.test.ts` 11/11 | migration 20261205000100, `app.ts`, `apps/web/public/_headers` | PASS (live 2026-12-04; open items in `security-review-2026-12/report.md`) |
 
 ## Non-functional requirements (PRD v2.1 §7)
 | Req | Area | Milestone | Verification | Result |
 |---|---|---|---|---|
 | NFR-PERF | Dashboard ≤ 2 s, import ≤ 10 s | M2, M6 | `m2.test.ts` (1,000-row import), `m6-perf.test.ts`, `test-edge/load.ts` | PASS on the deployed test function (0.25–0.65 s). The local 10 s import check is timing-sensitive on the shared test database (V2-01) |
 | NFR-REL | Deterministic, idempotent, job safe to re-run | M3, M5, M6 | M5-T07, M6-T03, M11-T03 | PASS |
-| NFR-SEC | JWT, webhook signatures, secrets, validation, rate limits | M1, M5, M7, M10 | `auth.test.ts`, `m1-audit.test.ts`, M10-T04 (signed webhook) | PASS so far; a full security review (2026-12) is in progress |
+| NFR-SEC | JWT, webhook signatures, secrets, validation, rate limits | M1, M5, M7, M10 | `auth.test.ts`, `m1-audit.test.ts`, M10-T04 (signed webhook) | PASS; security review 2026-12 fixes live 2026-12-04 (`security-review-2026-12/report.md`, some items wait on Nasreen and Razeen) |
 | NFR-PRIV | Synthetic data, redaction, no credentials | All | M7-T12, M10-T07 | PASS |
 | NFR-AUTHZ | Roles in API and RLS | M1 onward | Viewer/Member 403 tests in each milestone | PASS |
 | NFR-TENANT | business_id + RLS + views | M1 onward | `m1.test.ts` (every table and view), foreign-id 404 tests in M2–M11 | PASS |
