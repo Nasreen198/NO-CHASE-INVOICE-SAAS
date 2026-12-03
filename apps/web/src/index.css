@@ -48,6 +48,7 @@
   --color-raised: #fbfaf6;
   --color-shimmer: #f1efe8;
   --color-shimmer-hi: #fbfaf5;
+  --color-blue: #4a74b4;        /* "not due yet" in the status breakdown (a fill; its count is always written beside it) */
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-panel: 14px;
 }
@@ -91,6 +92,7 @@
   --color-raised: #222c47;
   --color-shimmer: #26314c;
   --color-shimmer-hi: #313d5b;
+  --color-blue: #82a5dc;
   color-scheme: dark;
 }
 html { color-scheme: light; }

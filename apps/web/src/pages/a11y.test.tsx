@@ -79,6 +79,11 @@ const detail = {
   timeline: [{ at: "2026-11-20T10:00:00", text: "Imported", by: null, reason: null }, { at: "2026-11-21T09:00:00", text: "Dispute opened: rate/hours", by: null, reason: null }],
 };
 
+// D77: what happened in the chosen period (synthetic)
+const recent = { today: "2026-11-23", period: { key: "30d", from: "2026-10-25", to: "2026-11-23", days: 30, previous_from: "2026-09-25", previous_to: "2026-10-24" },
+  counts: { payments: 2, reminders_sent: 4, replies: 1, invoices_added: 3 }, paid_after_reminder: { reminded: 4, paid: 1 },
+  payments: [{ id: "p1", kind: "payment", amount_minor: "100000", currency: "USD", exponent: 2, paid_on: "2026-11-23", invoice_id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics" }],
+  events: [{ id: "9", at: "2026-11-22 10:00:00+00", on: "2026-11-22", action: "hold_added", invoice_id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics" }] };
 // Milestone 6 screens (synthetic)
 const activity = { week: { sent: 3, blocked: 1, replies: 2 }, paid_after_reminder: { reminded: 4, paid: 1 }, open_tasks: 1,
   last_daily_run: { started_at: "2026-11-27 01:30:04+00", trigger: "schedule", summary: { drafted: 2, escalated: 1, skipped_open: 0, failed: 0, payments_stale: false } } };
@@ -114,7 +119,7 @@ vi.mock("../lib/api", async (orig) => ({
   warmUp: vi.fn(async () => true),
   api: vi.fn(async (path: string) => (path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
     : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
-    : path === "/dashboard/outstanding" ? outstanding : path === "/dashboard/overview" ? overview : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
+    : path === "/dashboard/outstanding" ? outstanding : path.startsWith("/dashboard/overview") ? overview : path.startsWith("/dashboard/recent") ? recent : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
     : path === "/reminders" ? { open: [draft], recent: [] } : path.startsWith("/reminders/") ? draft : me)),
 }));
@@ -169,10 +174,12 @@ describe("M1-T13 accessibility (axe-core)", () => {
   });
 
   it("dashboard inside the app shell has no violations (with real figures)", async () => {
-    const { container, findByText } = render(inShell(<Dashboard />));
+    const { container, findByText, findAllByText, unmount } = render(inShell(<Dashboard />));
     await findByText(/Cash in/);
-    await findByText("Kite Studio");
+    await findAllByText("Kite Studio"); // in Who to remind next and in Approvals waiting (D77)
+    await findByText("Recent activity");
     expect(await violations(container)).toEqual([]);
+    unmount(); // the dashboard now lists INV-007 and Kite Studio too: keep it out of the later pages' checks
   });
 
   // M8 (D59): the Settings area, one section at a time.

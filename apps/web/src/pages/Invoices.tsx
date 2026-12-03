@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Download } from "lucide-react";
 import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
@@ -86,7 +86,11 @@ export function Invoices() {
   const [items, setItems] = useState<InvoiceRow[] | null>(null);
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState("");
+  // the dashboard's key figures link here with ?status= (D77); changing the filter keeps the address in step
+  const [params, setParams] = useSearchParams();
+  const STATUSES = ["open", "settled", "draft", "void"];
+  const status = STATUSES.includes(params.get("status") ?? "") ? params.get("status")! : "";
+  const setStatus = (v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set("status", v); else n.delete("status"); return n; }, { replace: true });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
