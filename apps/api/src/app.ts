@@ -15,6 +15,7 @@ import { registerDashboard } from "./routes-dash.js";
 import { registerM5 } from "./routes-m5.js";
 import { registerM6 } from "./routes-m6.js";
 import { registerM7 } from "./routes-m7.js";
+import { registerAi } from "./routes-ai.js";
 import { registerM9 } from "./routes-m9.js";
 import { registerM10 } from "./routes-m10.js";
 import { registerM11 } from "./routes-m11.js";
@@ -285,6 +286,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
             time_zone: SETTINGS_FIELDS.time_zone,
             home_currency: SETTINGS_FIELDS.home_currency,
             reply_to_email: SETTINGS_FIELDS.reply_to_email,
+            phone_e164: SETTINGS_FIELDS.phone_e164, // onboarding: the business's contact number (D74), optional
           },
         },
       },
@@ -292,15 +294,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     async (req, reply) =>
       asUser(req, async (tx, user, m) => {
         if (m) throw conflict("already_member", "You already belong to a business (one per user in the MVP).");
-        const body = req.body as { name: string; time_zone: string; home_currency: string; reply_to_email?: string | null };
+        const body = req.body as { name: string; time_zone: string; home_currency: string; reply_to_email?: string | null; phone_e164?: string | null };
         validateBusinessFields(body as unknown as Record<string, unknown>);
         const id = randomUUID();
         await tx.query(
-          "insert into public.businesses (id, name, time_zone, home_currency, reply_to_email) values ($1, $2, $3, $4, $5)",
-          [id, body.name, body.time_zone, body.home_currency, body.reply_to_email ?? null],
+          "insert into public.businesses (id, name, time_zone, home_currency, reply_to_email, phone_e164) values ($1, $2, $3, $4, $5, $6)",
+          [id, body.name, body.time_zone, body.home_currency, body.reply_to_email ?? null, body.phone_e164 ?? null],
         );
         await tx.query("insert into public.memberships (user_id, business_id, role) values ($1, $2, 'admin')", [user.id, id]);
-        const { rows } = await tx.query("select id, name, time_zone, home_currency, reply_to_email from public.businesses where id = $1", [id]);
+        const { rows } = await tx.query("select id, name, time_zone, home_currency, reply_to_email, phone_e164 from public.businesses where id = $1", [id]);
         await writeAudit(tx, { businessId: id, actor: user.id, entity: "business", entityId: id, action: "created", after: rows[0] });
         reply.status(201);
         return { business: rows[0], membership: { role: "admin" } };
@@ -394,6 +396,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---- Milestone 6: replies, daily job, tasks, audit log, team, dashboard activity, staff health ----
   registerM6(app, { asUser, requireRole });
   registerM7(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } });
+  registerAi(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } }); // AI invoice draft: suggestions only
   registerM9(app, { asUser, requireRole });
   registerM10(app, { asUser, requireRole, mail: deps.mail ?? { provider: null, webhookSecret: null, appUrl: null }, db: deps.db });
   const accounting = deps.accounting ?? { adapters: {}, appUrl: null };
