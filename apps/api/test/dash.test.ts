@@ -145,6 +145,11 @@ describe("GET /dashboard/overview", () => {
 
     const thirty: J = (await call(admin, "GET", "/dashboard/overview?range=30d")).json();
     expect(thirty.received.find((c: J) => c.currency === "USD")).toMatchObject({ total_minor: "50000", previous_total_minor: "0" });
+    // Phase B: 6 months; the 200-day-old payment (25.00) falls in the 6 months before
+    const half: J = (await call(viewer, "GET", "/dashboard/overview?range=180d")).json();
+    expect(half.period).toMatchObject({ key: "180d", to: today, days: 180 });
+    expect(half.received.find((c: J) => c.currency === "USD")).toMatchObject({ total_minor: "50000", previous_total_minor: "2500" });
+    expect((await call(viewer, "GET", "/dashboard/recent?range=180d")).statusCode).toBe(200);
     // no range: the old 90-day window (the 200-day-old payment is never included)
     const plain: J = (await call(admin, "GET", "/dashboard/overview")).json();
     expect(plain.period).toMatchObject({ key: "90d", days: 90 });

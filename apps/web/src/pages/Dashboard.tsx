@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useNavigate } from "react-router-dom";
 import {
   AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Ban, CalendarClock, CheckCircle2, CircleDollarSign, Clock3, FileCheck2,
-  FilePlus2, Hand, Lightbulb, MailCheck, PauseCircle, PlayCircle, RotateCcw, Scale, ShieldAlert, Undo2,
+  FilePlus2, Hand, Lightbulb, MailCheck, PauseCircle, PlayCircle, RotateCcw, Scale, ShieldAlert, Undo2, Wallet,
 } from "lucide-react";
 import { EmptyState, ErrorState, LoadingNote, Panel, PanelTitle, Skeleton, SkeletonChart, SkeletonRows } from "../components/ui";
 import { DailyCheckLine, TaskList, useRefresh } from "../components/Activity";
@@ -38,7 +38,7 @@ const GROUPS: Array<[StatusGroup, string, string]> = [
   ["draft_void", "Draft / void", "var(--color-grey)"],
 ];
 interface StatusItem { id: string; invoice_number: string; customer_name: string; currency: string; exponent: number; amount_minor: string; status: string; days_late: number }
-type RangeKey = "7d" | "30d" | "90d" | "month";
+type RangeKey = "7d" | "30d" | "90d" | "180d" | "month";
 interface Period { key: RangeKey; from: string; to: string; days: number; previous_from: string; previous_to: string }
 interface Received { currency: string; exponent: number; total_minor: string; previous_total_minor?: string; days: Array<{ date: string; amount_minor: string }> }
 export interface Overview {
@@ -66,7 +66,7 @@ interface Recent {
   events: Array<{ id: string; at: string; on: string; action: string; invoice_id: string | null; invoice_number: string | null; customer_name: string | null }>;
 }
 
-const RANGES: Array<[RangeKey, string, string]> = [["7d", "7 days", "last 7 days"], ["30d", "30 days", "last 30 days"], ["90d", "90 days", "last 90 days"], ["month", "This month", "this month"]];
+const RANGES: Array<[RangeKey, string, string]> = [["7d", "7 days", "last 7 days"], ["30d", "30 days", "last 30 days"], ["90d", "90 days", "last 90 days"], ["180d", "6 months", "last 6 months"], ["month", "This month", "this month"]];
 const RANGE_KEY = "nochase-dash-range";
 const savedRange = (): RangeKey => {
   try { const v = localStorage.getItem(RANGE_KEY); return RANGES.some(([k]) => k === v) ? (v as RangeKey) : "30d"; } catch { return "30d"; }
@@ -253,12 +253,7 @@ export function Dashboard() {
         <p className="text-[12px] text-muted">
           {period ? <>Showing <b className="font-semibold text-ink">{rangeWords}</b> <span className="num">({short(period.from)} – {short(period.to)})</span>. Money owed is as of today.</> : <span className="inline-block w-64"><Skeleton className="h-3" /></span>}
         </p>
-        <div role="group" aria-label="Date range" className="flex rounded-xl border border-edge bg-panel p-0.5 text-[12px]">
-          {RANGES.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={range === k} onClick={() => setRange(k)}
-              className={cn("min-h-8 rounded-[10px] px-2.5 py-1 transition-colors sm:px-3", range === k ? "bg-ink font-semibold text-panel" : "text-muted hover:bg-card hover:text-ink")}>{label}</button>
-          ))}
-        </div>
+        <RangeSwitch value={range} onChange={setRange} label="Date range" />
       </div>
       {/* one currency at a time only when exchange rates are missing (M8 fallback) */}
       {!conv && figList.length > 1 ? (
@@ -282,7 +277,7 @@ export function Dashboard() {
         <Link to="/invoices?status=open" aria-labelledby="owed-title owed-value owed-note"
           className="group col-span-2 flex min-h-[118px] flex-col rounded-[var(--radius-panel)] bg-side px-4 py-3.5 text-side-ink ring-1 ring-side-line transition-[box-shadow,transform] duration-150 hover:ring-side-gold/60 sm:col-span-1">
           <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <h2 id="owed-title" className="text-[12.5px] font-medium text-side-muted">Money owed{conv ? "" : ` (${cur})`}</h2>
+            <h2 id="owed-title" className="flex items-center gap-2 text-[12.5px] font-medium text-side-muted"><span aria-hidden className="grid h-6 w-6 place-items-center rounded-lg bg-side-on text-side-gold"><Wallet size={13} /></span>Money owed{conv ? "" : ` (${cur})`}</h2>
             <span className="whitespace-nowrap rounded-full bg-side-on px-2 py-0.5 text-[10.5px] font-semibold text-side-gold">As of today</span>
           </span>
           {data ? (
@@ -292,18 +287,18 @@ export function Dashboard() {
             {!data ? errors.outstanding ?? "" : !hasInvoices ? "No invoices yet" : `${homeTotal > 0n ? `${Math.round(overdueShare * 100)}% overdue · ` : ""}${plural(openInvoices, "open invoice")}`}
           </p>
         </Link>
-        <Kpi to="/invoices?status=settled" title={`Collected, ${rangeWords}`} tone="ok" loading={!overview && !errors.overview} dim={switching}
+        <Kpi to="/invoices?status=settled" icon={<CircleDollarSign size={13} />} title={`Collected, ${rangeWords}`} tone="ok" loading={!overview && !errors.overview} dim={switching}
           value={overview ? `${recApprox}${fmt(receivedTotal)}` : "–"}
           delta={overview && previousTotal !== null ? <Delta change={change} previous={previousTotal} fmtPrev={fmt(previousTotal)} days={period?.days ?? 0} /> : null}
           note={overview ? (hasReversal ? "after bounced payments" : `in ${cur}`) : errors.overview ?? ""}
           spark={overview && receivedTotal > 0n ? spark : undefined} />
-        <Kpi to="/replies" title="Promised this week" loading={!overview && !errors.overview}
+        <Kpi to="/replies" icon={<Hand size={13} />} title="Promised this week" loading={!overview && !errors.overview}
           value={ci ? ciMoney(ci.promised_this_week_minor) : "–"}
           note={ci ? (ci.promised_clients ? `${plural(ci.promised_clients, "client")} promised to pay` : "No promises due this week") : errors.overview ?? ""} />
-        <Kpi to="/approvals" title="Paid after a reminder" loading={!par && !errors.recent} dim={switching}
+        <Kpi to="/approvals" icon={<MailCheck size={13} />} title="Paid after a reminder" loading={!par && !errors.recent} dim={switching}
           value={par ? (par.reminded ? `${Math.round((par.paid / par.reminded) * 100)}%` : "–") : "–"}
           note={par ? (par.reminded ? `${par.paid} of ${plural(par.reminded, "invoice")} reminded, ${rangeWords}` : `No reminders sent, ${rangeWords}`) : errors.recent ?? ""} />
-        <Kpi to="/priority" title="Average days late" loading={!overview && !errors.overview}
+        <Kpi to="/priority" icon={<Clock3 size={13} />} title="Average days late" loading={!overview && !errors.overview}
           value={overview?.avg_days_late != null ? String(overview.avg_days_late) : "–"}
           note={overview ? (overview.overdue_invoices ? `across ${plural(overview.overdue_invoices, "overdue invoice")}, today` : "Nothing is overdue") : errors.overview ?? ""} />
       </div>
@@ -418,6 +413,8 @@ export function Dashboard() {
                 {overview ? <>Collected, {rangeWords}: <b className="num font-semibold text-ok">{recApprox}{fmt(receivedTotal)}</b>{hasReversal ? " (after bounced payments)" : ""}</> : "Collected in the chosen period, and what's expected next."}
               </p>
             </div>
+            {/* the same period as the page (one setting): changing it here changes every figure that covers time */}
+            <RangeSwitch value={range} onChange={setRange} label="Cash in period" compact />
           </div>
           {errors.overview ? <ErrorState message={`Couldn't load payments: ${errors.overview}`} onRetry={() => loadRange(range)} /> : null}
           {!overview && !errors.overview ? <><LoadingNote>Loading payments…</LoadingNote><SkeletonChart height={190} /></> : null}
@@ -550,11 +547,11 @@ const fitSize = (v: string) => (v.length > 16 ? "text-[13.5px] xl:text-[15px] le
   : v.length > 9 ? "text-[17px] xl:text-[20px] leading-tight" : "text-[20px] xl:text-[22px] leading-tight");
 
 /** One key figure (dashboard v2), as a link to its page (D77). Keeps its height while loading. */
-function Kpi({ to, title, value, note, tone, loading, dim, delta, spark }: { to: string; title: string; value: string; note: string; tone?: "ok"; loading?: boolean; dim?: boolean; delta?: ReactNode; spark?: number[] }) {
+function Kpi({ to, icon, title, value, note, tone, loading, dim, delta, spark }: { to: string; icon: ReactNode; title: string; value: string; note: string; tone?: "ok"; loading?: boolean; dim?: boolean; delta?: ReactNode; spark?: number[] }) {
   return (
     <Link to={to} className={cn("group flex min-h-[118px] flex-col rounded-[var(--radius-panel)] border border-edge bg-panel px-4 py-3.5 transition-[border-color,box-shadow,opacity] duration-150 hover:border-accent/60 hover:shadow-[0_8px_20px_-16px_rgba(10,16,32,0.6)]", dim && "opacity-60")}>
       <span className="flex items-start justify-between gap-2">
-        <span className="text-[12.5px] font-medium text-muted">{title}</span>
+        <span className="flex min-w-0 flex-col items-start gap-1.5 text-[12.5px] font-medium text-muted sm:flex-row sm:items-center sm:gap-2"><span aria-hidden className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-lg", tone === "ok" ? "bg-ok/12 text-ok" : "bg-card2 text-accent2")}>{icon}</span>{title}</span>
         <ArrowUpRight size={14} aria-hidden className="mt-0.5 shrink-0 text-dim opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
       </span>
       {loading ? (
@@ -570,6 +567,18 @@ function Kpi({ to, title, value, note, tone, loading, dim, delta, spark }: { to:
         </>
       )}
     </Link>
+  );
+}
+
+/** The period buttons (on the page and in Cash in): one setting, so both always agree. */
+function RangeSwitch({ value, onChange, label, compact }: { value: RangeKey; onChange: (k: RangeKey) => void; label: string; compact?: boolean }) {
+  return (
+    <div role="group" aria-label={label} className={cn("grid shrink-0 grid-cols-5 rounded-xl border border-edge p-0.5 max-sm:w-full sm:flex", compact ? "bg-card text-[11.5px]" : "bg-panel text-[12px]")}>
+      {RANGES.map(([k, words]) => (
+        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}
+          className={cn("min-h-8 rounded-[10px] px-1 py-1 leading-tight transition-colors", compact ? "sm:px-2" : "sm:px-3", value === k ? "bg-ink font-semibold text-panel" : "text-muted hover:bg-card2 hover:text-ink")}>{words}</button>
+      ))}
+    </div>
   );
 }
 
