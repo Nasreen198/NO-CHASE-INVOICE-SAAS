@@ -148,6 +148,42 @@ interface ClientDetailData {
 const SENT_STATE: Record<string, string> = { ...REMINDER_STATE, sent: "Sent" };
 const TASK: Record<string, string> = { needs_person: "Call or email them yourself", answer_reply: "Answer the client", overpaid_review: "Check an overpayment" };
 
+/**
+ * Phase B: the client at a glance, from the same answer as the rest of the page. Money is per currency (never added
+ * across currencies); "paid or credited" is invoiced minus what is still owed on issued invoices.
+ */
+function ClientSummary({ d, when }: { d: ClientDetailData; when: (at: string | null) => string }) {
+  const issued = d.invoices.filter((i) => i.lifecycle === "open" || i.lifecycle === "settled");
+  const per = new Map<string, { exp: number; total: bigint; balance: bigint }>();
+  for (const i of issued) {
+    const x = per.get(i.currency) ?? { exp: i.currency_exponent, total: 0n, balance: 0n };
+    x.total += BigInt(i.total_minor); x.balance += BigInt(i.balance_minor); per.set(i.currency, x);
+  }
+  const money = (pick: (x: { total: bigint; balance: bigint }) => bigint) => [...per].map(([c, x]) => formatMoney(pick(x).toString(), c, x.exp)).join(" + ") || "–";
+  const open = issued.filter((i) => i.lifecycle === "open");
+  const oldest = Math.max(0, ...open.map((i) => i.days_late));
+  const lastSent = d.reminders.find((r) => r.status === "sent" && r.sent_at);
+  const promise = d.replies.find((r) => r.category === "promise" || r.category === "more_time");
+  const tiles: Array<[string, string, string]> = [
+    ["Open invoices", String(open.length), open.length ? (oldest ? `oldest ${oldest} days late` : "none overdue") : "nothing open"],
+    ["Invoiced", money((x) => x.total), `${issued.length} issued invoice${issued.length === 1 ? "" : "s"}`],
+    ["Paid or credited", money((x) => x.total - x.balance), "invoiced minus still owed"],
+    ["Last reminder", lastSent ? when(lastSent.sent_at) : "None sent", `${d.reminders.length} reminder${d.reminders.length === 1 ? "" : "s"} in all`],
+    ["Latest promise", promise ? when(promise.received_on) : "None", promise ? (promise.note ?? REPLY_LABEL[promise.category]) : "no promise or request for time"],
+  ];
+  return (
+    <dl className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5" aria-label={`${d.client.name} at a glance`}>
+      {tiles.map(([t, v, note]) => (
+        <div key={t} className="flex min-w-0 flex-col rounded-[var(--radius-panel)] border border-edge bg-panel px-4 py-3">
+          <dt className="text-[12px] font-medium text-muted">{t}</dt>
+          <dd className="num mt-1 text-[17px] font-semibold tracking-tight [overflow-wrap:anywhere]">{v}</dd>
+          <dd className="mt-0.5 truncate text-[11px] text-dim" title={note}>{note}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** D51: one client with everything about them. */
 export function ClientDetail() {
   // ids go into API paths encoded, so a crafted address can't reach another route (security review S-21)
@@ -214,6 +250,7 @@ export function ClientDetail() {
         {error ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">Couldn't refresh this page: {error}</p> : null}
         <ReplyNotice actions={replied} />
       </Panel>
+      <ClientSummary d={d} when={when} />
       {/* M10 (D67): the client's emails, live from the business mailbox */}
       <ClientEmails customerId={d.client.id} />
 

@@ -387,6 +387,32 @@ describe("M1-T13 accessibility (axe-core)", () => {
     }
   });
 
+  it("Phase B: replies filter by category; priority shows what happened before; the client page has its figures", async () => {
+    const r = render(inShell(<Replies />));
+    const q = within(r.container);
+    await q.findByText("Half on Friday");
+    expect(q.getByText("A message never marks an invoice paid.")).toBeTruthy();
+    const chip = q.getByRole("button", { name: /^Promised to pay/ });
+    fireEvent.click(chip);
+    expect(chip.getAttribute("aria-pressed")).toBe("true");
+    expect(q.getByRole("list", { name: "Replies: Promised to pay" })).toBeTruthy();
+    expect(await violations(r.container)).toEqual([]);
+    r.unmount();
+    const p = render(inShell(<Priority />));
+    const pq = within(p.container);
+    await pq.findByText("Kite Studio");
+    expect(pq.getByText("Why")).toBeTruthy();
+    expect(await pq.findByText("Overdue, not ready to chase")).toBeTruthy();
+    expect(await violations(p.container)).toEqual([]);
+    p.unmount();
+    const c = render(inShell(<ClientDetail />));
+    const cq = within(c.container);
+    await cq.findByText("Paid or credited");
+    expect(cq.getByText("Latest promise")).toBeTruthy();
+    expect(await violations(c.container)).toEqual([]);
+    c.unmount();
+  });
+
   it("M7 Clients list and client page have no violations", async () => {
     for (const [page, text] of [[<Clients />, "Harbor Logistics"], [<ClientDetail />, "Half on Friday"]] as const) {
       const { container, findAllByText, unmount } = render(inShell(page));
