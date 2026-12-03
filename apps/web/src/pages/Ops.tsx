@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ErrorNote, Panel, PanelTitle, Pill } from "../components/ui";
+import { EmptyState, ErrorNote, Panel, PanelTitle, Pill, SkeletonRows, useMedia } from "../components/ui";
 import { api, pgTime, type OpsRow } from "../lib/api";
 
 interface FxStatus { last_day: string | null; last_fetched_at: string | null; currencies: number; failures_7d: number; last_failure_at: string | null }
@@ -12,6 +12,7 @@ const when = (at: string | null) => (at ? pgTime(at).toLocaleString(undefined, {
  */
 export function Ops() {
   const [rows, setRows] = useState<OpsRow[] | null>(null);
+  const wide = useMedia("(min-width: 768px)");
   const [fx, setFx] = useState<FxStatus | null>(null);
   const [at, setAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,9 +46,22 @@ export function Ops() {
         </p>
       ) : null}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {!rows && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
-      {rows && !rows.length ? <p className="text-[12.5px] text-muted">No businesses yet.</p> : null}
-      {rows?.length ? (
+      {!rows && !error ? <SkeletonRows rows={4} label="Loading health…" /> : null}
+      {rows && !rows.length ? <EmptyState title="No businesses yet" /> : null}
+      {/* phones: one card per business (D77); the full table from 768 px */}
+      {rows?.length && !wide ? (
+        <ul className="grid gap-2" aria-label="Health per business">
+          {rows.map((r) => (
+            <li key={r.business_id} className="rounded-xl border border-edge bg-raised p-3 text-[12px]">
+              <p className="mb-1.5 font-semibold">{r.business_name}</p>
+              <dl className="num grid grid-cols-2 gap-x-3 gap-y-1">
+                {cols.map(([h, c]) => <div key={h} className="contents"><dt className="text-dim">{h}</dt><dd className="text-right">{c(r)}</dd></div>)}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {rows?.length && wide ? (
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Health table (scrolls sideways)">
           <table className="w-full min-w-[900px] text-left text-[12.5px] tabular-nums">
             <caption className="sr-only">Health per business</caption>

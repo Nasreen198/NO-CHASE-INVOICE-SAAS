@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ExternalLink } from "lucide-react";
-import { Button, ErrorNote, Field, Panel, PanelTitle, Pill } from "../components/ui";
+import { ExternalLink, MessageSquare } from "lucide-react";
+import { Button, EmptyState, ErrorNote, Field, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { NewClientEmails, useMailboxKind } from "../components/Mailbox";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll, useRefresh } from "../components/Activity";
@@ -102,8 +102,8 @@ export function Replies() {
           </div>
         ) : null}
 
-        {!replies && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
-        {replies && !replies.length ? <p className="text-[12.5px] text-muted">No replies recorded yet.</p> : null}
+        {!replies && !error ? <SkeletonRows rows={4} label="Loading replies…" /> : null}
+        {replies && !replies.length ? <EmptyState icon={<MessageSquare size={18} />} title="No replies recorded yet">When a client answers a reminder, record what they said here.</EmptyState> : null}
         {replies?.length ? (
           <ul className="divide-y divide-line text-[13px]">
             {replies.map((r) => (

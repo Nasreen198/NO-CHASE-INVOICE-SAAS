@@ -1,5 +1,5 @@
 /* NoChase's shared UI pieces, styled with the approved midnight-blue + gold tokens (D56) in the redesign (D77). */
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useEffect, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { cn } from "../lib/cn";
 
 type Variant = "primary" | "accent" | "ghost" | "outline";
@@ -147,4 +147,22 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
       {onRetry ? <button type="button" onClick={onRetry} className="font-semibold underline">Try again</button> : null}
     </div>
   );
+}
+
+/**
+ * True while the window matches a media query (e.g. "(min-width: 1280px)"), so a page renders either its cards or its
+ * table, never both (no duplicate ids or links). Without matchMedia (tests) it answers `fallback`.
+ */
+export function useMedia(query: string, fallback = true): boolean {
+  const get = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(query).matches : fallback);
+  const [on, setOn] = useState(get);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(query);
+    const change = () => setOn(mq.matches);
+    change();
+    if (mq.addEventListener) mq.addEventListener("change", change); else mq.addListener(change);
+    return () => { if (mq.removeEventListener) mq.removeEventListener("change", change); else mq.removeListener(change); };
+  }, [query]);
+  return on;
 }

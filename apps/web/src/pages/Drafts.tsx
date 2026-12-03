@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, MailCheck } from "lucide-react";
 import { AiWording } from "../components/AiHelp";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { Button, EmptyState, ErrorNote, Field, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, type Draft } from "../lib/api";
 import { formatMoney } from "../lib/money";
@@ -44,10 +44,10 @@ export function Drafts() {
     finally { setBusy(false); }
   }
   const row = (d: Draft) => (
-    <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-card p-3 text-[12.5px]">
-      <span className="min-w-0">
+    <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-edge bg-raised p-3 text-[12.5px] transition-colors hover:border-accent/50">
+      <span className="min-w-0 flex-1">
         <Link to={`/approvals/${d.id}`} className="font-semibold hover:text-accent2">{d.customer_name}</Link>
-        <span className="ml-2 text-muted">{d.template_label} · {d.facts_snapshot.invoices.map((i) => i.number).join(", ")} · to {d.recipient}</span>
+        <span className="block break-words text-muted sm:ml-2 sm:inline">{d.template_label} · {d.facts_snapshot.invoices.map((i) => i.number).join(", ")} · to <span className="[overflow-wrap:anywhere]">{d.recipient}</span></span>
         {d.status === "sent" && d.sent_at ? <span className="block text-[11.5px] text-dim">Sent {when(d.sent_at)}</span>
           : d.block_reason ? <span className="block text-[11.5px] text-dim">{d.block_reason}</span> : null}
       </span>
@@ -67,8 +67,8 @@ export function Drafts() {
         ) : null}
         {notice ? <p role="status" className="mb-3 text-[12.5px] text-ok">{notice}</p> : null}
         {error ? <ErrorNote>{error}</ErrorNote> : null}
-        {!data && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
-        {data && !data.open.length ? <p className="text-[12.5px] text-muted">Nothing waiting. Prepare a reminder from the <Link to="/priority" className="text-accent2 underline">priority list</Link>.</p> : null}
+        {!data && !error ? <SkeletonRows rows={4} label="Loading drafts…" /> : null}
+        {data && !data.open.length ? <EmptyState icon={<MailCheck size={18} />} title="Nothing waiting for approval">Prepare a reminder from the <Link to="/priority" className="text-accent2 underline">priority list</Link>.</EmptyState> : null}
         <ul className="flex flex-col gap-2">{data?.open.map(row)}</ul>
       </Panel>
       {data?.recent.length ? (
@@ -204,7 +204,16 @@ export function DraftReview() {
 
       <Panel>
         <PanelTitle aside="from your records, at the time of the draft">Invoices in this reminder</PanelTitle>
-        <div className="relative overflow-x-auto">
+        <ul className="grid gap-2 sm:hidden" aria-label="Invoices in this reminder">
+          {d.facts_snapshot.invoices.map((i) => (
+            <li key={i.id} className="num rounded-xl border border-edge bg-raised p-3 text-[12px]">
+              <div className="flex items-baseline justify-between gap-2"><Link to={`/invoices/${i.id}`} className="font-semibold hover:text-accent2">{i.number}</Link><b>{formatMoney(i.balance_minor, i.currency, i.exponent)}</b></div>
+              <p className="mt-1 text-muted">Invoiced {formatMoney(i.total_minor, i.currency, i.exponent)} · received {formatMoney(i.received_minor, i.currency, i.exponent)}</p>
+              <p className="text-dim">Due {i.due_date ?? "–"} · {i.days_late} days late</p>
+            </li>
+          ))}
+        </ul>
+        <div className="relative hidden overflow-x-auto sm:block">
           <table className="w-full min-w-[520px] text-left text-[12.5px] tabular-nums">
             <caption className="sr-only">Invoices and amounts in this reminder</caption>
             <thead className="text-[11px] text-dim"><tr>{["Invoice", "Invoiced", "Received", "Balance", "Due", "Late"].map((h) => <th key={h} scope="col" className="py-1.5 pr-3 font-medium">{h}</th>)}</tr></thead>
