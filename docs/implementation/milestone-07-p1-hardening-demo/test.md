@@ -26,3 +26,5 @@ Strategy and levels: `../testing-strategy.md`. Statuses: NOT RUN / PASS / FAIL /
 | M7-T20 | B | Smoke | Real test number: tester writes "Hi", reminder approved and sent | Exactly one WhatsApp message arrives (screenshot) | DEFERRED (WhatsApp, part B) |
 | M7-T21 | B | Smoke | Tester replies on WhatsApp | Reply appears in NoChase Replies; status "read" recorded | DEFERRED (WhatsApp, part B) |
 | M7-T22 | All | Regression | API, web, Python checks, Deno check | All pass | PASS (API 428/430 in full run, both failures pass alone 77/77; web 14/14; Deno clean; Python at audit) |
+
+Note (2026-12-04): the DEFERRED rows are WhatsApp (part B), which is on hold (D55, CHG-19); nothing was built, so they stay deferred until WhatsApp resumes. Part A and C rows passed at the M7 audit (`validation-report.md`).
