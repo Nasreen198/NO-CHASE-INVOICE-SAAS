@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { Button, ErrorNote, Field, Input } from "./ui";
+import { Button, ErrorNote, Field, fieldClass, Input } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, REPLY_LABEL, type ReplyAction, type ReplyCategory } from "../lib/api";
 import { todayIn } from "../pages/Invoices";
 import { AiReplySuggest, type ReplySuggestion } from "./AiHelp";
 
-const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const selectClass = fieldClass;
 const DISPUTE_REASONS: Array<[string, string]> = [
   ["rate", "Rate / hours"], ["scope", "Scope"], ["po", "PO"], ["wrong_amount", "Wrong amount"], ["quality", "Quality"], ["other", "Other"],
 ];

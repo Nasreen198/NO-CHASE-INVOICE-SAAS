@@ -25,13 +25,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
 );
 Button.displayName = "Button";
 
+/** One look for every text box, dropdown and text area (D77): same height, corners, border and focus colour. */
+export const fieldClass = "w-full min-h-10 rounded-xl border border-field bg-card px-3 py-2 text-[13px] text-ink transition-colors placeholder:text-dim hover:border-muted focus:border-accent2 disabled:opacity-60 disabled:hover:border-field";
+
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => (
   <input
     ref={ref}
-    className={cn(
-      "w-full rounded-xl border border-field bg-card px-3 py-2 text-[13px] text-ink transition-colors placeholder:text-dim focus:border-accent2 disabled:opacity-60",
-      className,
-    )}
+    className={cn(fieldClass, className)}
     {...props}
   />
 ));

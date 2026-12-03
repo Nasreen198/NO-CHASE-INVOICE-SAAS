@@ -1,6 +1,7 @@
 import { useState, useId, useEffect } from "react";
+import { cn } from "../lib/cn";
 import { Sparkles } from "lucide-react";
-import { Button } from "./ui";
+import { Button, fieldClass } from "./ui";
 import { api, ApiError, type ReplyCategory } from "../lib/api";
 
 /** What the AI suggests for a pasted reply (FR-17 P1). Every field may be empty; the person decides. */
@@ -50,7 +51,7 @@ export function AiReplySuggest({ onSuggest, customerId, initialText }: { onSugge
     <div className="rounded-lg bg-panel p-3 sm:col-span-2">
       <label htmlFor={aiId} className="text-xs font-medium text-muted">Paste the client's reply (optional, for an AI suggestion)</label>
       <textarea autoFocus id={aiId} rows={3} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)}
-        className="mt-1.5 w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2"
+        className={cn(fieldClass, "mt-1.5")}
         placeholder="e.g. Thanks for the reminder, we will pay half by 5 December." />
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <Button type="button" variant="ghost" className="px-3 py-1.5 text-xs" disabled={busy || text.trim().length < 3} onClick={() => void suggest()}>

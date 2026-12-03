@@ -1,13 +1,13 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Download, FileText } from "lucide-react";
-import { Button, EmptyState, ErrorNote, Field, Input, Panel, PanelTitle, Pill, SkeletonRows, useMedia } from "../components/ui";
+import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows, useMedia } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, download, type InvoiceListItem, type InvoiceRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
 import { cn } from "../lib/cn";
 
-const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const selectClass = fieldClass;
 
 /** Status from the rules engine: always text plus colour, never colour alone (REQ-UI-002). */
 export function StatusPill({ i }: { i: Pick<InvoiceRow, "status"> }) {

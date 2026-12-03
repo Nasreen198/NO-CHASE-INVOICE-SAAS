@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { cn } from "../lib/cn";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, MailCheck } from "lucide-react";
 import { AiWording } from "../components/AiHelp";
-import { Button, EmptyState, ErrorNote, Field, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
+import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, type Draft } from "../lib/api";
 import { formatMoney } from "../lib/money";
@@ -240,7 +241,7 @@ export function DraftReview() {
           <Field label="Subject" htmlFor="dr-subject"><Input id="dr-subject" maxLength={200} disabled={!open || !canWrite} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
           <Field label="Message" htmlFor="dr-body">
             <textarea id="dr-body" rows={14} maxLength={5000} disabled={!open || !canWrite} value={body} onChange={(e) => setBody(e.target.value)}
-              className="w-full rounded-lg border border-field bg-card px-3 py-2 font-mono text-[12.5px] leading-relaxed text-ink focus:border-accent2 disabled:opacity-70" />
+              className={cn(fieldClass, "font-mono text-[12.5px] leading-relaxed")} />
           </Field>
         </div>
         {/* FR-12 P1: AI wording; only fills the box, the person saves */}

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink, MessageSquare } from "lucide-react";
-import { Button, EmptyState, ErrorNote, Field, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
+import { Button, EmptyState, ErrorNote, Field, fieldClass, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { NewClientEmails, useMailboxKind } from "../components/Mailbox";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll, useRefresh } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { api, gmailSearchUrl, REPLY_LABEL, type ClientReply, type ReplyAction, type ReplyCategory } from "../lib/api";
 
-const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const selectClass = fieldClass;
 const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const LIMIT = 100;
 /** Pill tone: a warning where chasing stops for a reason to look at; neutral otherwise (nothing here is "done"). */

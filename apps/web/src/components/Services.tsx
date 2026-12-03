@@ -4,14 +4,14 @@
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Trash2 } from "lucide-react";
-import { Button, ErrorNote, Field, Input } from "./ui";
+import { Button, ErrorNote, Field, fieldClass, Input } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError } from "../lib/api";
 import { SERVICE_GROUPS } from "../lib/serviceCatalog";
 
 interface Service { id: string; name: string }
 const OTHER = "__other__";
-const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
+const selectClass = fieldClass;
 
 export function ServicesSettings(_props: { embedded?: boolean } = {}) {
   const { me } = useAuth();

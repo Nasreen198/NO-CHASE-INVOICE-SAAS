@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle } from "../components/ui";
+import { cn } from "../lib/cn";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle } from "../components/ui";
 import { ROLE_LABEL } from "../components/AppShell";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, type TeamMember } from "../lib/api";
 
-const selectClass = "rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
+const selectClass = cn(fieldClass, "w-auto");
 type Role = TeamMember["role"];
 const ROLES: Role[] = ["admin", "member", "viewer"];
 /** A change waiting for "Yes": a new role, or removal. */

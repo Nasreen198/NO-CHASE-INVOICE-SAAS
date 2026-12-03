@@ -1,11 +1,11 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { Button, ErrorNote, Field, Input } from "../components/ui";
+import { AuthFrame } from "../components/AuthFrame";
+import { Button, ErrorNote, Field, fieldClass, Input } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { browserTimeZone, currencies, timeZones } from "../lib/locale";
 import { useAuth } from "../auth/AuthProvider";
 
-const selectClass =
-  "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const selectClass = fieldClass;
 
 /** Onboarding (W1): create the business. The time zone is suggested from the browser (no country default). */
 export function Onboarding() {
@@ -38,10 +38,9 @@ export function Onboarding() {
   }
 
   return (
-    <main className="grid min-h-full place-items-center p-4">
-      <section className="w-full max-w-md rounded-[var(--radius-panel)] bg-panel p-6">
-        <p className="text-[11px] font-medium uppercase tracking-wider text-dim">Get started</p>
-        <h1 className="mt-1 text-lg font-semibold">Your business</h1>
+    <AuthFrame wide>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-accent2">Get started</p>
+        <h1 className="mt-1 text-[20px] font-semibold tracking-tight">Your business</h1>
         <p className="mb-5 mt-1 text-[12.5px] text-muted">You become the Admin. You can change these later in Settings.</p>
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
           <Field label="Business name" htmlFor="bname">
@@ -63,10 +62,9 @@ export function Onboarding() {
           {error ? <ErrorNote>{error}</ErrorNote> : null}
           <div className="flex items-center justify-between gap-2">
             <Button type="button" variant="ghost" onClick={signOut}>Sign out</Button>
-            <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create business"}</Button>
+            <Button type="submit" variant="accent" className="min-h-10" disabled={busy}>{busy ? "Creating…" : "Create business"}</Button>
           </div>
         </form>
-      </section>
-    </main>
+    </AuthFrame>
   );
 }

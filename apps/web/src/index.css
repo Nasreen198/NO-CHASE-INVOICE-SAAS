@@ -137,3 +137,9 @@ aside :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every
 @media (prefers-reduced-motion: reduce) { .nc-page { animation: none; } }
 /* Numbers line up in every table and card */
 .num { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+/* Sign-in and onboarding (D77): a soft gold glow at the top of the page, nothing that moves */
+.nc-auth {
+  background:
+    radial-gradient(60% 45% at 50% -5%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 70%),
+    var(--color-bg);
+}

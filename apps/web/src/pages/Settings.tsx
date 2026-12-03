@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Navigate, NavLink, useParams } from "react-router-dom";
 import { Activity, Briefcase, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { personName, ThemeSwitch } from "../components/AppShell";
 import { supabase } from "../lib/supabase";
 import { api, ApiError, type Settings as S } from "../lib/api";
@@ -17,8 +17,7 @@ import { AccountingCard } from "../components/Accounting";
 import { ServicesSettings } from "../components/Services";
 import { DIAL_CODES, defaultDialIso, toE164 } from "../lib/dialCodes";
 
-const selectClass =
-  "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60";
+const selectClass = fieldClass;
 
 const NUMBERS: Array<{ key: keyof S; label: string; min: number; max: number; hint: string }> = [
   { key: "grace_days", label: "Promise grace (days)", min: 0, max: 14, hint: "Wait this long after a promised date before chasing." },
@@ -188,7 +187,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
             <Input id="prefix" maxLength={12} pattern="[A-Za-z0-9\/_.\-]{0,12}" disabled={!isAdmin} value={s.invoice_prefix ?? "INV-"} onChange={(e) => setS({ ...s, invoice_prefix: e.target.value })} />
           </Field>
           <Field label="Address (optional)" htmlFor="addr" hint="Printed at the top of your invoices.">
-            <textarea id="addr" rows={2} maxLength={500} disabled={!isAdmin} className="w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2 disabled:opacity-60"
+            <textarea id="addr" rows={2} maxLength={500} disabled={!isAdmin} className={fieldClass}
               value={s.address ?? ""} onChange={(e) => setS({ ...s, address: e.target.value || null })} />
           </Field>
           <Field label="Tax number (optional)" htmlFor="taxno" hint="GSTIN, VAT, ABN or similar.">

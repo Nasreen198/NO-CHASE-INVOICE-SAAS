@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, EmptyState, ErrorNote, Field, Input, Panel, PanelTitle, SkeletonRows } from "../components/ui";
+import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, SkeletonRows } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, download, pgTime, type AuditEvent, type TeamMember } from "../lib/api";
 
 const PAGE = 100;
-const selectClass = "w-full rounded-lg border border-field bg-card px-3 py-2 text-[13px] text-ink focus:border-accent2";
+const selectClass = fieldClass;
 /** Plain words for the recorded actions; the filter offers exactly these. */
 const ACTION: Record<string, string> = {
   created: "Created", updated: "Changed", imported: "Imported", updated_by_import: "Changed by an import",
