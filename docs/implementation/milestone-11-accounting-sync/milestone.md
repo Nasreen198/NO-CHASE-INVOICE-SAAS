@@ -73,7 +73,7 @@ stops the reminders for that invoice. NoChase **never writes** to the books.
 ## Needs from Nasreen (one tool at a time)
 1. **QuickBooks:** an Intuit developer account and its free sandbox company; a QuickBooks auth config in Composio (test and demo projects).
 2. **Xero:** a Xero developer app (with the redirect address Composio gives) and the free Demo Company; a Xero auth config in Composio with that app's id and secret.
-3. **Zoho Books:** a Zoho API Console app (redirect to Composio, India data centre `.in`) and a Zoho Books test organisation; a Zoho Books auth config in Composio.
+3. ~~**Zoho Books:** a Zoho API Console app and a Zoho Books test organisation.~~ Not needed (Nasreen, 2026-12-04).
 4. The auth config ids as function secrets, test first, then demo.
 
 ## Risks
@@ -89,3 +89,25 @@ Nasreen chose Xero for the live test (its free Demo Company comes with sample in
 - Read tools only: `XERO_GET_CONNECTIONS` (the organisation), `XERO_LIST_INVOICES` (sales invoices: approved and changed since the last sync; open ones looked up by id), `XERO_LIST_PAYMENTS` (payment dates). Every call names the organisation.
 - Same sync rules as QuickBooks; links are `<organisation id>:<invoice id>`; bills (ACCPAY) and drafts are skipped; voided or deleted → void.
 - Secret: `COMPOSIO_XERO_AUTH_CONFIG_ID`. Tests: `m11-xero.test.ts` 3/3 (stand-in); the live test is still to run.
+
+## Zoho Books and other tools: not needed (Nasreen, 2026-12-04)
+Nasreen: Xero is connected; Zoho Books and other accounting tools aren't needed. No Zoho Books connector was built
+(`zoho_books` stays allowed in the database and the provider list, but without `COMPOSIO_ZOHO_BOOKS_AUTH_CONFIG_ID`
+it is never offered). The QuickBooks connector stays as built; it is offered only when its setting is there.
+To record in `decisions.md` (the coordinator's file).
+
+## Xero reader hardening (2026-12-04)
+Composio doesn't document the wrapping around a tool's answer, and sometimes sends it as JSON text. The Xero reader
+now reads, without changing any sync rule:
+- answers (or parts of them) sent as JSON text, nested `data.data`, list names in another letter case
+  (`invoices`), and organisations under any list name (bare list, `connections`, `data`, `items`…);
+- Xero's `/Date(ms+HHMM)/` dates at the organisation's own offset (before, the UTC day was used: an invoice dated in
+  New Zealand could show the day before);
+- paging by Xero's own `pagination` (page count, page size) when it is sent, else a page shorter than its size; a page
+  that comes back twice (the page number was ignored) or the cap stops the read and is listed as "more invoices than
+  one sync reads"; an answer with no list ends the read instead of looping;
+- the look-up of open invoices by id (to notice deletions) fails the sync when its answer can't be read, instead of
+  treating every asked invoice as deleted and voiding it;
+- an invoice whose total or amount due is missing is listed as "The total / amount due can't be read" (before: the
+  misleading "Amounts don't fit …").
+Tests: `m11-readers.test.ts` (no database, Composio as a stand-in `fetch`). See `validation-note-xero-readers.md`.
