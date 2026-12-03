@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
-import { Moon, Sun, CheckSquare, ListOrdered, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Upload, Users, Plus } from "lucide-react";
+import { Moon, Sun, CheckSquare, ListOrdered, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Upload, Users } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
@@ -8,6 +8,7 @@ import { cn } from "../lib/cn";
 import { applyTheme, storedTheme, THEME_EVENT, type Theme } from "../lib/theme";
 import { NAV_EVENT, navFolded, setNavFolded } from "../lib/nav";
 import { Logo } from "./Logo";
+import { CommandSearch, CreateMenu, Notifications } from "./HeaderTools";
 
 /** How each role is shown in the header. */
 export const ROLE_LABEL: Record<"admin" | "member" | "viewer", string> = { admin: "Admin", member: "Accounts team", viewer: "Viewer (read-only)" };
@@ -312,20 +313,20 @@ export function AppShell() {
             it covers content scrolling behind the gap. */}
         <div className="sticky top-0 z-20 -mt-2.5 bg-bg pt-2.5">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] border border-edge bg-panel px-4 py-3.5 shadow-[0_8px_18px_-14px_rgba(10,16,32,0.45)] md:flex-nowrap md:px-5">
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 max-sm:basis-full">
             {/* "Good Morning" only on the dashboard (Nasreen, 2026-11-30); other pages show their name */}
             <h1 className="truncate text-[19px] font-semibold tracking-tight">{pathname === "/" ? greeting(me?.business?.time_zone, personName(session)) : pageTitle(pathname)}</h1>
             <p className="truncate text-xs text-muted">
               {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" \u00b7 ")}
             </p>
           </div>
-          {/* the one main action, everywhere (D77): only for people who can make invoices */}
-          {me?.membership?.role === "admin" || me?.membership?.role === "member" ? (
-            <Link to="/invoices/new" className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-[12.5px] font-semibold text-on-accent transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98]">
-              <Plus size={15} aria-hidden /><span className="hidden sm:inline">New invoice</span><span className="sr-only sm:hidden">New invoice</span>
-            </Link>
-          ) : null}
-          <AccountMenu />
+          {/* Phase B: search everywhere (Ctrl+K), what waits for you, and the Create menu (existing actions only) */}
+          <div className="flex shrink-0 items-center gap-2 max-sm:ml-auto">
+            <CommandSearch />
+            <Notifications />
+            {me?.membership?.role === "admin" || me?.membership?.role === "member" ? <CreateMenu /> : null}
+            <AccountMenu />
+          </div>
         </header>
         </div>
         <div key={pathname.split("/")[1] ?? ""} className="nc-page flex min-w-0 flex-col gap-2.5"><Outlet /></div>
