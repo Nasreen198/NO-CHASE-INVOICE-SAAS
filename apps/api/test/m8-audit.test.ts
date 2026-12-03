@@ -106,12 +106,14 @@ describe("V8-A3 / boundaries: what the dashboard gets", () => {
 });
 
 describe("V8-A1/A4: the nightly queue, staff health and write protection", () => {
-  it("the nightly enqueue adds exactly one rates job, plus one daily job per business", async () => {
-    await owner.query("select pgmq.purge_queue('nochase_jobs')");
+  it("the nightly enqueue adds exactly one rates job, one daily job per business, and one accounting sync per connected tool (M11)", async () => {
+    // only the messages this call adds are counted and removed: the shared queue may hold other test files' jobs
+    const before = Number((await owner.query("select coalesce(max(msg_id), 0)::bigint as m from pgmq.q_nochase_jobs")).rows[0].m);
+    const books = (await owner.query("select count(*)::int as n from accounting_connections where status = 'connected'")).rows[0].n as number;
     const n = (await owner.query("select private.enqueue_daily_jobs() as n")).rows[0].n;
-    const { rows } = await owner.query("select message->>'name' as name, count(*)::int as c from pgmq.q_nochase_jobs group by 1");
-    expect(Object.fromEntries(rows.map((r: { name: string; c: number }) => [r.name, r.c]))).toEqual({ fx_refresh: 1, daily: n });
-    await owner.query("select pgmq.purge_queue('nochase_jobs')");
+    const { rows } = await owner.query("select message->>'name' as name, count(*)::int as c from pgmq.q_nochase_jobs where msg_id > $1 group by 1", [before]);
+    expect(Object.fromEntries(rows.map((r: { name: string; c: number }) => [r.name, r.c]))).toEqual({ fx_refresh: 1, daily: n, ...(books ? { accounting_sync: books } : {}) });
+    await owner.query("select pgmq.delete('nochase_jobs', array_agg(msg_id)) from pgmq.q_nochase_jobs where msg_id > $1", [before]);
   });
   it("the rates line is for NoChase staff only", async () => {
     const as = (sql: string) => withUser(db, { sub: admin.id, role: "authenticated" }, (tx) => tx.query(sql)).then((r) => r.rows, (e: Error) => e.message);

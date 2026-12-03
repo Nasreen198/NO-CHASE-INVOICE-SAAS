@@ -9,7 +9,7 @@ import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, withUser, type Db } from "../src/db.js";
 import { convertMinor, scaleRate } from "../src/fx.js";
-import { makeFxRefresh, runJobs } from "../src/jobs.js";
+import { makeFxRefresh } from "../src/jobs.js";
 import { createUser, localStack, ownerPool } from "./local.js";
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 });
@@ -114,21 +114,15 @@ describe("M8-T02..T04: dashboard figures in the home currency", () => {
 describe("M8-T05/T06: the rates job and who can write rates", () => {
   it("saves a day's rates once (a repeat changes nothing); a bad answer saves nothing", async () => {
     await owner.query("delete from fx_rates");
-    await owner.query("select pgmq.purge_queue('nochase_jobs')");
     const fake = makeFxRefresh(async () => ({ day: today, rates: RATES, source: "stand-in" }));
-    for (let i = 0; i < 2; i++) {
-      await owner.query("select private.enqueue_fx_refresh()");
-      expect((await runJobs(db, { handlers: { fx_refresh: fake } })).done).toBe(1);
-    }
+    const ctx = { msgId: "0", attempt: 1, businessId: null, db };
+    for (let i = 0; i < 2; i++) await fake({}, ctx); // a repeat changes nothing
     expect((await owner.query("select count(*)::int n, min(source) s from fx_rates where day = $1", [today])).rows[0]).toEqual({ n: 4, s: "stand-in" });
 
     const bad = makeFxRefresh(async () => ({ day: today, rates: { USD: 1, INR: -5 }, source: "stand-in-bad" }));
-    await owner.query("select private.enqueue_fx_refresh()");
-    const res = await runJobs(db, { handlers: { fx_refresh: bad } });
-    expect(res.done).toBe(0);
+    await expect(bad({}, ctx)).rejects.toThrow(); // a bad answer fails the job (the queue then retries it)
     expect((await owner.query("select count(*)::int n from fx_rates where source = 'stand-in-bad'")).rows[0].n).toBe(0);
     expect((await owner.query("select per_usd::text r from fx_rates where day = $1 and currency = 'INR'", [today])).rows[0].r).toBe("83.5");
-    await owner.query("select pgmq.purge_queue('nochase_jobs')");
   });
 
   it("a signed-in user can read rates but can't write them or call the save function", async () => {

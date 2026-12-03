@@ -75,11 +75,25 @@ export function poolFor(url: string, max = 3): pg.Pool {
 export const runId = randomUUID().slice(0, 8);
 
 /** Creates a confirmed user through the Auth admin API and returns a real access token (ES256, JWKS). */
+/** fetch with a few retries for passing failures (network errors, 429, 5xx) on the shared remote test project. */
+async function fetchRetry(url: string, init: RequestInit, tries = 4): Promise<Response> {
+  for (let k = 1; ; k++) {
+    try {
+      const r = await fetch(url, init);
+      if ((r.status === 429 || r.status >= 500) && k < tries) { await new Promise((res) => setTimeout(res, 500 * k * k)); continue; }
+      return r;
+    } catch (e) {
+      if (k >= tries) throw e;
+      await new Promise((res) => setTimeout(res, 500 * k * k));
+    }
+  }
+}
+
 export async function createUser(label: string): Promise<{ id: string; email: string; token: string; password: string }> {
   const st = localStack();
   const email = `${label}-${runId}@example.com`;
   const password = `pw-${randomUUID()}`;
-  const admin = await fetch(`${st.apiUrl}/auth/v1/admin/users`, {
+  const admin = await fetchRetry(`${st.apiUrl}/auth/v1/admin/users`, {
     method: "POST",
     // New-style secret keys (sb_secret_...) go only in `apikey`; legacy service_role JWTs also as Bearer.
     headers: {
@@ -91,7 +105,7 @@ export async function createUser(label: string): Promise<{ id: string; email: st
   });
   if (!admin.ok) throw new Error(`create user failed: ${admin.status} ${await admin.text()}`);
   const { id } = (await admin.json()) as { id: string };
-  const login = await fetch(`${st.apiUrl}/auth/v1/token?grant_type=password`, {
+  const login = await fetchRetry(`${st.apiUrl}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: st.anonKey, "Content-Type": "application/json" },
     body: JSON.stringify({ email, password }),
