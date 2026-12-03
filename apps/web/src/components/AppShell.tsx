@@ -1,6 +1,6 @@
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
-import { Moon, Sun, CheckSquare, ListOrdered, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Upload, Users } from "lucide-react";
+import { Moon, Sun, CheckSquare, ListOrdered, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Upload, Users, Plus } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
@@ -183,9 +183,9 @@ function Item({ item, badge, folded, end = true }: { item: NavItem; badge: Badge
       end={end}
       title={folded ? item.label : undefined}
       className={({ isActive }) =>
-        cn("relative flex items-center gap-2.5 whitespace-nowrap rounded-lg py-2 text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink",
+        cn("relative flex items-center gap-2.5 whitespace-nowrap rounded-xl py-2 text-[13px] text-side-muted transition-colors duration-150 hover:bg-side2 hover:text-side-ink",
           folded ? "justify-center px-0" : "px-2.5",
-          isActive && "bg-side-on font-semibold text-side-gold hover:text-side-gold")
+          isActive && "bg-side-on font-semibold text-side-gold hover:text-side-gold before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-side-gold")
       }
     >
       <Icon size={folded ? 18 : 16} className="shrink-0" />
@@ -265,7 +265,7 @@ export function AppShell() {
       {overlay ? <button type="button" aria-label="Close the menu" onClick={() => setOpen(false)} className="fixed inset-0 z-30 cursor-default bg-black/40" /> : null}
       {/* Fixed while the page scrolls (D58); scrolls on its own if the window is short. */}
       {/* Phones: the menu sits flush against the left edge, full height, with no gap around it (Nasreen, 2026-11-30). */}
-      <aside className={cn("flex flex-col gap-1 overflow-y-auto bg-side py-4 text-side-ink",
+      <aside className={cn("flex flex-col gap-1 overflow-y-auto bg-side py-4 text-side-ink ring-1 ring-side-line",
         narrow ? "rounded-r-[var(--radius-panel)]" : "rounded-[var(--radius-panel)]",
         overlay ? "fixed left-0 top-0 z-40 h-[100dvh] w-[248px] px-3 shadow-2xl"
           : narrow ? "sticky top-0 -my-2.5 -ml-2.5 h-[100dvh]" : "sticky top-2.5 h-[calc(100dvh-20px)]",
@@ -311,18 +311,24 @@ export function AppShell() {
         {/* The title bar stays put; only the page under it scrolls (Nasreen, 2026-11-30). The strip of page colour above
             it covers content scrolling behind the gap. */}
         <div className="sticky top-0 z-20 -mt-2.5 bg-bg pt-2.5">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] bg-panel px-4 py-3.5 shadow-[0_6px_12px_-10px_rgba(20,33,61,0.25)] md:flex-nowrap md:px-5">
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] border border-edge bg-panel px-4 py-3.5 shadow-[0_8px_18px_-14px_rgba(10,16,32,0.45)] md:flex-nowrap md:px-5">
           <div className="min-w-0 flex-1">
             {/* "Good Morning" only on the dashboard (Nasreen, 2026-11-30); other pages show their name */}
-            <h1 className="truncate text-[17px] font-semibold">{pathname === "/" ? greeting(me?.business?.time_zone, personName(session)) : pageTitle(pathname)}</h1>
+            <h1 className="truncate text-[19px] font-semibold tracking-tight">{pathname === "/" ? greeting(me?.business?.time_zone, personName(session)) : pageTitle(pathname)}</h1>
             <p className="truncate text-xs text-muted">
               {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" \u00b7 ")}
             </p>
           </div>
+          {/* the one main action, everywhere (D77): only for people who can make invoices */}
+          {me?.membership?.role === "admin" || me?.membership?.role === "member" ? (
+            <Link to="/invoices/new" className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-[12.5px] font-semibold text-on-accent transition-[filter,transform] duration-150 hover:brightness-105 active:scale-[0.98]">
+              <Plus size={15} aria-hidden /><span className="hidden sm:inline">New invoice</span><span className="sr-only sm:hidden">New invoice</span>
+            </Link>
+          ) : null}
           <AccountMenu />
         </header>
         </div>
-        <Outlet />
+        <div key={pathname.split("/")[1] ?? ""} className="nc-page flex min-w-0 flex-col gap-2.5"><Outlet /></div>
       </div>
     </div>
   );

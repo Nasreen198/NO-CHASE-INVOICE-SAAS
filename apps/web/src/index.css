@@ -43,6 +43,11 @@
   --color-side-muted: #b6bfd2;  /* 9:1 on the sidebar */
   --color-side-gold: #f5c04a;   /* active item text: 9:1 on the sidebar */
   --color-side-line: #2a3a62;
+  /* redesign (D77): hairline card borders, a raised surface, and the skeleton shimmer */
+  --color-edge: #e6e2d6;
+  --color-raised: #fbfaf6;
+  --color-shimmer: #f1efe8;
+  --color-shimmer-hi: #fbfaf5;
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-panel: 14px;
 }
@@ -82,6 +87,10 @@
   --color-side-muted: #a7b1c6;
   --color-side-gold: #f5c04a;
   --color-side-line: #26304b;
+  --color-edge: #2c3858;
+  --color-raised: #222c47;
+  --color-shimmer: #26314c;
+  --color-shimmer-hi: #313d5b;
   color-scheme: dark;
 }
 html { color-scheme: light; }
@@ -107,3 +116,22 @@ aside :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every
 @layer base {
   .grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Skeleton loaders (D77): a soft shimmer where content is about to appear; still for people who prefer less motion. */
+@keyframes nc-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.skeleton {
+  background: linear-gradient(90deg, var(--color-shimmer) 0%, var(--color-shimmer-hi) 50%, var(--color-shimmer) 100%);
+  background-size: 200% 100%;
+  animation: nc-shimmer 1.4s ease-in-out infinite;
+  border-radius: 8px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
+}
+/* Moving between pages: the new page fades in (no movement for people who prefer less motion) */
+@keyframes nc-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.nc-page { animation: nc-fade .22s ease-out; }
+@media (prefers-reduced-motion: reduce) { .nc-page { animation: none; } }
+/* Numbers line up in every table and card */
+.num { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
