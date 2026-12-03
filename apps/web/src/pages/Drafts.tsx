@@ -84,7 +84,8 @@ export function Drafts() {
 
 /** FR-12/14/15/16: review one reminder: recipient, invoices, the text (editable), the checks, then approve and send. */
 export function DraftReview() {
-  const { id = "" } = useParams();
+  // ids go into API paths encoded, so a crafted address can't reach another route (security review S-21)
+  const id = encodeURIComponent(useParams().id ?? "");
   const nav = useNavigate();
   const { me } = useAuth();
   const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";

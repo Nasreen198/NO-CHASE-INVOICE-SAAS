@@ -144,7 +144,8 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
 
 /** FR-07: one invoice with its status, the reason, the next step, holds, actions and history. */
 export function InvoiceDetail() {
-  const { id = "" } = useParams();
+  // ids go into API paths encoded, so a crafted address can't reach another route (security review S-21)
+  const id = encodeURIComponent(useParams().id ?? "");
   const { me } = useAuth();
   const mailKind = useMailboxKind(); // "Open in Gmail" only when the mailbox isn't Outlook
   const role = me?.membership?.role;

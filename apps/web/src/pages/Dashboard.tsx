@@ -330,7 +330,7 @@ export function Dashboard() {
               <p className="mt-1.5">
                 ≈ Converted into {home} at the rates of {long(conv.rates_as_of)}, for an overview only.
                 {(() => { const left = [...new Set([...conv.not_converted, ...(recConv?.not_converted ?? [])])].sort(); return left.length ? ` Not converted (no rate), so not in the totals: ${left.join(", ")}.` : ""; })()}{" "}
-                <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">Rates by Exchange Rate API</a>
+                {/^https:\/\//.test(conv.source_url) ? <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">Rates by Exchange Rate API</a> : "Rates by Exchange Rate API"}
               </p>
             </div>
           ) : null}

@@ -39,3 +39,18 @@ describe("invoiceHtml", () => {
     expect(html).not.toMatch(/>DRAFT<|>VOID</);
   });
 });
+
+// Security review S-19: markup in ANY field stays text (the invoice tab shares NoChase's origin).
+describe("invoiceHtml with markup in every field", () => {
+  const evil = '"><img src=x onerror=alert(1)><script>alert(2)</script>';
+  const bad = {
+    ...d, invoice_number: evil, customer_name: evil, po_number: evil, notes: evil, customer_address: evil,
+    contact: { ...(d as unknown as { contact: object }).contact, name: evil, email: evil },
+    lines: [{ position: 1, description: evil, quantity: "1.000", unit_price_minor: "100", line_total_minor: "100" }],
+  } as unknown as InvoiceDetail;
+  const html = invoiceHtml(bad, { name: evil, address: evil, tax_number: evil, billing_email: evil, reply_to_email: evil });
+  it("never lets an element or event handler through", () => {
+    expect(html).not.toMatch(/<img|<script|onerror=alert\(1\)>/i);
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+  });
+});

@@ -24,7 +24,9 @@ const OTHER = "__other__";
  * recomputes and stores them). Saving keeps it a draft; issuing is a separate step on the invoice page.
  */
 export function InvoiceForm() {
-  const { id } = useParams();
+  // encoded before it goes into an API path (security review S-21)
+  const raw = useParams().id;
+  const id = raw === undefined ? undefined : encodeURIComponent(raw);
   const editing = Boolean(id);
   const { me } = useAuth();
   const nav = useNavigate();

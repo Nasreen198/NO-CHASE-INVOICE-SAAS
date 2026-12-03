@@ -150,7 +150,8 @@ const TASK: Record<string, string> = { needs_person: "Call or email them yoursel
 
 /** D51: one client with everything about them. */
 export function ClientDetail() {
-  const { id = "" } = useParams();
+  // ids go into API paths encoded, so a crafted address can't reach another route (security review S-21)
+  const id = encodeURIComponent(useParams().id ?? "");
   const { me } = useAuth();
   const mailKind = useMailboxKind(); // "Open in Gmail" only when the mailbox isn't Outlook
   const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
