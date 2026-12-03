@@ -269,19 +269,22 @@ describe("M1-T13 accessibility (axe-core)", () => {
     await q.findByRole("option", { name: "Website design" });
     expect(q.getByRole("option", { name: "Logo design" })).toBeTruthy(); // the common services (D74)
     expect(q.getByRole("option", { name: "Other (type it)" })).toBeTruthy();
-    expect(q.getByLabelText("Item 1: Qty")).toBeTruthy();
-    expect(q.getByLabelText("Item 1: Unit price")).toBeTruthy();
+    expect(q.getByLabelText("Item 1: Quantity")).toBeTruthy();
+    expect(q.getByLabelText("Item 1: Price each")).toBeTruthy();
     expect(q.getByText(/No bank, card or UPI details/)).toBeTruthy();
     // live totals: 2.5 x 2,000.00 + 18% (V9-W6)
     const type = (label: string, v: string) => fireEvent.change(q.getByLabelText(label), { target: { value: v } });
     type("Item 1: service", "Support");
-    type("Item 1: Qty", "2.5");
-    type("Item 1: Unit price", "2000.00");
+    type("Item 1: Quantity", "2.5");
+    type("Item 1: Price each", "2000.00");
     type("Tax rate (%)", "18");
-    await q.findByText(/5,900\.00/);
+    // the totals box and the live preview (Phase B) both show it
+    expect((await q.findAllByText(/5,900\.00/)).length).toBe(2);
+    expect(q.getByRole("complementary", { name: "Invoice preview" })).toBeTruthy();
+    expect(q.getByText(/are the rows on this invoice/)).toBeTruthy(); // Services vs Items
     expect(q.getAllByText(/900\.00/).length).toBeGreaterThan(0);
     // a wrong price says which line and why
-    type("Item 1: Unit price", "2000.123");
+    type("Item 1: Price each", "2000.123");
     await q.findByText(/Check item 1/);
     expect(await violations(container)).toEqual([]);
     unmount();
@@ -314,9 +317,30 @@ describe("M1-T13 accessibility (axe-core)", () => {
   }, 30_000);
 
   it("invoices page (with rows) inside the app shell has no violations", async () => {
-    const { container, findByText } = render(inShell(<Invoices />));
+    const { container, findByText, unmount } = render(inShell(<Invoices />));
     await findByText("INV-007");
     expect(await violations(container)).toEqual([]);
+    unmount(); // the next check renders the same page
+  });
+
+  it("Phase B: invoices sort and filter by due date on the loaded rows", async () => {
+    const view = render(inShell(<Invoices />));
+    await within(view.container).findByText("INV-007");
+    const order = () => within(view.container).getAllByRole("link", { name: /^INV-0/ }).map((a) => a.textContent);
+    expect(order()).toEqual(["INV-007", "INV-016"]); // due date, oldest first
+    fireEvent.change(view.getByLabelText("Sort by"), { target: { value: "due_desc" } });
+    expect(order()).toEqual(["INV-016", "INV-007"]);
+    fireEvent.change(view.getByLabelText("Sort by"), { target: { value: "client" } });
+    expect(order()).toEqual(["INV-007", "INV-016"]); // Harbor before Sakura
+    fireEvent.change(view.getByLabelText("Due from"), { target: { value: "2026-11-01" } });
+    expect(order()).toEqual(["INV-016"]);
+    expect(view.getByText("1 of 2")).toBeTruthy();
+    fireEvent.change(view.getByLabelText("Due to"), { target: { value: "2026-11-05" } });
+    expect(await view.findByText("No invoices match")).toBeTruthy();
+    fireEvent.click(view.getByRole("button", { name: "Clear dates" }));
+    expect(order()).toEqual(["INV-007", "INV-016"]);
+    expect(await violations(view.container)).toEqual([]);
+    view.unmount();
   });
 
   it("import page inside the app shell has no violations", async () => {

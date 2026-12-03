@@ -125,7 +125,7 @@ export function CommandSearch() {
         className="flex h-[34px] min-w-[34px] items-center justify-center gap-2 rounded-xl border border-edge bg-card px-2 lg:justify-start lg:px-2.5 text-[12.5px] text-muted transition-colors hover:border-muted hover:text-ink lg:w-[240px] xl:w-[300px]">
         <Search size={15} aria-hidden className="shrink-0" />
         <span className="hidden truncate lg:inline">Search invoices, clients…</span><span className="sr-only lg:hidden">Search invoices and clients</span>
-        <kbd className="ml-auto hidden rounded-md border border-edge bg-panel px-1.5 py-px font-sans text-[10.5px] text-dim lg:inline">{mac ? "⌘" : "Ctrl"} K</kbd>
+        <kbd className="ml-auto hidden shrink-0 whitespace-nowrap rounded-md border border-edge bg-panel px-1.5 py-px font-sans text-[10.5px] text-dim lg:inline">{mac ? "⌘" : "Ctrl"} K</kbd>
       </button>
       {open ? (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-3 pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
