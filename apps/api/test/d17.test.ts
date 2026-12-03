@@ -2,9 +2,11 @@
  * Decision D17: the API logs in as `nochase_api`, which can only switch into `api_user`.
  * Needs TEST_API_DATABASE_URL in apps/api/.env.test (pooler user nochase_api.<test-ref>).
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createPool, type Db } from "../src/db.js";
 import { localStack } from "./local.js";
+
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 }); // the shared remote test database is slow; same budget as the M5–M10 files
 
 let api: Db;
 beforeAll(() => {
