@@ -5,13 +5,15 @@
  * Runs against the TEST project (apps/api/.env.test).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type pg from "pg";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
 import { asBrowser, createUser, localStack, ownerPool, seedEverything } from "./local.js";
+
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 }); // the shared remote test database is slow; same budget as the M5–M10 files
 
 let app: FastifyInstance;
 let db: Db;

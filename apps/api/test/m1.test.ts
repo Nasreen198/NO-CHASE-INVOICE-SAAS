@@ -2,7 +2,7 @@
  * Milestone 1 tests (docs/implementation/milestone-01-foundations/test.md).
  * Needs the local Supabase stack running: `npx supabase start` from the project folder.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { SignJWT, generateKeyPair } from "jose";
 import { buildApp } from "../src/app.js";
@@ -11,6 +11,8 @@ import { createPool, type Db } from "../src/db.js";
 import { runJobs } from "../src/jobs.js";
 import { withUser } from "../src/db.js";
 import { asBrowser, createUser, localStack, ownerPool, seedEverything, SCOPED_TABLES, VIEWS } from "./local.js";
+
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 }); // the shared remote test database is slow; same budget as the M5–M10 files
 
 let app: FastifyInstance;
 let db: Db;
