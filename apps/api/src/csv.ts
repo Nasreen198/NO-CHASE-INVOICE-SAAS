@@ -69,9 +69,12 @@ export function parseCsv(input: string, maxRows: number): CsvResult {
   return { headers, records, errors };
 }
 
-/** Escapes one value for CSV export, neutralising spreadsheet formulas (=, +, -, @, tab, CR). */
+/**
+ * Escapes one value for CSV export, neutralising spreadsheet formulas (=, +, -, @, |, tab, CR, LF), also after
+ * leading spaces, as the audit export does (security review 2026-12, S-05).
+ */
 export function csvCell(value: unknown): string {
   let s = value === null || value === undefined ? "" : String(value);
-  if (/^\s*[=+\-@\t\r]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = `'${s}`;
+  if (/^\s*[=+\-@|\t\r\n]/.test(s) && !/^-\d+(\.\d+)?$/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) || s.startsWith("'") ? `"${s.replace(/"/g, '""')}"` : s;
 }

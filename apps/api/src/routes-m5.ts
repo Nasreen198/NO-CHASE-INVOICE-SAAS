@@ -70,8 +70,9 @@ export function registerM5(app: FastifyInstance, h: M5Helpers) {
           const mm = requireRole(m, ["admin", "member"]);
           const { rows } = await tx.query<{ warnings: string[] | null }>(
             "select checks->'warnings' as warnings from public.reminders where id = $1 and business_id = $2", [id, mm.businessId]);
-          if (!rows[0]) return { id, status: "skipped", message: "Not found" };
-          if ((rows[0].warnings ?? []).length) return { id, status: "skipped", message: "Has warnings: review it on its own" };
+          // another business's id is logged like everywhere else, then skipped as "Not found" (security review 2026-12, S-04)
+          if (!rows[0]) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
+          if ((rows[0]!.warnings ?? []).length) return { id, status: "skipped", message: "Has warnings: review it on its own" };
           const r = await approveReminder(tx, mm.businessId, mm.role, user.id, id, false);
           return r?.conflict ? { id, status: "skipped", message: r.conflict } : { id, status: "approved" };
         });

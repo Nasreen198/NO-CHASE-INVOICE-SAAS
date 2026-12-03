@@ -1,8 +1,15 @@
 # Security headers for Cloudflare Pages (decision D41). The API is the Supabase Edge Function (D42), so the browser
-# only talks to *.supabase.co (sign-in and API). Pages serves index.html for app paths (single-page app), so no
-# _redirects file is needed.
+# only talks to the demo project's *.supabase.co host (sign-in and API). Pages serves index.html for app paths
+# (single-page app), so no _redirects file is needed.
+# Security review 2026-12 (S-06): connect-src names the demo project only (any other Supabase project could be used to
+# send data out); no websocket (the app uses no realtime); HSTS, Permissions-Policy and COOP added. If the web app is
+# ever built against another Supabase project, add its https://<ref>.supabase.co to connect-src.
+# The Composio, Google, Microsoft, Intuit and Xero sign-ins are full-page navigations, which the CSP does not restrict.
 /*
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
-  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self' https://ikaavqmrfbjlokujauag.supabase.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
