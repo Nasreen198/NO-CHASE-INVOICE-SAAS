@@ -3,10 +3,12 @@
  * Runs against the TEST project (apps/api/.env.test). Every write is rolled back.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type pg from "pg";
 import { ISO_CURRENCIES } from "../src/currencies.js";
 import { asBrowser, createUser, ownerPool } from "./local.js";
+
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 }); // the shared remote test database is slow; same budget as the M5–M10 files
 
 let owner: pg.Pool;
 let user: Awaited<ReturnType<typeof createUser>>;

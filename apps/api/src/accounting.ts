@@ -64,30 +64,66 @@ type ReadTool = (typeof READ_TOOLS)[number];
 
 const str = (v: unknown) => (typeof v === "string" ? v : typeof v === "number" ? String(v) : "");
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {});
-/** A list called `key` somewhere in the first few levels of an answer. */
-export function findList(v: unknown, key: string, depth = 5): Array<Record<string, unknown>> {
-  if (depth < 0 || !v || typeof v !== "object") return [];
-  const o = v as Record<string, unknown>;
-  if (Array.isArray(o[key])) return (o[key] as unknown[]).filter((x) => x && typeof x === "object") as Array<Record<string, unknown>>;
-  for (const k of Object.keys(o)) {
-    const found = findList(o[k], key, depth - 1);
-    if (found.length) return found;
-  }
-  return [];
+/** Composio sometimes sends (parts of) an answer as JSON text: read such text as JSON; anything else as it is. */
+function parsed(v: unknown): unknown {
+  if (typeof v !== "string") return v;
+  const t = v.trim();
+  if (!t.startsWith("{") && !t.startsWith("[")) return v;
+  try { return JSON.parse(t) as unknown; } catch { return v; }
 }
-function findObject(v: unknown, key: string, depth = 5): Record<string, unknown> | undefined {
+/** The key in `o` called `key`, else one spelled the same in another letter case ("invoices" for "Invoices"). */
+const keyOf = (o: Record<string, unknown>, key: string) => (key in o ? key : Object.keys(o).find((k) => k.toLowerCase() === key.toLowerCase()));
+/**
+ * A list called `key` somewhere in the first few levels of an answer; null when the answer has no such list at all
+ * (so "nothing there" and "couldn't be read" stay apart). An empty list is returned only when no level has rows.
+ */
+export function findListOrNull(v: unknown, key: string, depth = 5): Array<Record<string, unknown>> | null {
+  v = parsed(v);
+  if (depth < 0 || !v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const k = Array.isArray(o) ? undefined : keyOf(o, key);
+  const here = k === undefined ? undefined : parsed(o[k]);
+  if (Array.isArray(here)) return here.filter((x) => x && typeof x === "object" && !Array.isArray(x)) as Array<Record<string, unknown>>;
+  let empty: Array<Record<string, unknown>> | null = null;
+  for (const x of Object.keys(o)) {
+    const found = findListOrNull(o[x], key, depth - 1);
+    if (found?.length) return found;
+    if (found) empty = found;
+  }
+  return empty;
+}
+/** A list called `key` somewhere in the first few levels of an answer ([] when there is none). */
+export function findList(v: unknown, key: string, depth = 5): Array<Record<string, unknown>> {
+  return findListOrNull(v, key, depth) ?? [];
+}
+export function findObject(v: unknown, key: string, depth = 5): Record<string, unknown> | undefined {
+  v = parsed(v);
   if (depth < 0 || !v || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
-  if (o[key] && typeof o[key] === "object" && !Array.isArray(o[key])) return o[key] as Record<string, unknown>;
-  for (const k of Object.keys(o)) { const f = findObject(o[k], key, depth - 1); if (f) return f; }
+  const k = Array.isArray(o) ? undefined : keyOf(o, key);
+  const here = k === undefined ? undefined : parsed(o[k]);
+  if (here && typeof here === "object" && !Array.isArray(here)) return here as Record<string, unknown>;
+  for (const x of Object.keys(o)) { const f = findObject(o[x], key, depth - 1); if (f) return f; }
   return undefined;
 }
 function findValue(v: unknown, key: string, depth = 5): unknown {
+  v = parsed(v);
   if (depth < 0 || !v || typeof v !== "object") return undefined;
   const o = v as Record<string, unknown>;
   if (key in o && o[key] !== null && typeof o[key] !== "object") return o[key];
   for (const k of Object.keys(o)) { const f = findValue(o[k], key, depth - 1); if (f !== undefined) return f; }
   return undefined;
+}
+/** The first list of rows (found a few levels down) whose rows pass `test`: for answers whose list name isn't documented. */
+function findRows(v: unknown, test: (row: Record<string, unknown>) => boolean, depth = 5): Array<Record<string, unknown>> {
+  v = parsed(v);
+  if (depth < 0 || !v || typeof v !== "object") return [];
+  if (Array.isArray(v)) {
+    const rows = v.map(parsed).filter((x) => x && typeof x === "object" && !Array.isArray(x)) as Array<Record<string, unknown>>;
+    if (rows.some(test)) return rows;
+  }
+  for (const x of Object.keys(v as object)) { const f = findRows((v as Record<string, unknown>)[x], test, depth - 1); if (f.length) return f; }
+  return [];
 }
 const isoDay = (v: unknown) => { const s = str(v).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null; };
 /** QuickBooks numbers to a plain decimal string ("362.07", "0"); null when unreadable. */
@@ -237,11 +273,18 @@ export class ComposioQuickBooks implements BooksAdapter {
   }
 }
 
-/** Xero dates arrive as "/Date(1700000000000+0000)/" or ISO text; YYYY-MM-DD or null. */
+/**
+ * Xero dates arrive as "/Date(1700000000000+0000)/" (milliseconds since 1970 in UTC, then the organisation's offset
+ * from UTC) or as ISO text; YYYY-MM-DD (the calendar day at that offset) or null.
+ */
 export function xeroDay(v: unknown): string | null {
-  const s = str(v);
-  const ms = /\/Date\((-?\d+)(?:[+-]\d{4})?\)\//.exec(s);
-  if (ms) { const d = new Date(Number(ms[1])); return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10); }
+  const s = str(v).trim();
+  const ms = /^\/Date\((-?\d+)(?:([+-])(\d{2})(\d{2}))?\)\/$/.exec(s);
+  if (ms) {
+    const offset = ms[2] ? (ms[2] === "-" ? -1 : 1) * (Number(ms[3]) * 60 + Number(ms[4])) * 60_000 : 0;
+    const d = new Date(Number(ms[1]) + offset);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+  }
   return isoDay(s);
 }
 /** One Xero sales invoice (ACCREC) -> BookInvoice; null for bills, drafts and anything unreadable (D71 #2). */
@@ -288,17 +331,36 @@ export function xeroLastPaid(payments: Array<Record<string, unknown>>): Record<s
 export class ComposioXero extends ComposioQuickBooks {
   protected override label = "Xero";
   private async tenants(cid: string, bid: string) {
+    // the list's name isn't documented (a bare list, "connections", "data", "items"…): take the list that has tenant ids
     const d = await this.tool("XERO_GET_CONNECTIONS", cid, bid, {});
-    const list = Array.isArray(d) ? d as Array<Record<string, unknown>> : findList(d, "connections").length ? findList(d, "connections") : findList(d, "data").length ? findList(d, "data") : findList(d, "items");
+    const list = findRows(d, (t) => Boolean(str(t.tenantId ?? t.tenant_id)));
     return list.map((t) => ({ id: str(t.tenantId ?? t.tenant_id), name: str(t.tenantName ?? t.tenant_name), type: str(t.tenantType ?? t.tenant_type) }))
       .filter((t) => t.id && (!t.type || t.type.toUpperCase() === "ORGANISATION"));
   }
-  private async pages(cid: string, bid: string, slug: "XERO_LIST_INVOICES" | "XERO_LIST_PAYMENTS", key: "Invoices" | "Payments", args: Record<string, unknown>) {
+  /**
+   * Reads page after page until the last one: Xero's own page count when it sends one, else a page shorter than its
+   * page size (100 unless Xero says otherwise). `full` is false when the cap is reached or the same page comes back
+   * twice (the page number was ignored), so the sync lists that not everything was read. `strict`: an answer without
+   * the list at all fails the read instead of counting as "none" (used where "none" means deleted).
+   */
+  private async pages(cid: string, bid: string, slug: "XERO_LIST_INVOICES" | "XERO_LIST_PAYMENTS", key: "Invoices" | "Payments", args: Record<string, unknown>, strict = false) {
     const rows: Array<Record<string, unknown>> = [];
+    const idKey = key === "Invoices" ? "InvoiceID" : "PaymentID";
+    let previous = "";
     for (let page = 1; page <= MAX_PAGES * 5; page++) {
-      const list = findList(await this.tool(slug, cid, bid, { ...args, page }), key);
+      const d = await this.tool(slug, cid, bid, { ...args, page });
+      const list = findListOrNull(d, key);
+      if (!list && strict) throw new BooksServiceError(502, `Xero's answer couldn't be read (no ${key} list)`);
+      if (!list?.length) return { rows, full: true };
+      const ids = list.map((r) => str(r[idKey])).join(",");
+      if (ids && ids === previous) return { rows, full: false };
+      previous = ids;
       rows.push(...list);
-      if (list.length < 100) return { rows, full: true };
+      const p = findObject(d, "pagination") ?? {};
+      const pageCount = Number(p.pageCount ?? p.page_count);
+      if (Number.isInteger(pageCount) && pageCount > 0) { if (page >= pageCount) return { rows, full: true }; continue; }
+      const size = Number(p.pageSize ?? p.page_size);
+      if (list.length < (Number.isInteger(size) && size > 0 ? size : 100)) return { rows, full: true };
     }
     return { rows, full: false };
   }
@@ -323,7 +385,8 @@ export class ComposioXero extends ComposioQuickBooks {
     const missing = knownOpen.filter((id) => /^[0-9a-f-]{36}$/i.test(id) && !byId.has(id));
     const found = new Set<string>();
     for (let k = 0; k < missing.length; k += 40) {
-      const r = await this.pages(cid, bid, "XERO_LIST_INVOICES", "Invoices", { tenantId, InvoiceIDs: missing.slice(k, k + 40).join(","), includeArchived: true });
+      // strict: an unreadable answer here would make every asked invoice look deleted (and void it)
+      const r = await this.pages(cid, bid, "XERO_LIST_INVOICES", "Invoices", { tenantId, InvoiceIDs: missing.slice(k, k + 40).join(","), includeArchived: true }, true);
       for (const raw of r.rows) {
         const id = str(raw.InvoiceID);
         if (!id) continue;

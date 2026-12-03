@@ -2,12 +2,14 @@
  * Milestone 4 integration tests (test.md M4-T01..T08; acceptance criteria 1-5).
  * Runs against the TEST project (apps/api/.env.test) through the restricted API login. Synthetic data only.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
 import { createUser, localStack, ownerPool } from "./local.js";
+
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 }); // the shared remote test database is slow; same budget as the M5–M10 files
 
 let app: FastifyInstance;
 let db: Db;

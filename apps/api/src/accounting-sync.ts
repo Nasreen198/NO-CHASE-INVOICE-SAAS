@@ -65,6 +65,7 @@ export function checkBookInvoice(i: BookInvoice, provider: BooksProvider): Row |
   if (!i.currency) return p("No currency");
   const cur = checkCurrency(i.currency);
   if ("error" in cur) return p(`Currency: ${cur.error}`);
+  if (!i.total || !i.balance) return p(`The ${!i.total ? "total" : "amount due"} can't be read`);
   const total = minorOf(i.total, cur.exponent);
   const balance = minorOf(i.balance, cur.exponent);
   if (total === null || balance === null) return p(`Amounts don't fit ${cur.code} (${cur.exponent} decimal places)`);

@@ -1,6 +1,6 @@
 # Change Log (changelog.md)
 
-Changes to the specification found during planning. **None is applied yet.** Each needs approval before implementation. Numbering continues the change-request series (CR-1 to CR-5 in doc 09) as CHG-xx for implementation-level changes.
+Changes to the specification, first found during planning and later added as the product grew. Each row's **Approval** column says whether it was approved and applied; product decisions themselves are recorded in `decisions.md` (D1–D78). Numbering continues the change-request series (CR-1 to CR-5 in doc 09) as CHG-xx for implementation-level changes.
 
 | ID | Original requirement | Proposed change | Reason | Impact | Affected milestones | Risk if not changed | Recommendation | Approval |
 |---|---|---|---|---|---|---|---|---|

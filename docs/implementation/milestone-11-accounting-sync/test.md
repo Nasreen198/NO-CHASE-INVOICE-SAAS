@@ -13,8 +13,9 @@
 | M11-T09 | UI | Accounting card, runs and problems list, invoice source badge, synced invoices not editable: accessibility checks; 375 px | Pass | PASS |
 | M11-T10 | live | QuickBooks sandbox on the test project: connect, first sync, payment recorded there → settled here, void → void | As described | NOT RUN |
 | M11-T11 | live | Xero Demo Company: the same | As described | NOT RUN |
-| M11-T12 | live | Zoho Books test organisation: the same | As described | NOT RUN |
+| M11-T12 | live | Zoho Books test organisation: the same | As described | NOT NEEDED (Nasreen 2026-12-04: Xero only) |
 | M11-T13 | regression | Full API, web, browser and Python checks | All pass | PASS |
+| M11-T14 | REQ-ACC-002, REQ-ACC-004 | Xero reader hardening (`m11-readers.test.ts`, no database, Composio stand-in): answers as JSON text and nested `data.data`, lower-case list names, organisations under any list name; `/Date(…)/` at the organisation's offset; missing optional fields (email, due date, amounts as text) and missing amounts listed plainly; paging by Xero's page count and page size, a repeated page and the cap listed as unfinished; an unreadable deletion look-up fails the sync instead of voiding; every call names the organisation; a tool refusal is a plain error | As described | PASS (8/8) |
 
 ## Forecasted tests
 - An invoice renumbered in the books (same tool id, new number) → updated by id, not duplicated.
