@@ -114,6 +114,8 @@ aside :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every
 /* Ctrl+K search: the focus shows as the gold line under the search row (an outline there would be clipped) */
 .nc-search-row input:focus-visible { outline: none; }
 .nc-search-row:has(input:focus-visible) { border-bottom-color: var(--color-accent2); }
+/* A field the AI suggestion asks you to confirm (the AI box lists them in words too) */
+[data-ai-check="true"] { border-color: var(--color-accent2); box-shadow: 0 0 0 1px var(--color-accent2); }
 
 /* A grid with no column setting gets one column that may shrink below its content's width, so a wide chart or long
    word can't push the page sideways on a phone (the side menu now stays visible on phones too). Grids that set their

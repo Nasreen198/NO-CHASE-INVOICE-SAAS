@@ -334,11 +334,13 @@ function Integrations() {
   return (
     <Panel>
       <PanelTitle>Integrations</PanelTitle>
-      <ul className="flex flex-col">
+      <p className="-mt-1 mb-3 max-w-3xl text-[12.5px] text-muted">The mailbox and accounting connections only read: NoChase never sends from your mailbox or changes your books. Status, the last sync, problems and history are on each card.</p>
+      {/* Phase B: one card per integration (the cards keep their own content and actions) */}
+      <ul className="grid gap-2.5 lg:grid-cols-2 [&>li]:!rounded-xl [&>li]:!border [&>li]:!border-edge [&>li]:!bg-raised [&>li]:!px-4 [&>li]:!py-3.5">
         <MailboxCard />
         <AccountingCard />
         {items.map((i) => (
-          <li key={i.name} className="flex flex-wrap items-center justify-between gap-3 border-t border-line py-3 first:border-t-0">
+          <li key={i.name} className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 max-w-xl"><p className="text-[13px] font-semibold">{i.name}</p><p className="text-[12px] text-muted">{i.what}</p></div>
             {i.state}
           </li>

@@ -12,6 +12,7 @@ import { lineTotal, minorToInput, priceMinor, quantityMilli, rateHundredths, tax
 import { todayIn } from "./Invoices";
 import { DIAL_CODES, defaultDialIso, EMAIL_OK, toE164 } from "../lib/dialCodes";
 import { COMMON_SERVICES, SERVICE_GROUPS } from "../lib/serviceCatalog";
+import { AiInvoiceDraft, type DraftAnswer } from "../components/AiInvoiceDraft";
 
 const selectClass = fieldClass;
 const areaClass = fieldClass;
@@ -101,6 +102,33 @@ export function InvoiceForm() {
   }, [lines, rate, exp]);
 
   const wide = useMedia("(min-width: 1280px)");
+  // Phase B: fields the AI suggestion asks the person to confirm, outlined until they change them
+  const [aiCheck, setAiCheck] = useState<Set<string>>(new Set());
+  const ai = (k: string) => ({ "data-ai": k, "data-ai-check": aiCheck.has(k) ? "true" : undefined });
+  function applyAi({ fields: f, needs_confirmation }: DraftAnswer) {
+    const match = f.client_name ? clients?.find((c) => c.name.trim().toLowerCase() === f.client_name!.trim().toLowerCase()) : undefined;
+    if (match) { setClientMode("existing"); setCustomerId(match.id); }
+    else if (f.client_name || f.contact_name || f.email || f.phone) {
+      setClientMode("new");
+      // a +E.164 number goes back into the country list and the number box (the longest matching code wins)
+      let dial = nc.dial, phone = nc.phone;
+      if (f.phone) {
+        const hit = DIAL_CODES.filter((d) => f.phone!.startsWith(`+${d.dial}`)).sort((a, b) => b.dial.length - a.dial.length);
+        const pick = hit.find((d) => d.iso === nc.dial && d.dial === hit[0]!.dial) ?? hit[0];
+        if (pick) { dial = pick.iso; phone = f.phone.slice(pick.dial.length + 1); }
+      }
+      setNc({ ...nc, name: f.client_name ?? nc.name, contact_name: f.contact_name ?? nc.contact_name, email: f.email ?? nc.email, dial, phone });
+    }
+    if (f.currency && currencies().some((c) => c.code === f.currency)) setCurrency(f.currency);
+    if (f.issue_date) setIssueDate(f.issue_date);
+    if (f.due_date) { setDueMode("date"); setDueDate(f.due_date); }
+    else if (f.terms_days !== null) { setDueMode("terms"); setTerms(String(f.terms_days)); }
+    if (f.po_number) setPo(f.po_number);
+    if (f.notes) setNotes(f.notes);
+    if (f.lines.length) setLines(f.lines.map((l) => ({ description: l.description ?? "", quantity: l.quantity ?? "", unit_price: l.unit_price ?? "" })));
+    // which box each name stands for: a matched client is in the list, so its name needs no check there
+    setAiCheck(new Set(needs_confirmation.map((k) => (k === "client_name" && match ? "" : k)).filter(Boolean)));
+  }
   const due = dueMode === "terms" ? (/^\d{1,3}$/.test(terms) && Number(terms) <= 365 ? plusDays(issueDate, Number(terms)) : "") : dueDate;
   const clientName = clientMode === "existing" ? clients?.find((c) => c.id === customerId)?.name ?? "" : nc.name.trim();
   // what still stops saving, in plain words (the API checks all of it again)
@@ -152,8 +180,12 @@ export function InvoiceForm() {
   if (!loaded) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading invoice…</p></Panel>;
 
   return (
-    <form onSubmit={submit} className="grid items-start gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]" aria-label={editing ? "Edit draft invoice" : "New invoice"}>
+    <form onSubmit={submit} onChangeCapture={(e) => {
+      const k = (e.target as HTMLElement).getAttribute("data-ai");
+      if (k && aiCheck.has(k)) setAiCheck((s) => { const n = new Set(s); n.delete(k); return n; });
+    }} className="grid items-start gap-2.5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,400px)]" aria-label={editing ? "Edit draft invoice" : "New invoice"}>
       <div className="flex min-w-0 flex-col gap-2.5">
+      {!editing ? <AiInvoiceDraft onApply={applyAi} /> : null}
       <Panel>
         <Link to={editing ? `/invoices/${id}` : "/invoices"} className="mb-3 inline-flex items-center gap-1.5 text-[12px] text-muted hover:text-ink"><ArrowLeft size={14} /> {editing ? "Back to the invoice" : "Invoices"}</Link>
         <PanelTitle aside="Saved as a draft until you issue it">{editing ? `Edit draft ${number}` : "New invoice"}</PanelTitle>
@@ -166,26 +198,26 @@ export function InvoiceForm() {
               <label className="flex min-h-11 items-center gap-2"><input type="radio" name="clientMode" checked={clientMode === "new"} onChange={() => setClientMode("new")} /> New client</label>
             </div>
             {clientMode === "existing" ? (
-              <select aria-label="Client" className={selectClass} value={customerId} onChange={(e) => setCustomerId(e.target.value)} required>
+              <select aria-label="Client" {...ai("client_name")} className={selectClass} value={customerId} onChange={(e) => setCustomerId(e.target.value)} required>
                 <option value="">{clients === null ? "Loading clients…" : "Choose a client"}</option>
                 {clients?.map((c) => <option key={c.id} value={c.id}>{c.name}{c.email ? ` (${c.email})` : ""}</option>)}
               </select>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
                 {/* D72 (Nasreen, 2026-11-30): company, the person, a phone (WhatsApp later) and an email are all needed */}
-                <Field label="Client company" htmlFor="nc-name"><Input id="nc-name" required maxLength={200} autoComplete="organization" value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} /></Field>
-                <Field label="Client name" htmlFor="nc-contact" hint="The person you deal with."><Input id="nc-contact" required maxLength={200} autoComplete="name" value={nc.contact_name} onChange={(e) => setNc({ ...nc, contact_name: e.target.value })} /></Field>
+                <Field label="Client company" htmlFor="nc-name"><Input id="nc-name" {...ai("client_name")} required maxLength={200} autoComplete="organization" value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} /></Field>
+                <Field label="Client name" htmlFor="nc-contact" hint="The person you deal with."><Input id="nc-contact" {...ai("contact_name")} required maxLength={200} autoComplete="name" value={nc.contact_name} onChange={(e) => setNc({ ...nc, contact_name: e.target.value })} /></Field>
                 <Field label="Contact number" htmlFor="nc-phone" hint="Used for WhatsApp later.">
                   <div className="flex gap-2">
                     <select aria-label="Country code" className={`${selectClass.replace("w-full ", "")} w-[112px] shrink-0 sm:w-[150px]`} value={nc.dial} onChange={(e) => setNc({ ...nc, dial: e.target.value })}>
                       {DIAL_CODES.map((d) => <option key={d.iso} value={d.iso}>+{d.dial} {d.name}</option>)}
                     </select>
-                    <Input id="nc-phone" className="min-w-0 flex-1" required type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} placeholder="98765 43210" value={nc.phone}
+                    <Input id="nc-phone" {...ai("phone")} className="min-w-0 flex-1" required type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} placeholder="98765 43210" value={nc.phone}
                       aria-invalid={nc.phone !== "" && !toE164(nc.dial, nc.phone)} onChange={(e) => setNc({ ...nc, phone: e.target.value })} />
                   </div>
                 </Field>
                 <Field label="Email" htmlFor="nc-email" hint="Reminders go here (test inboxes only in the demo).">
-                  <Input id="nc-email" type="email" required maxLength={254} autoComplete="email" value={nc.email}
+                  <Input id="nc-email" {...ai("email")} type="email" required maxLength={254} autoComplete="email" value={nc.email}
                     aria-invalid={nc.email !== "" && !EMAIL_OK.test(nc.email.trim())} aria-describedby={nc.email !== "" && !EMAIL_OK.test(nc.email.trim()) ? "nc-email-bad" : undefined}
                     onChange={(e) => setNc({ ...nc, email: e.target.value })} />
                   {nc.email !== "" && !EMAIL_OK.test(nc.email.trim()) ? <span id="nc-email-bad" className="text-[11.5px] font-semibold text-accent2">Check the email, like name@company.com</span> : null}
@@ -202,23 +234,23 @@ export function InvoiceForm() {
             <Input id="inv-number" maxLength={40} pattern="[A-Za-z0-9\/_.\-]{1,40}" value={number} onChange={(e) => setNumber(e.target.value)} />
           </Field>
           <Field label="Currency" htmlFor="inv-currency">
-            <select id="inv-currency" className={selectClass} value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            <select id="inv-currency" {...ai("currency")} className={selectClass} value={currency} onChange={(e) => setCurrency(e.target.value)}>
               {currencies().map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
             </select>
           </Field>
-          <Field label="Issue date" htmlFor="inv-issue"><Input id="inv-issue" type="date" required value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></Field>
+          <Field label="Issue date" htmlFor="inv-issue"><Input id="inv-issue" {...ai("issue_date")} type="date" required value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></Field>
           <fieldset className="flex flex-col gap-1.5">
             <legend className="mb-1.5 text-xs font-medium text-muted">Due</legend>
             <div className="flex flex-wrap items-center gap-3 text-[13px]">
               <label className="flex min-h-11 items-center gap-2"><input type="radio" name="dueMode" checked={dueMode === "terms"} onChange={() => setDueMode("terms")} /> In</label>
-              <Input aria-label="Payment terms in days" type="number" min={0} max={365} className="w-20" value={terms} disabled={dueMode !== "terms"} required={dueMode === "terms"} onChange={(e) => setTerms(e.target.value)} />
+              <Input aria-label="Payment terms in days" {...ai("terms_days")} type="number" min={0} max={365} className="w-20" value={terms} disabled={dueMode !== "terms"} required={dueMode === "terms"} onChange={(e) => setTerms(e.target.value)} />
               <span>days</span>
               <label className="flex min-h-11 items-center gap-2"><input type="radio" name="dueMode" checked={dueMode === "date"} onChange={() => setDueMode("date")} /> On</label>
-              <Input aria-label="Due date" type="date" className="w-auto" value={dueDate} disabled={dueMode !== "date"} required={dueMode === "date"} onChange={(e) => setDueDate(e.target.value)} />
+              <Input aria-label="Due date" {...ai("due_date")} type="date" className="w-auto" value={dueDate} disabled={dueMode !== "date"} required={dueMode === "date"} onChange={(e) => setDueDate(e.target.value)} />
             </div>
             {dueMode === "terms" && due ? <p className="num text-[11.5px] text-muted">Due on {due}</p> : null}
           </fieldset>
-          <Field label="PO number (optional)" htmlFor="inv-po"><Input id="inv-po" maxLength={100} value={po} onChange={(e) => setPo(e.target.value)} /></Field>
+          <Field label="PO number (optional)" htmlFor="inv-po"><Input id="inv-po" {...ai("po_number")} maxLength={100} value={po} onChange={(e) => setPo(e.target.value)} /></Field>
           </div>
           </Section>
         </div>
@@ -237,7 +269,7 @@ export function InvoiceForm() {
                   const typed = l.other || (l.description !== "" && !list.includes(l.description));
                   return (
                     <div className="flex flex-col gap-1.5">
-                      <select id={`l-d-${i}`} className={selectClass} value={typed ? OTHER : l.description} required
+                      <select id={`l-d-${i}`} {...ai(`lines[${i}].description`)} className={selectClass} value={typed ? OTHER : l.description} required
                         onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? (e.target.value === OTHER ? { ...x, other: true, description: list.includes(x.description) ? "" : x.description } : { ...x, other: false, description: e.target.value }) : x)))}>
                         <option value="">Choose a service</option>
                         {mine.length ? <optgroup label="Your services">{mine.map((s) => <option key={s} value={s}>{s}</option>)}</optgroup> : null}
@@ -253,12 +285,12 @@ export function InvoiceForm() {
                 })()}
               </Field>
               <div className="self-end sm:order-last">
-                <button type="button" aria-label={`Remove item ${i + 1}`} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}
+                <button type="button" aria-label={`Remove item ${i + 1}`} disabled={lines.length === 1} onClick={() => { setLines((ls) => ls.filter((_, j) => j !== i)); setAiCheck((s) => new Set([...s].filter((k) => !k.startsWith("lines[")))); }}
                   className="grid h-10 w-10 place-items-center rounded-lg text-muted hover:bg-card2 hover:text-ink disabled:opacity-40"><Trash2 size={16} /></button>
               </div>
               <div className="col-span-2 grid grid-cols-[72px_minmax(0,1fr)_minmax(0,1fr)] gap-2 sm:contents">
-                <Field label="Quantity" htmlFor={`l-q-${i}`}><Input id={`l-q-${i}`} aria-label={`Item ${i + 1}: Quantity`} inputMode="decimal" required value={l.quantity} aria-invalid={quantityMilli(l.quantity) === null} onChange={(e) => setLine(i, "quantity", e.target.value)} /></Field>
-                <Field label="Price each" htmlFor={`l-p-${i}`}><Input id={`l-p-${i}`} aria-label={`Item ${i + 1}: Price each`} inputMode="decimal" required placeholder={exp === 0 ? "1500" : exp === 3 ? "12.345" : "150.00"} value={l.unit_price} aria-invalid={l.unit_price !== "" && priceMinor(l.unit_price, exp) === null} onChange={(e) => setLine(i, "unit_price", e.target.value)} /></Field>
+                <Field label="Quantity" htmlFor={`l-q-${i}`}><Input id={`l-q-${i}`} {...ai(`lines[${i}].quantity`)} aria-label={`Item ${i + 1}: Quantity`} inputMode="decimal" required value={l.quantity} aria-invalid={quantityMilli(l.quantity) === null} onChange={(e) => setLine(i, "quantity", e.target.value)} /></Field>
+                <Field label="Price each" htmlFor={`l-p-${i}`}><Input id={`l-p-${i}`} {...ai(`lines[${i}].unit_price`)} aria-label={`Item ${i + 1}: Price each`} inputMode="decimal" required placeholder={exp === 0 ? "1500" : exp === 3 ? "12.345" : "150.00"} value={l.unit_price} aria-invalid={l.unit_price !== "" && priceMinor(l.unit_price, exp) === null} onChange={(e) => setLine(i, "unit_price", e.target.value)} /></Field>
                 <div className="flex flex-col gap-1.5"><span className="text-xs font-medium text-muted">Amount</span><span className="py-2 text-right text-[13px] tabular-nums">{calc.each[i] != null ? money(calc.each[i]!) : "–"}</span></div>
               </div>
             </li>
@@ -272,7 +304,7 @@ export function InvoiceForm() {
         <Section title="4. Tax, totals and notes">
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_280px]">
           <Field label="Notes on the invoice (optional)" htmlFor="inv-notes" hint="Printed on the invoice, e.g. what the work covered.">
-            <textarea id="inv-notes" rows={3} maxLength={2000} className={areaClass} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea id="inv-notes" {...ai("notes")} rows={3} maxLength={2000} className={areaClass} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Field>
           <dl className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 self-start text-[13px] tabular-nums">
             <dt className="text-muted">Subtotal</dt><dd className="text-right">{calc.ok ? money(calc.subtotal) : "–"}</dd>
