@@ -164,7 +164,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   // Plugins are awaited BEFORE routes are declared, so per-route rate limits attach (finding V1-04).
-  await app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PATCH"] });
+  // DELETE is used by the web app (disconnect the mailbox or accounting tool, remove a service, discard a draft
+  // invoice): without it the browser's preflight refuses those calls (security review 2026-12, S-02).
+  await app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PATCH", "DELETE"] });
   await app.register(rateLimit, {
     global: true,
     max: deps.rateLimitPerMinute ?? 300,
@@ -196,6 +198,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "no-referrer");
     reply.header("Cache-Control", "no-store");
+    // The API serves JSON and CSV only: nothing in a response may run, load or be framed (security review 2026-12).
+    reply.header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    reply.header("X-Frame-Options", "DENY");
     return payload;
   });
 

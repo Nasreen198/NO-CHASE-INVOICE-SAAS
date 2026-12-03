@@ -3,12 +3,14 @@
  * Runs against the TEST project (apps/api/.env.test). Synthetic data only.
  */
 import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
 import { createUser, localStack, ownerPool } from "./local.js";
+
+vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 }); // the shared remote test database is slow; same budget as the M5–M10 files
 
 const file = (n: string) => readFileSync(new URL(`../../../fixtures/demo/${n}`, import.meta.url), "utf8");
 let app: FastifyInstance;

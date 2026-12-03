@@ -187,7 +187,7 @@ describe("M11-T02..T05: syncing the books", () => {
     expect(j).toMatchObject({ invoices_updated: 1, invoices_voided: 1, payments_recorded: 2 }); // 1040 changed; 1038 paid; 1037 taken back
     const a = await invoice("1038");
     expect(a).toMatchObject({ lifecycle: "settled", balance_minor: "0" });
-    expect((await owner.query("select max(paid_on)::text d from payments where invoice_id = $1", [a.id])).rows[0].d <= new Date().toISOString().slice(0, 10)).toBe(true);
+    expect((await owner.query("select max(paid_on)::text d from payments where invoice_id = $1", [a.id])).rows[0].d <= new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })).toBe(true); // the business's own today
     expect(await invoice("1040")).toMatchObject({ total_minor: "400000", due_date: "2026-12-20" });
     expect(await invoice("1039")).toMatchObject({ lifecycle: "void" });
     const s = await invoice("1037");
