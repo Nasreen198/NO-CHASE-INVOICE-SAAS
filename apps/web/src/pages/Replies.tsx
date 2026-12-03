@@ -6,6 +6,7 @@ import { NewClientEmails, useMailboxKind } from "../components/Mailbox";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll, useRefresh } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
+import { cn } from "../lib/cn";
 import { api, gmailSearchUrl, REPLY_LABEL, type ClientReply, type ReplyAction, type ReplyCategory } from "../lib/api";
 
 const selectClass = fieldClass;
@@ -13,6 +14,13 @@ const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateS
 const LIMIT = 100;
 /** Pill tone: a warning where chasing stops for a reason to look at; neutral otherwise (nothing here is "done"). */
 const TONE: Partial<Record<ReplyCategory, "warn" | "neutral">> = { dispute: "warn", opt_out: "warn" };
+
+/** Phase B: the categories in three plain groups, for the filter chips. */
+const GROUPS: Array<[string, ReplyCategory[]]> = [
+  ["About paying", ["payment_claimed", "promise", "more_time"]],
+  ["Chasing stops", ["dispute", "missing_po", "opt_out"]],
+  ["Needs an answer", ["question", "other"]],
+];
 
 interface Client { id: string; name: string; email: string | null; invoices: Array<{ id: string; number: string }> }
 
@@ -33,6 +41,15 @@ function GmailLink({ email, numbers, who }: { email: string | null; numbers: str
  * ("Open in Gmail") and records here what the client said. NoChase then takes the next step (hold, promise, dispute,
  * opt-out, or a task for a person) and stops chasing where it should.
  */
+function Chip({ on, onClick, label, n }: { on: boolean; onClick: () => void; label: string; n: number }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick}
+      className={cn("inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] transition-colors", on ? "border-ink bg-ink font-semibold text-panel" : "border-edge text-muted hover:border-muted hover:text-ink")}>
+      {label}<span className={cn("num rounded-full px-1.5 text-[10.5px] font-semibold", on ? "bg-panel/20" : "bg-card2")}>{n}</span>
+    </button>
+  );
+}
+
 export function Replies() {
   const { me } = useAuth();
   const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
@@ -58,6 +75,13 @@ export function Replies() {
   useEffect(() => { if (recording && !clients) loadClients(); }, [recording, clients, loadClients]);
   const client = useMemo(() => clients?.find((c) => c.id === clientId) ?? null, [clients, clientId]);
   const close = () => { setRecording(false); setClientId(""); };
+  const [only, setOnly] = useState<ReplyCategory | "">("");
+  const counts = useMemo(() => {
+    const m = new Map<ReplyCategory, number>();
+    for (const r of replies ?? []) m.set(r.category, (m.get(r.category) ?? 0) + 1);
+    return m;
+  }, [replies]);
+  const shown = only ? replies?.filter((r) => r.category === only) ?? null : replies;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -102,11 +126,28 @@ export function Replies() {
           </div>
         ) : null}
 
+        <p className="mb-3 rounded-lg border border-edge bg-card px-3 py-2 text-[12px] text-muted">
+          <b className="font-semibold text-ink">A message never marks an invoice paid.</b> "Says they paid" puts the invoice on hold while you check;
+          it's paid only when a payment is recorded or imported.
+        </p>
+        {replies?.length ? (
+          <div className="mb-3 flex flex-col gap-2" role="group" aria-label="Show replies of one kind">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Chip on={only === ""} onClick={() => setOnly("")} label="All" n={replies.length} />
+            </div>
+            {GROUPS.map(([g, cats]) => cats.some((c) => counts.get(c)) ? (
+              <div key={g} className="flex flex-wrap items-center gap-1.5">
+                <span className="w-[120px] shrink-0 text-[11px] font-semibold uppercase tracking-wide text-dim">{g}</span>
+                {cats.filter((c) => counts.get(c)).map((c) => <Chip key={c} on={only === c} onClick={() => setOnly(only === c ? "" : c)} label={REPLY_LABEL[c]} n={counts.get(c) ?? 0} />)}
+              </div>
+            ) : null)}
+          </div>
+        ) : null}
         {!replies && !error ? <SkeletonRows rows={4} label="Loading replies…" /> : null}
         {replies && !replies.length ? <EmptyState icon={<MessageSquare size={18} />} title="No replies recorded yet">When a client answers a reminder, record what they said here.</EmptyState> : null}
-        {replies?.length ? (
-          <ul className="divide-y divide-line text-[13px]">
-            {replies.map((r) => (
+        {shown?.length ? (
+          <ul className="divide-y divide-line text-[13px]" aria-label={only ? `Replies: ${REPLY_LABEL[only]}` : "Replies"}>
+            {shown.map((r) => (
               <li key={r.id} className="grid gap-1 py-2.5 sm:grid-cols-[1fr_auto] sm:items-start">
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-2">

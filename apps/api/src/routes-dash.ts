@@ -42,7 +42,8 @@ export const RECEIVED_DAYS = 90;
 export const HISTORY_MAX_DAYS = 365;
 
 /** The dashboard's date-range control (D77): last 7 / 30 / 90 days, or this month so far. */
-export const RANGES = ["7d", "30d", "90d", "month"] as const;
+/** Phase B: 180d (6 months) still fits the history limit: 180 days plus the 180 before = 360 <= 365. */
+export const RANGES = ["7d", "30d", "90d", "180d", "month"] as const;
 export type RangeKey = (typeof RANGES)[number];
 export interface Period { key: RangeKey; from: string; to: string; days: number; previous_from: string; previous_to: string }
 

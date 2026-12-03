@@ -5,8 +5,72 @@ import { ArrowLeft, MailCheck } from "lucide-react";
 import { AiWording } from "../components/AiHelp";
 import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
-import { api, ApiError, type Draft } from "../lib/api";
+import { api, ApiError, pgTime, REPLY_LABEL, type Draft, type ReplyCategory } from "../lib/api";
 import { formatMoney } from "../lib/money";
+
+/** What to do with a draft in each state (Phase B; approval is never skipped). */
+const NEXT: Record<Draft["status"], string> = {
+  draft: "Read the message, change it if you like, then approve it. Sending is a separate step.",
+  blocked: "Fix what blocks it (shown here), then approve it.",
+  approved: "Check it once more, then press Send.",
+  queued: "Nothing for now: it sends when the waiting reason clears.",
+  failed: "Fix the problem shown, then approve and send again.",
+  sent: "Nothing: it was sent. Replies go under Replies.",
+  cancelled: "Nothing: this draft was cancelled.",
+};
+
+interface ClientHistory {
+  reminders: Array<{ id: string; status: string; subject: string; created_at: string; sent_at: string | null; invoice_numbers: string[] }>;
+  replies: Array<{ id: string; category: ReplyCategory; received_on: string; note: string | null; invoice_numbers: string[] }>;
+}
+/** Phase B: the client's earlier reminders and replies, so the reviewer sees what happened before (read-only). */
+function BeforeThis({ customerId, draftId }: { customerId: string; draftId: string }) {
+  const [h, setH] = useState<ClientHistory | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api<ClientHistory>(`/clients/${encodeURIComponent(customerId)}`).then(setH).catch((e) => setError(e instanceof Error ? e.message : "Could not load the history"));
+  }, [customerId]);
+  const day = (at: string) => { try { return pgTime(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); } catch { return at; } };
+  const earlier = h?.reminders.filter((r) => r.id !== draftId).slice(0, 5) ?? [];
+  const replies = h?.replies.slice(0, 5) ?? [];
+  return (
+    <Panel>
+      <PanelTitle aside={<Link to={`/clients/${customerId}`} className="text-accent2 underline">Client page</Link>}>Before this</PanelTitle>
+      {error ? <ErrorNote>{error}</ErrorNote> : null}
+      {!h && !error ? <SkeletonRows rows={3} label="Loading earlier reminders and replies…" /> : null}
+      {h ? (
+        <div className="grid gap-4 text-[12.5px] md:grid-cols-2">
+          <section aria-labelledby="bt-rem">
+            <h3 id="bt-rem" className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-dim">Earlier reminders</h3>
+            {earlier.length ? (
+              <ul className="divide-y divide-line">
+                {earlier.map((r) => (
+                  <li key={r.id} className="py-1.5">
+                    <Link to={`/approvals/${r.id}`} className="font-medium hover:text-accent2">{r.subject}</Link>
+                    <span className="block text-muted">{r.status === "sent" && r.sent_at ? `Sent ${day(r.sent_at)}` : `${r.status[0]!.toUpperCase()}${r.status.slice(1)}, ${day(r.created_at)}`}{r.invoice_numbers.length ? ` · ${r.invoice_numbers.join(", ")}` : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-muted">None: this is the first reminder.</p>}
+          </section>
+          <section aria-labelledby="bt-rep">
+            <h3 id="bt-rep" className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-dim">Replies from the client</h3>
+            {replies.length ? (
+              <ul className="divide-y divide-line">
+                {replies.map((r) => (
+                  <li key={r.id} className="py-1.5">
+                    <span className="flex flex-wrap items-center gap-2"><Pill tone={r.category === "dispute" || r.category === "opt_out" ? "warn" : "neutral"}>{REPLY_LABEL[r.category] ?? r.category}</Pill><span className="text-dim">{day(r.received_on)}</span></span>
+                    {r.note ? <span className="mt-0.5 block">{r.note}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-muted">No replies recorded.</p>}
+          </section>
+        </div>
+      ) : null}
+    </Panel>
+  );
+}
 
 /** Status as words (never colour alone). */
 function DraftStatus({ d }: { d: Draft }) {
@@ -186,6 +250,7 @@ export function DraftReview() {
           </div>
           <DraftStatus d={d} />
         </div>
+        <p className="mt-2 text-[12.5px]"><b className="font-semibold">Next: </b><span className="text-muted">{NEXT[d.status]}</span></p>
         {d.status === "cancelled" ? (
           <p className="mt-3 rounded-lg bg-card px-3 py-2 text-[12.5px]">
             This draft was cancelled: {d.block_reason}.{" "}
@@ -235,6 +300,8 @@ export function DraftReview() {
         </div>
         <p className="mt-2 text-[12.5px]">Total: {d.facts_snapshot.totals.map((t) => formatMoney(t.balance_minor, t.currency, t.exponent)).join(" and ")} <span className="text-dim">(each currency on its own)</span></p>
       </Panel>
+
+      <BeforeThis customerId={d.customer_id} draftId={d.id} />
 
       <Panel>
         <PanelTitle aside={d.template_label}>Message</PanelTitle>

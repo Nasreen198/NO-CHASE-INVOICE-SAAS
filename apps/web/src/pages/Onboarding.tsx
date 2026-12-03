@@ -4,6 +4,7 @@ import { Button, ErrorNote, Field, fieldClass, Input } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { browserTimeZone, currencies, timeZones } from "../lib/locale";
 import { useAuth } from "../auth/AuthProvider";
+import { DIAL_CODES, defaultDialIso, toE164 } from "../lib/dialCodes";
 
 const selectClass = fieldClass;
 
@@ -16,18 +17,27 @@ export function Onboarding() {
   const [timeZone, setTimeZone] = useState(browserTimeZone());
   const [currency, setCurrency] = useState("USD");
   const [replyTo, setReplyTo] = useState(me?.user.email ?? "");
+  // Phase B: the business's contact number (optional; the same rule as Settings, sent as phone_e164)
+  const [dial, setDial] = useState(defaultDialIso("USD"));
+  const [dialTouched, setDialTouched] = useState(false);
+  const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    setBusy(true);
     setError(null);
+    let phoneE164: string | null = null;
+    if (phone.trim()) {
+      phoneE164 = toE164(dial, phone);
+      if (!phoneE164) { setError("Check the contact number: type it without the country code and choose the code from the list."); return; }
+    }
+    setBusy(true);
     try {
       await api("/businesses", {
         method: "POST",
-        body: { name: name.trim(), time_zone: timeZone, home_currency: currency, reply_to_email: replyTo.trim() || null },
+        body: { name: name.trim(), time_zone: timeZone, home_currency: currency, reply_to_email: replyTo.trim() || null, ...(phoneE164 ? { phone_e164: phoneE164 } : {}) },
       });
       await refreshMe();
     } catch (err) {
@@ -52,12 +62,21 @@ export function Onboarding() {
             </select>
           </Field>
           <Field label="Home currency" htmlFor="cur" hint="Headline totals use this currency. Invoices in other currencies keep their own amounts.">
-            <select id="cur" value={currency} onChange={(e) => setCurrency(e.target.value)} className={selectClass}>
+            <select id="cur" value={currency} onChange={(e) => { setCurrency(e.target.value); if (!dialTouched) setDial(defaultDialIso(e.target.value)); }} className={selectClass}>
               {currencyList.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
             </select>
           </Field>
           <Field label="Accounts email" htmlFor="reply" hint="Clients' replies to reminders arrive here, and it's printed on your invoices.">
             <Input id="reply" type="email" value={replyTo} onChange={(e) => setReplyTo(e.target.value)} />
+          </Field>
+          <Field label="Contact number (optional)" htmlFor="bphone" hint="Printed on your invoices. Type it without the country code; you can add or change it later in Settings.">
+            <div className="flex gap-2">
+              <select aria-label="Country code" className={`${selectClass.replace("w-full ", "")} w-[112px] shrink-0 sm:w-[150px]`} value={dial} onChange={(e) => { setDial(e.target.value); setDialTouched(true); }}>
+                {DIAL_CODES.map((d) => <option key={d.iso} value={d.iso}>+{d.dial} {d.name}</option>)}
+              </select>
+              <Input id="bphone" className="min-w-0 flex-1" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={20} placeholder="98765 43210" value={phone}
+                aria-invalid={phone.trim() !== "" && !toE164(dial, phone)} onChange={(e) => setPhone(e.target.value)} />
+            </div>
           </Field>
           {error ? <ErrorNote>{error}</ErrorNote> : null}
           <div className="flex items-center justify-between gap-2">

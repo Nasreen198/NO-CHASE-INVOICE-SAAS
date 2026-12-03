@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Download, FileText } from "lucide-react";
 import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows, useMedia } from "../components/ui";
@@ -23,6 +23,16 @@ export function todayIn(timeZone: string | undefined): string {
   }
 }
 const PAGE = 100;
+
+/** Phase B: orders for the loaded rows (the API returns them by due date). Balances are compared within one currency. */
+const SORTS = {
+  due: { label: "Due date, oldest first", cmp: (a: InvoiceRow, b: InvoiceRow) => (a.due_date ?? "9999").localeCompare(b.due_date ?? "9999") },
+  due_desc: { label: "Due date, newest first", cmp: (a: InvoiceRow, b: InvoiceRow) => (b.due_date ?? "0000").localeCompare(a.due_date ?? "0000") },
+  balance: { label: "Balance, highest first (by currency)", cmp: (a: InvoiceRow, b: InvoiceRow) => a.currency.localeCompare(b.currency) || (BigInt(b.balance_minor) > BigInt(a.balance_minor) ? 1 : BigInt(b.balance_minor) < BigInt(a.balance_minor) ? -1 : 0) },
+  client: { label: "Client, A to Z", cmp: (a: InvoiceRow, b: InvoiceRow) => a.customer_name.localeCompare(b.customer_name) || (a.due_date ?? "").localeCompare(b.due_date ?? "") },
+  number: { label: "Invoice number", cmp: (a: InvoiceRow, b: InvoiceRow) => a.invoice_number.localeCompare(b.invoice_number, undefined, { numeric: true }) },
+} as const;
+type SortKey = keyof typeof SORTS;
 
 /** FR-04: record a payment, credit note or reversal against one invoice. */
 export function PaymentForm({ invoice, onDone, onCancel }: { invoice: InvoiceListItem; onDone: (msg: string) => void; onCancel: () => void }) {
@@ -99,6 +109,16 @@ export function Invoices() {
   const [shown, setShown] = useState(PAGE);
   const latest = useRef(0);
   const wide = useMedia("(min-width: 1280px)");
+  const [dueFrom, setDueFrom] = useState("");
+  const [dueTo, setDueTo] = useState("");
+  const [sort, setSort] = useState<SortKey>("due");
+  const narrowed = Boolean(dueFrom || dueTo);
+  // due-date filters and the order work on the rows loaded (up to 500); the page says so when not all are loaded
+  const rows = useMemo(() => {
+    if (!items) return null;
+    const kept = items.filter((i) => (!dueFrom || (i.due_date !== null && i.due_date >= dueFrom)) && (!dueTo || (i.due_date !== null && i.due_date <= dueTo)));
+    return [...kept].sort(SORTS[sort].cmp);
+  }, [items, dueFrom, dueTo, sort]);
 
   // Only the newest request may update the list, so slow answers can't overwrite newer ones (V2-17).
   const load = useCallback(async () => {
@@ -128,7 +148,7 @@ export function Invoices() {
   return (
     <Panel>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1"><PanelTitle aside={items ? `${items.length} of ${total}` : undefined}>Invoices</PanelTitle></div>
+        <div className="min-w-0 flex-1"><PanelTitle aside={rows ? `${rows.length} of ${total}` : undefined}>Invoices</PanelTitle></div>
         {canWrite ? <Link to="/invoices/new" className="mb-3 rounded-lg bg-ink px-3 py-1.5 text-[12px] font-semibold text-panel hover:opacity-90">New invoice</Link> : null}
       </div>
       <div className="mb-3 flex flex-wrap items-end gap-2.5">
@@ -146,19 +166,36 @@ export function Invoices() {
             </select>
           </Field>
         </div>
+        <div className="w-[150px]">
+          <Field label="Due from" htmlFor="inv-from"><Input id="inv-from" type="date" value={dueFrom} max={dueTo || undefined} onChange={(e) => setDueFrom(e.target.value)} /></Field>
+        </div>
+        <div className="w-[150px]">
+          <Field label="Due to" htmlFor="inv-to"><Input id="inv-to" type="date" value={dueTo} min={dueFrom || undefined} onChange={(e) => setDueTo(e.target.value)} /></Field>
+        </div>
+        <div className="w-[230px] max-sm:w-full">
+          <Field label="Sort by" htmlFor="inv-sort">
+            <select id="inv-sort" className={selectClass} value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+              {(Object.keys(SORTS) as SortKey[]).map((k) => <option key={k} value={k}>{SORTS[k].label}</option>)}
+            </select>
+          </Field>
+        </div>
+        {narrowed ? <Button variant="ghost" onClick={() => { setDueFrom(""); setDueTo(""); }}>Clear dates</Button> : null}
         <Button variant="ghost" onClick={() => download("/invoices/export.csv", "nochase-invoices.csv").catch((e) => setError(e.message))}><Download size={15} /> Export CSV</Button>
       </div>
       {loading && !items && !error ? <SkeletonRows rows={6} label="Loading invoices…" /> : null}
       {notice ? <p role="status" className="mb-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">{notice}</p> : null}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {items && items.length === 0 ? (
-        q || status ? <EmptyState icon={<FileText size={18} />} title="No invoices match">Try another search or status.</EmptyState>
+      {items && items.length < total && (narrowed || sort !== "due") ? (
+        <p className="mb-2 text-[11.5px] text-dim">Due dates and the order apply to the {items.length} invoices loaded so far. Use Show more, or search, to include the other {total - items.length}.</p>
+      ) : null}
+      {rows && rows.length === 0 ? (
+        q || status || narrowed ? <EmptyState icon={<FileText size={18} />} title="No invoices match">Try another search, status or due dates.</EmptyState>
           : <EmptyState icon={<FileText size={18} />} title="No invoices yet" action={canWrite ? <Link to="/import" className="mt-1 text-[12.5px] font-semibold text-accent2 underline">Import a CSV to get started</Link> : undefined} />
       ) : null}
       {/* phones, tablets and small laptops: one card per invoice (D77); the full table from 1280 px */}
-      {items && items.length > 0 && !wide ? (
+      {rows && rows.length > 0 && !wide ? (
         <ul className={cn("grid gap-2 md:grid-cols-2", loading && "opacity-70")} aria-label="Invoices">
-          {items.map((i) => {
+          {rows.map((i) => {
             const received = (BigInt(i.paid_minor) - BigInt(i.reversed_minor)).toString();
             const issued = i.lifecycle === "open" || i.lifecycle === "settled";
             return (
@@ -187,7 +224,7 @@ export function Invoices() {
           })}
         </ul>
       ) : null}
-      {items && items.length > 0 && wide ? (
+      {rows && rows.length > 0 && wide ? (
         <div className={cn("relative overflow-x-auto", loading && "opacity-70")}>
           <table className="num w-full min-w-[900px] border-collapse text-left text-[12.5px]">
             <caption className="sr-only">Invoices with their balance in each invoice's own currency</caption>
@@ -205,7 +242,7 @@ export function Invoices() {
               </tr>
             </thead>
             <tbody>
-              {items.map((i) => {
+              {rows.map((i) => {
                 // FR-05: "received" is money paid (less reversals); credit notes are shown on their own.
                 const received = (BigInt(i.paid_minor) - BigInt(i.reversed_minor)).toString();
                 const issued = i.lifecycle === "open" || i.lifecycle === "settled";
