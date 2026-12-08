@@ -718,7 +718,7 @@ function RecentActivity({ recent, error, today, rangeWords, dim, onRetry }: { re
   ].sort((a, b) => b.sort.localeCompare(a.sort)).slice(0, 10) : null;
   return (
     <Panel className={cn("transition-opacity", dim && "opacity-60")}>
-      <PanelTitle aside={<Link to="/settings/audit" className="text-accent2 underline">Audit log</Link>}>Recent activity</PanelTitle>
+      <PanelTitle aside={<Link to="/settings/activity" className="text-accent2 underline">Activity log</Link>}>Recent activity</PanelTitle>
       {error ? <ErrorState message={`Couldn't load recent activity: ${error}`} onRetry={onRetry} />
         : !feed ? <SkeletonRows rows={4} label="Loading recent activity…" />
         : feed.length === 0 ? <EmptyState icon={<Clock3 size={18} />} title={`Nothing happened, ${rangeWords}`}>Payments, holds, promises and approvals show up here as they happen.</EmptyState>

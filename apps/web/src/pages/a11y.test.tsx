@@ -119,11 +119,11 @@ const clientDetail = { client: { id: "c1", name: "Harbor Logistics" }, today: "2
 const mailConn = { available: true, connection: { provider: "gmail", mailbox_email: "billing@lumen.example.com", status: "connected", connected_at: "2026-11-30 09:00:00+00", last_event_at: null } };
 const mailNew = { emails: [{ id: "mm1", customer_id: "c1", customer_name: "Acme Studio", from_email: "ap@acme.example.com", received_at: "2026-11-30 10:00:00+00", thread_id: "t1" }] };
 const clientEmails = { state: "ok", mailbox_email: "billing@lumen.example.com", emails: [{ id: "g1", threadId: "t1", from: "AP Team <ap@acme.example.com>", to: "billing@lumen.example.com", subject: "Re: invoice NC-1003", date: "2026-11-29T10:00:00Z", preview: "We will pay on Friday." }] };
-// M11: the accounting tool (sample data; nothing reaches Composio or QuickBooks)
-const booksConn = { available: ["quickbooks"], connection: { provider: "quickbooks", org_name: "Sandbox Company_US_1", status: "connected", connected_at: "2026-11-30 09:00:00+00" },
-  runs: [{ id: "s2", provider: "quickbooks", trigger: "manual", status: "partial", started_at: "2026-11-30 10:00:00+00", finished_at: "2026-11-30 10:00:05+00", customers_added: 2, invoices_added: 3, invoices_updated: 1, invoices_voided: 0, payments_recorded: 2,
+// M11: the accounting tool (sample data; nothing reaches Composio or Xero)
+const booksConn = { available: ["xero"], connection: { provider: "xero", org_name: "Demo Company (Global)", status: "connected", connected_at: "2026-11-30 09:00:00+00" },
+  runs: [{ id: "s2", provider: "xero", trigger: "manual", status: "partial", started_at: "2026-11-30 10:00:00+00", finished_at: "2026-11-30 10:00:05+00", customers_added: 2, invoices_added: 3, invoices_updated: 1, invoices_voided: 0, payments_recorded: 2,
     problems: [{ kind: "invoice", ref: "1041", reason: "No currency" }], error: null },
-    { id: "s1", provider: "quickbooks", trigger: "daily", status: "failed", started_at: "2026-11-29 01:30:00+00", finished_at: null, customers_added: 0, invoices_added: 0, invoices_updated: 0, invoices_voided: 0, payments_recorded: 0, problems: [], error: "QuickBooks answered 500" }] };
+    { id: "s1", provider: "xero", trigger: "daily", status: "failed", started_at: "2026-11-29 01:30:00+00", finished_at: null, customers_added: 0, invoices_added: 0, invoices_updated: 0, invoices_voided: 0, payments_recorded: 0, problems: [], error: "Xero answered 500" }] };
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
@@ -323,27 +323,57 @@ describe("M1-T13 accessibility (axe-core)", () => {
     localStorage.removeItem("nochase-nav-folded");
   });
 
-  // 2026-12-08: the menu in groups; Activity Log and Xero are Settings sections, so only one entry is lit at a time
-  it("side menu: groups, links, the lit entry, and no Import section", async () => {
+  // 2026-12-08: the menu in groups; Xero has its own page, the Activity log is in Settings, Settings sits right above Log out
+  it("side menu: groups, links, the lit entry, Settings above Log out, and no Import or Activity entry", async () => {
     const at = (path: string) => render(inShell(<p>page</p>, path));
-    const one = at("/settings/audit");
+    const one = at("/settings/activity");
     const nav = within(one.container).getByRole("complementary", { name: "Main navigation" });
     const groups = within(nav).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(groups).toEqual(["Workspace", "Follow-up", "Financial", "Integrations", "System"]);
+    expect(groups).toEqual(["Workspace", "Follow-up", "Financial", "Integrations"]);
     const links = within(nav).getAllByRole("link").map((a) => [a.textContent!.replace(/\(.*\)/, "").trim(), a.getAttribute("href")]);
-    expect(links.map(([name]) => name)).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero", "Activity Log", "Settings"]);
-    expect(Object.fromEntries(links)).toMatchObject({ Payments: "/payments", Xero: "/settings/integrations", "Activity Log": "/settings/audit", Settings: "/settings" });
+    expect(links.map(([name]) => name)).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero", "Settings"]);
+    expect(Object.fromEntries(links)).toMatchObject({ Payments: "/payments", Xero: "/integrations/xero", Settings: "/settings" });
     expect(within(nav).queryByText(/^Import/)).toBeNull();
+    expect(within(nav).queryByText(/Activity|Audit/)).toBeNull();
+    // Settings is the last entry, directly above Log out (and below the theme switch)
+    const settings = within(nav).getByRole("link", { name: "Settings" });
+    expect(settings.nextElementSibling).toBe(within(nav).getByRole("button", { name: "Log out" }));
+    expect(settings.previousElementSibling?.getAttribute("aria-label")).toBe("Colour theme");
     const lit = () => within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent);
-    expect(lit()).toEqual(["Activity Log"]);
+    expect(lit()).toEqual(["Settings"]);
     expect(await violations(one.container)).toEqual([]);
     one.unmount();
-    for (const [path, name] of [["/settings/business", "Settings"], ["/settings/integrations", "Xero"], ["/invoices/abc", "Invoices"], ["/payments", "Payments"], ["/payments/import", "Payments"], ["/", "Dashboard"]] as const) {
+    for (const [path, name] of [["/settings/business", "Settings"], ["/settings/integrations", "Settings"], ["/integrations/xero", "Xero"], ["/invoices/abc", "Invoices"], ["/payments", "Payments"], ["/payments/import", "Payments"], ["/", "Dashboard"]] as const) {
       const v = at(path);
       const n = within(v.container).getByRole("complementary", { name: "Main navigation" });
       expect(within(n).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim()), path).toEqual([name]);
       v.unmount();
     }
+  });
+
+  it("Activity log (was Audit log) is a Settings section; the old address keeps its filters", async () => {
+    const v = render(atSettings("audit?customer=c1"));
+    const q = within(v.container);
+    await q.findByText("Client reply recorded");
+    expect(q.getByRole("heading", { level: 2, name: /Activity log/ })).toBeTruthy();
+    expect(q.getByText(/Showing one client only/)).toBeTruthy();
+    const sections = q.getByRole("navigation", { name: "Settings sections" });
+    expect(within(sections).getByRole("link", { name: /Activity log/ }).getAttribute("aria-current")).toBe("page");
+    expect(v.container.textContent).not.toMatch(/Audit log/);
+    expect(await violations(v.container)).toEqual([]);
+    v.unmount();
+  });
+
+  it("back from the accounting sign-in (Settings > Integrations?accounting=back) opens the Xero page", async () => {
+    const v = render(
+      <MemoryRouter initialEntries={["/settings/integrations?accounting=back"]}>
+        <Routes>
+          <Route path="settings/:section" element={<SettingsArea />} />
+          <Route path="integrations/xero" element={<p>the xero page</p>} />
+        </Routes>
+      </MemoryRouter>);
+    expect(await within(v.container).findByText("the xero page")).toBeTruthy();
+    v.unmount();
   });
 
   it("side menu on phones: hidden until the menu button opens it as a drawer; Esc closes it", async () => {
@@ -492,19 +522,56 @@ describe("M1-T13 accessibility (axe-core)", () => {
     unmount();
   }, 30_000);
 
-  // M11-T09: the accounting card (connected, last sync, problems, recent syncs)
-  it("M11-T09: accounting card has no violations and shows the last sync and its problems", async () => {
-    const { AccountingCard, runSummary } = await import("../components/Accounting");
-    const { container, findByText, getByText, unmount } = render(<MemoryRouter><ul><AccountingCard /></ul></MemoryRouter>);
-    await findByText("Sandbox Company_US_1");
-    expect(container.textContent).toMatch(/last sync .*3 new invoices, 1 invoice updated, 2 payments recorded, 2 new clients/);
-    getByText(/1 item couldn't come in .sync of/);
-    expect(container.textContent).toMatch(/Failed: QuickBooks answered 500/);
-    getByText("Sync now");
+  // M11-T09, 2026-12-08: the Xero page (connection, pull and push, needs attention, sync activity)
+  it("M11-T09: the Xero page shows the connection, what each sync brings in, that nothing is pushed, and the syncs", async () => {
+    const { runSummary } = await import("../components/Accounting");
+    const { XeroPage } = await import("./Xero");
+    const v = render(inShell(<XeroPage />, "/integrations/xero"));
+    const q = within(v.container);
+    await q.findByText("Demo Company (Global)");
+    expect(q.getByRole("heading", { level: 2, name: "Xero" })).toBeTruthy();
+    expect(q.getByText("Connected")).toBeTruthy();
+    // at a glance: the last successful sync made 8 changes and left 1 item to check; 1 of the 2 syncs failed
+    const glance = q.getByRole("list", { name: "Sync at a glance" });
+    expect(glance.textContent).toMatch(/Changes in that sync8/);
+    expect(glance.textContent).toMatch(/Needs attention1/);
+    expect(glance.textContent).toMatch(/Failed syncs1Of the last 2 syncs/);
+    // pull: four kinds, all in every sync, with what the last sync did
+    const pull = q.getByRole("heading", { name: /Pull from Xero/ }).closest("section")!;
+    expect(within(pull).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Invoices", "Contacts", "Payments", "Credit notes"]);
+    expect(within(pull).getAllByText("In every sync")).toHaveLength(4);
+    expect(pull.textContent).toMatch(/3 new · 1 updated · 0 voided/);
+    expect(pull.textContent).toMatch(/2 payments recorded/);
+    within(pull).getByRole("button", { name: "Sync all from Xero" });
+    // push: shown as not available, with no buttons (NoChase never writes to the books, D69)
+    const push = q.getByRole("heading", { name: /Push to Xero/ }).closest("section")!;
+    expect(within(push).getAllByText("Not available")).toHaveLength(2);
+    expect(within(push).queryAllByRole("button")).toHaveLength(0);
+    // needs attention and sync activity
+    expect(q.getByText("1041").closest("li")!.textContent).toMatch(/1041: No currency/);
+    const syncs = within(q.getByRole("list", { name: "Syncs, newest first" })).getAllByRole("listitem");
+    expect(syncs).toHaveLength(2);
+    expect(syncs[0]!.textContent).toMatch(/Succeeded, items to check3 new invoices, 1 invoice updated, 2 payments recorded, 2 new clients/);
+    expect(syncs[1]!.textContent).toMatch(/FailedXero answered 500/);
+    expect(q.getByRole("link", { name: "Activity log" }).getAttribute("href")).toBe("/settings/activity?action=books_synced");
+    // Disconnect asks first
+    fireEvent.click(q.getByRole("button", { name: "Disconnect" }));
+    const confirm = q.getByRole("group", { name: "Confirm disconnecting Xero" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "No" }));
+    expect(q.queryByRole("group", { name: "Confirm disconnecting Xero" })).toBeNull();
     expect(runSummary({ ...booksConn.runs[0]!, invoices_added: 0, invoices_updated: 0, payments_recorded: 0, customers_added: 0 } as never)).toBe("No changes");
-    expect(await violations(container)).toEqual([]);
-    unmount();
+    expect(await violations(v.container)).toEqual([]);
+    v.unmount();
   }, 30_000);
+
+  it("Settings > Integrations: the accounting card shows the status and opens the Xero page", async () => {
+    const v = render(atSettings("integrations"));
+    const q = within(v.container);
+    await q.findByText(/Demo Company \(Global\)/);
+    expect(q.getByRole("link", { name: "Open the Xero page" }).getAttribute("href")).toBe("/integrations/xero");
+    expect(q.queryByRole("button", { name: "Sync now" })).toBeNull();
+    v.unmount();
+  });
 
   it("invoices page (with rows) inside the app shell has no violations", async () => {
     const { container, findByText, unmount } = render(inShell(<Invoices />));

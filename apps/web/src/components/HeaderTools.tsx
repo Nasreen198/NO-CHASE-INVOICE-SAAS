@@ -281,7 +281,7 @@ export function Notifications() {
                 <h3 className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-dim">Alerts</h3>
                 <ul>
                   {sync ? (
-                    <li><Link to="/settings/integrations" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-card2">
+                    <li><Link to="/integrations/xero" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-card2">
                       <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent2"><AlertTriangle size={14} /></span>
                       <span className="min-w-0"><span className="block truncate text-[12.5px] font-medium">{BOOKS[sync.provider] ?? "Accounting"} sync failed</span><span className="block truncate text-[11.5px] text-muted">{sync.error ?? "Open Integrations to see why"}</span></span>
                     </Link></li>

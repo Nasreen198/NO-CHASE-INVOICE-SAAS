@@ -124,7 +124,7 @@ describe("title-bar tools", () => {
       const view = render(shell(<Notifications />));
       const bell = await view.findByRole("button", { name: "6 things waiting for you" });
       await act(async () => { fireEvent.click(bell); });
-      expect(view.getByText("Xero sync failed").closest("a")?.getAttribute("href")).toBe("/settings/integrations");
+      expect(view.getByText("Xero sync failed").closest("a")?.getAttribute("href")).toBe("/integrations/xero");
       expect(view.getByText("Xero said the sign-in expired")).toBeTruthy();
       expect(view.getByText("Payment data isn't up to date").closest("a")?.getAttribute("href")).toBe("/payments/import");
       expect(await violations(view.container)).toEqual([]);

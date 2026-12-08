@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
-import { Moon, Sun, CheckSquare, ClipboardList, CreditCard, ListOrdered, FileText, LayoutGrid, LogOut, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PlugZap, Settings, Users, X } from "lucide-react";
+import { Moon, Sun, CheckSquare, CreditCard, ListOrdered, FileText, LayoutGrid, LogOut, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PlugZap, Settings, Users, X } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
@@ -135,16 +135,13 @@ export function ThemeSwitch() {
   );
 }
 
-/**
- * One menu entry. `active` overrides the usual "this page or below it" rule, for entries that share a page: Activity
- * Log and Xero are sections of Settings, so Settings isn't lit on them.
- */
+/** One menu entry. `active` overrides the usual "this page or below it" rule (e.g. Payments isn't lit by its sub-pages' siblings). */
 interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number; className?: string }>; active?: (pathname: string) => boolean; title?: string }
 /** The header title of a page other than the dashboard: the most specific match wins (e.g. Activity Log over Settings). */
 function pageTitle(pathname: string): string {
   const titles: Array<[string, string]> = [
     ...NAV_GROUPS.flatMap((g) => g.items.map((n): [string, string] => [n.to, n.title ?? n.label])),
-    ["/import", "Import invoices"], ["/payments/import", "Import payments"], ["/settings", "Settings"], ["/audit", "Audit log"], ["/team", "Team"], ["/ops", "NoChase health"],
+    ["/import", "Import invoices"], ["/payments/import", "Import payments"], [SETTINGS_ITEM.to, SETTINGS_ITEM.label], ["/settings/activity", "Activity log"], ["/audit", "Activity log"], ["/team", "Team"], ["/ops", "NoChase health"],
   ];
   const found = titles.filter(([to]) => to !== "/" && (pathname === to || pathname.startsWith(`${to}/`))).sort((a, b) => b[0].length - a[0].length)[0];
   return found?.[1] ?? "NoChase";
@@ -169,11 +166,10 @@ function badgeFor(to: string, c: NavCounts | null): Badge | null {
 }
 /**
  * The menu in groups (Nasreen's brief, 2026-12-08). Imports aren't in the menu any more: they're in the Create menu in
- * the title bar and on the Invoices page. Xero is the accounting card in Settings > Integrations and Activity Log is the
- * audit log in Settings: the existing pages, no new ones. Financial has the payments list (GET /payments, approved by the
- * coordinator 2026-12-08); Reports is left out for now (Nasreen).
+ * the title bar and on the Invoices page. Financial has the payments list (GET /payments, approved by the coordinator
+ * 2026-12-08); Reports is left out for now (Nasreen). Second brief, same day: Xero is its own integration page, the
+ * Activity log (was Audit log) is a section of Settings, and Settings sits at the bottom, right above Log out.
  */
-const inSettings = (section: string) => (p: string) => p === `/settings/${section}` || p.startsWith(`/settings/${section}/`);
 export const NAV_GROUPS: Array<{ id: string; label: string; items: NavItem[] }> = [
   { id: "workspace", label: "Workspace", items: [
     { to: "/", label: "Dashboard", icon: LayoutGrid },
@@ -189,14 +185,11 @@ export const NAV_GROUPS: Array<{ id: string; label: string; items: NavItem[] }> 
     { to: "/payments", label: "Payments", icon: CreditCard },
   ] },
   { id: "integrations", label: "Integrations", items: [
-    { to: "/settings/integrations", label: "Xero", title: "Integrations", icon: PlugZap, active: inSettings("integrations") },
-  ] },
-  { id: "system", label: "System", items: [
-    { to: "/settings/audit", label: "Activity Log", icon: ClipboardList, active: inSettings("audit") },
-    { to: "/settings", label: "Settings", icon: Settings,
-      active: (p) => (p === "/settings" || p.startsWith("/settings/")) && !inSettings("audit")(p) && !inSettings("integrations")(p) },
+    { to: "/integrations/xero", label: "Xero", icon: PlugZap },
   ] },
 ];
+/** At the bottom of the menu, right above Log out; lit on every Settings section (the Activity log included). */
+export const SETTINGS_ITEM: NavItem = { to: "/settings", label: "Settings", icon: Settings };
 
 /** One sidebar link (midnight-blue sidebar, D58). Folded: icon only, the label is the tooltip and the accessible name. */
 function Item({ item, badge, folded }: { item: NavItem; badge: Badge | null; folded: boolean }) {
@@ -333,6 +326,7 @@ export function AppShell() {
             </div>
           ) : null}
           <SideThemeSwitch iconsOnly={iconsOnly} />
+          <Item item={SETTINGS_ITEM} folded={iconsOnly} badge={null} />
           <button type="button" onClick={signOut} title={iconsOnly ? "Log out" : undefined}
             className={cn("flex items-center gap-2.5 rounded-lg py-2 text-left text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink", iconsOnly ? "justify-center" : "px-2.5")}>
             <LogOut size={iconsOnly ? 18 : 16} /> <span className={iconsOnly ? "sr-only" : undefined}>Log out</span>

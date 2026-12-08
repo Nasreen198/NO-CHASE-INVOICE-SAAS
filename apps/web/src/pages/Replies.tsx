@@ -164,7 +164,7 @@ export function Replies() {
             ))}
           </ul>
         ) : null}
-        {replies && replies.length >= LIMIT ? <p className="mt-2 text-[11.5px] text-muted">Showing the latest {LIMIT} replies. Older ones are in the <Link to="/audit" className="underline">Audit log</Link>.</p> : null}
+        {replies && replies.length >= LIMIT ? <p className="mt-2 text-[11.5px] text-muted">Showing the latest {LIMIT} replies. Older ones are in the <Link to="/settings/activity" className="underline">Activity log</Link>.</p> : null}
         <p className="mt-3 text-[11px] text-dim">With a Gmail mailbox, "Open in Gmail" searches the business mailbox (your accounts email) for emails to or from the client, or mentioning the invoices. Sign in to that Gmail account in this browser once. You can also record a reply from an invoice on the <Link to="/invoices" className="underline">Invoices</Link> page.</p>
       </Panel>
     </div>

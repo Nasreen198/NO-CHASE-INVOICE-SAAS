@@ -64,6 +64,9 @@ Ground rules for this work:
   Approvals waiting opens the draft.
 
 **Side menu**
+> Changed again later the same day (second brief): no System group or Activity Log entry, Settings at the bottom
+> above Log out, Xero as its own page. See `xero-settings-report.md`.
+
 - **Groups:**
   - Workspace: Dashboard, Invoices, Clients
   - Follow-up: Priority Queue, Approvals, Replies
