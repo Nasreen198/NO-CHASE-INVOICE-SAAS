@@ -4,12 +4,13 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Bell, ChevronDown, CornerDownLeft, FilePlus2, FileText, Inbox, LayoutGrid, ListOrdered, MailCheck, MessageSquare, Search, Settings, Upload, CreditCard, Users, CheckSquare } from "lucide-react";
+import { AlertTriangle, Bell, ChevronDown, CornerDownLeft, FilePlus2, FileText, Inbox, LayoutGrid, ListOrdered, MailCheck, MessageSquare, Search, Settings, Upload, CreditCard, Users, CheckSquare } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import { api, type Draft } from "../lib/api";
 import { formatMoney } from "../lib/money";
 import { cn } from "../lib/cn";
 import { useRefresh } from "./Activity";
+import { chime, newSinceLastCheck, unlockOnFirstGesture } from "../lib/sound";
 
 /** Closes a small menu on a click outside, on Esc and when the page changes. */
 function usePopover() {
@@ -38,12 +39,13 @@ const PAGES: Array<Omit<Hit, "key" | "group">> = [
   { title: "Approvals", to: "/approvals", icon: <CheckSquare size={15} /> },
   { title: "Clients", to: "/clients", icon: <Users size={15} /> },
   { title: "Replies", to: "/replies", icon: <MessageSquare size={15} /> },
+  { title: "Payments", to: "/payments", icon: <CreditCard size={15} /> },
   { title: "Settings", to: "/settings/business", icon: <Settings size={15} /> },
 ];
 const WRITE_PAGES: Array<Omit<Hit, "key" | "group">> = [
   { title: "New invoice", to: "/invoices/new", icon: <FilePlus2 size={15} /> },
   { title: "Import invoices", to: "/import", icon: <Upload size={15} /> },
-  { title: "Import payments", to: "/payments", icon: <CreditCard size={15} /> },
+  { title: "Import payments", to: "/payments/import", icon: <CreditCard size={15} /> },
 ];
 interface InvHit { id: string; invoice_number: string; customer_name: string; balance_minor: string; currency: string; currency_exponent: number; status: { label: string } }
 interface ClientHit { id: string; name: string; email: string | null; open_invoices: number }
@@ -179,6 +181,11 @@ export function CommandSearch() {
 
 interface NeedsItem { id: string; invoice_number: string; customer_name: string; next_step: string; chase?: { allowed: boolean } }
 interface MailItem { id: string; customer_id: string; customer_name: string; from_email: string; received_at: string }
+/** The latest accounting sync, when it failed (GET /accounting/connection; every role can read it). */
+interface FailedSync { id: string; provider: string; error: string | null }
+const BOOKS: Record<string, string> = { quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" };
+/** How often the bell checks while the tab is visible (2026-12-08). */
+export const BELL_CHECK_MS = 120_000;
 
 /** What waits for a person, from the same lists the pages use; each line opens the place to deal with it. */
 export function Notifications() {
@@ -188,20 +195,60 @@ export function Notifications() {
   const [todo, setTodo] = useState<NeedsItem[] | null>(null);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [mail, setMail] = useState<MailItem[] | null>(null);
+  const [sync, setSync] = useState<FailedSync | null>(null);
+  const [stale, setStale] = useState(false);
   const [failed, setFailed] = useState(false);
-  const load = useCallback(() => {
+  const scope = me?.business?.id ?? "";
+  const { pathname } = useLocation();
+  /**
+   * Reads the lists. `announce`: a timed check (not one you caused by opening the bell, refreshing or moving page), so
+   * something new since the last check may chime: a client email, a draft to approve, a To do item, a failed sync.
+   * The bell shows them the same with the sound off.
+   */
+  const load = useCallback((announce = false) => {
     setFailed(false);
-    const no = () => setFailed(true);
     // D76: plain "ready to chase" belongs to Who to remind next, not To do today
-    api<{ items: NeedsItem[] }>("/needs-you-today").then((r) => setTodo((r.items ?? []).filter((i) => !(i.chase?.allowed && i.next_step.startsWith("Ready to chase"))))).catch(no);
-    api<{ open: Draft[] }>("/reminders").then((r) => setDrafts((r.open ?? []).filter((d) => d.status === "draft" || d.status === "blocked"))).catch(no);
+    const t = api<{ items: NeedsItem[] }>("/needs-you-today").then((r) => (r.items ?? []).filter((i) => !(i.chase?.allowed && i.next_step.startsWith("Ready to chase"))));
+    const d = api<{ open: Draft[] }>("/reminders").then((r) => (r.open ?? []).filter((x) => x.status === "draft" || x.status === "blocked"));
     // new client emails: only when a mailbox is connected (an error here just means there are none to show)
-    if (canMail) api<{ emails: MailItem[] }>("/mail/new").then((r) => setMail(Array.isArray(r?.emails) ? r.emails : [])).catch(() => setMail([]));
-  }, [canMail]);
-  useEffect(load, [load]);
-  useRefresh(load);
-  useEffect(() => { if (open) load(); }, [open, load]);
-  const n = (todo?.length ?? 0) + (drafts?.length ?? 0) + (mail?.length ?? 0);
+    const m = canMail ? api<{ emails: MailItem[] }>("/mail/new").then((r) => (Array.isArray(r?.emails) ? r.emails : [])).catch((): MailItem[] => []) : Promise.resolve(null);
+    const y = api<{ connection: { provider: string } | null; runs?: Array<{ id: string; provider: string; status: string; error: string | null }> }>("/accounting/connection")
+      .then((r): FailedSync | null => { const run = r?.runs?.[0]; return r?.connection && run?.status === "failed" ? { id: run.id, provider: run.provider, error: run.error } : null; })
+      .catch((): FailedSync | null => null);
+    // payment data out of date (was the menu's "Update" badge): Admins and the Accounts team can import or confirm
+    const p = canMail ? api<{ payments_stale?: boolean }>("/nav-counts").then((r) => Boolean(r?.payments_stale)).catch(() => false) : Promise.resolve(false);
+    void Promise.allSettled([t, d, m, y, p]).then(([tr, dr, mr, yr, pr]) => {
+      const todoNow = tr.status === "fulfilled" ? tr.value : null;
+      const draftsNow = dr.status === "fulfilled" ? dr.value : null;
+      if (todoNow) setTodo(todoNow);
+      if (draftsNow) setDrafts(draftsNow);
+      if (!todoNow || !draftsNow) setFailed(true);
+      const mailNow = mr.status === "fulfilled" ? mr.value : null;
+      if (mailNow) setMail(mailNow);
+      const syncNow = yr.status === "fulfilled" ? yr.value : null;
+      setSync(syncNow);
+      setStale(pr.status === "fulfilled" ? pr.value : false);
+      // every item is remembered once, so it never chimes twice (in this tab, another tab or after a reload)
+      const keys = [...(todoNow ?? []).map((i) => `todo:${i.id}`), ...(draftsNow ?? []).map((x) => `draft:${x.id}`),
+        ...(mailNow ?? []).map((x) => `mail:${x.id}`), ...(syncNow ? [`sync:${syncNow.id}`] : [])];
+      const fresh = scope ? newSinceLastCheck(scope, keys) : [];
+      if (announce && fresh.length) chime();
+    });
+  }, [canMail, scope]);
+  const quiet = useCallback(() => load(false), [load]);
+  useRefresh(quiet);
+  // on load, and on moving page (e.g. after you prepare a reminder yourself): read quietly, so your own drafts never chime
+  useEffect(() => { quiet(); }, [pathname, quiet]);
+  useEffect(() => { if (open) quiet(); }, [open, quiet]);
+  // a check every 2 minutes while the tab is visible, and when you come back to it
+  useEffect(() => {
+    unlockOnFirstGesture();
+    const tick = () => { if (document.visibilityState === "visible") load(true); };
+    const id = window.setInterval(tick, BELL_CHECK_MS);
+    document.addEventListener("visibilitychange", tick);
+    return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", tick); };
+  }, [load]);
+  const n = (todo?.length ?? 0) + (drafts?.length ?? 0) + (mail?.length ?? 0) + (sync ? 1 : 0) + (stale ? 1 : 0);
   const loading = todo === null || drafts === null;
   const Section = ({ title, to, items, empty }: { title: string; to: string; items: Array<{ key: string; to: string; icon: ReactNode; title: string; sub: string }>; empty: string }) => (
     <section className="border-t border-line px-1.5 py-2 first:border-t-0">
@@ -227,8 +274,27 @@ export function Notifications() {
       {open ? (
         <div role="dialog" aria-label="Waiting for you" className="absolute inset-x-0 top-full z-30 mt-1.5 sm:inset-x-auto sm:right-0 sm:top-[42px] sm:mt-0 sm:w-[340px] rounded-[var(--radius-panel)] border border-edge bg-panel shadow-xl">
           <p className="border-b border-line px-3.5 py-2.5 text-[13px] font-semibold">Waiting for you</p>
-          {failed ? <p className="px-3.5 pt-2 text-[12px] text-accent2">Some of this couldn't load. <button type="button" className="underline" onClick={load}>Try again</button></p> : null}
+          {failed ? <p className="px-3.5 pt-2 text-[12px] text-accent2">Some of this couldn't load. <button type="button" className="underline" onClick={quiet}>Try again</button></p> : null}
           <div className="max-h-[min(460px,70vh)] overflow-y-auto">
+            {sync || stale ? (
+              <section className="px-1.5 py-2">
+                <h3 className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-dim">Alerts</h3>
+                <ul>
+                  {sync ? (
+                    <li><Link to="/integrations/xero" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-card2">
+                      <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent2"><AlertTriangle size={14} /></span>
+                      <span className="min-w-0"><span className="block truncate text-[12.5px] font-medium">{BOOKS[sync.provider] ?? "Accounting"} sync failed</span><span className="block truncate text-[11.5px] text-muted">{sync.error ?? "Open Integrations to see why"}</span></span>
+                    </Link></li>
+                  ) : null}
+                  {stale ? (
+                    <li><Link to="/payments/import" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-card2">
+                      <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent2"><CreditCard size={14} /></span>
+                      <span className="min-w-0"><span className="block truncate text-[12.5px] font-medium">Payment data isn't up to date</span><span className="block truncate text-[11.5px] text-muted">Import payments, or confirm they're current</span></span>
+                    </Link></li>
+                  ) : null}
+                </ul>
+              </section>
+            ) : null}
             <Section title="To do today" to="/" empty={todo ? "Nothing unusual today." : "Loading…"}
               items={(todo ?? []).map((i) => ({ key: i.id, to: `/invoices/${i.id}`, icon: <Inbox size={14} />, title: i.customer_name, sub: `${i.invoice_number} · ${i.next_step}` }))} />
             <Section title="Approvals waiting" to="/approvals" empty={drafts ? "No drafts waiting." : "Loading…"}
@@ -261,7 +327,7 @@ export function CreateMenu() {
       </button>
       {open ? (
         <ul id={menuId} role="menu" className="absolute right-0 top-[42px] z-30 w-56 rounded-[var(--radius-panel)] border border-edge bg-panel p-1.5 shadow-xl">
-          {[["/invoices/new", "New invoice", <FilePlus2 size={15} />], ["/import", "Import invoices (CSV)", <Upload size={15} />], ["/payments", "Import payments (CSV)", <CreditCard size={15} />]].map(([to, label, icon]) => (
+          {[["/invoices/new", "New invoice", <FilePlus2 size={15} />], ["/import", "Import invoices (CSV)", <Upload size={15} />], ["/payments/import", "Import payments (CSV)", <CreditCard size={15} />]].map(([to, label, icon]) => (
             <li key={to as string} role="none"><Link role="menuitem" to={to as string} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] hover:bg-card2">{icon}{label}</Link></li>
           ))}
         </ul>

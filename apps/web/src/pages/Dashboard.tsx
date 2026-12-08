@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
-  AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Ban, CalendarClock, CheckCircle2, CircleDollarSign, Clock3, FileCheck2,
-  FilePlus2, Hand, Lightbulb, MailCheck, PauseCircle, PlayCircle, RotateCcw, Scale, ShieldAlert, Undo2, Wallet,
+  AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Ban, CheckCircle2, CircleDollarSign, Clock3, FileCheck2,
+  FilePlus2, Hand, MailCheck, PauseCircle, PlayCircle, RotateCcw, Scale, ShieldAlert, Undo2, Wallet,
 } from "lucide-react";
 import { EmptyState, ErrorState, LoadingNote, Panel, PanelTitle, Skeleton, SkeletonChart, SkeletonRows } from "../components/ui";
 import { DailyCheckLine, TaskList, useRefresh } from "../components/Activity";
@@ -15,6 +15,8 @@ import { cn } from "../lib/cn";
 
 interface Bucket { total_minor: string; invoices: number }
 type BucketKey = "not_due" | "d1_30" | "d31_60" | "d61_90" | "d90_plus";
+/** The four groups of Owed by age, as the Invoices page filters them (?age=); 60+ = 61–90 and 90+ together. */
+export type AgeKey = "not_due" | "d1_30" | "d31_60" | "d60_plus";
 interface CurrencyOutstanding { currency: string; exponent: number; total_minor: string; invoices: number; buckets: Record<BucketKey, Bucket> }
 /** M8 (CHG-20): display-only conversion into the home currency; `available: false` when there are no usable rates. */
 type Unavailable = { available: false; reason: "no_rates" | "stale_rates" | "home_not_listed"; rates_as_of: string | null };
@@ -55,8 +57,10 @@ export interface Overview {
   received_converted?: (ConvBase & { previous_total_minor?: string; days: Array<{ date: string; amount_minor: string }> }) | Unavailable;
   /** dashboard v2: money expected in the next 4 weeks (home currency, display only) */
   coming_in?: { currency: string; exponent: number; approximate: boolean; promised_this_week_minor: string; promised_clients: number;
-    weeks: Array<{ from: string; promised_minor: string; due_minor: string }>; not_converted: string[] };
+    weeks: Array<{ from: string; promised_minor: string; due_minor: string; items?: SoonItem[] }>; not_converted: string[] };
 }
+/** 2026-12-08: what makes up a week of "Expected" (a promise by its date, or an invoice by its due date), in its own currency. */
+interface SoonItem { kind: "promise" | "due"; on: string; invoice_id: string; invoice_number: string; customer_name: string; currency: string; exponent: number; amount_minor: string; counted: boolean }
 /** D77: what happened in the chosen period (GET /dashboard/recent). */
 interface Recent {
   today: string; period: Period;
@@ -96,8 +100,8 @@ const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : 
 
 /**
  * Dashboard, redesign D77 (2026-12-04), keeping the D75/D76 order: the five key figures, owed by age, To do today and
- * Who to remind next, cash in, then where the invoices stand, approvals waiting, insights and recent activity, and the
- * daily check line. The date range (7 / 30 / 90 days, this month) changes collected, cash in, insights and activity;
+ * Who to remind next, cash in and expected, then where the invoices stand, approvals waiting and recent activity, and the
+ * daily check line. The date range (7 / 30 / 90 days, 6 months, this month) changes collected, reminders sent, cash in and activity;
  * money owed is always as of today. M8 (CHG-20): totals are converted into the home currency (approximate, daily rates)
  * with each currency's own amount under them; without usable rates it falls back to one currency at a time.
  */
@@ -129,6 +133,7 @@ export function Dashboard() {
   const [figCur, setFigCur] = useState<string | null>(null);
   const [group, setGroup] = useState<StatusGroup | null>(null);
   const [allNeeds, setAllNeeds] = useState(false);
+  const [week, setWeek] = useState<number | null>(null);
 
   const fail = useCallback((k: string) => (e: unknown) => setErrors((x) => ({ ...x, [k]: err(e, "Could not load this") })), []);
   const clear = (k: string) => setErrors((x) => { if (!(k in x)) return x; const { [k]: _gone, ...rest } = x; return rest; });
@@ -224,12 +229,18 @@ export function Dashboard() {
 
   // ---- Dashboard v2 (Nasreen, 2026-12-01): every part leads to something to do ----
   const ageMinor = (k: BucketKey): bigint => (conv ? BigInt(conv.buckets[k]) : homeRow ? BigInt(homeRow.buckets[k].total_minor) : 0n);
-  const tiles: Array<{ label: string; minor: bigint; color: string }> = [
-    { label: "Not due", minor: ageMinor("not_due"), color: "var(--color-grey)" },
-    { label: "1–30 days late", minor: ageMinor("d1_30"), color: "var(--color-c3)" },
-    { label: "31–60 days late", minor: ageMinor("d31_60"), color: "var(--color-c4)" },
-    { label: "60+ days late", minor: ageMinor("d61_90") + ageMinor("d90_plus"), color: "var(--color-c5)" },
+  // invoice counts come from the currencies that are in the total (converted ones, or the one currency shown)
+  const countCurs = data ? (conv ? data.currencies.filter((c) => !conv.not_converted.includes(c.currency)) : data.currencies.filter((c) => c.currency === cur)) : [];
+  const ageCount = (keys: BucketKey[]) => countCurs.reduce((n, c) => n + keys.reduce((m, k) => m + c.buckets[k].invoices, 0), 0);
+  // 2026-12-08: the four groups of Owed by age; each opens the Invoices page filtered the same way (?age=)
+  const tiles: Array<{ key: AgeKey; label: string; meaning: string; minor: bigint; count: number; color: string }> = [
+    { key: "not_due", label: "Not due yet", meaning: "Due today or later", minor: ageMinor("not_due"), count: ageCount(["not_due"]), color: "var(--color-grey)" },
+    { key: "d1_30", label: "1–30 days overdue", meaning: "The due date passed 1 to 30 days ago", minor: ageMinor("d1_30"), count: ageCount(["d1_30"]), color: "var(--color-c3)" },
+    { key: "d31_60", label: "31–60 days overdue", meaning: "The due date passed 31 to 60 days ago", minor: ageMinor("d31_60"), count: ageCount(["d31_60"]), color: "var(--color-c4)" },
+    { key: "d60_plus", label: "60+ days overdue", meaning: "The due date passed 61 days ago or more: the hardest to collect", minor: ageMinor("d61_90") + ageMinor("d90_plus"), count: ageCount(["d61_90", "d90_plus"]), color: "var(--color-c5)" },
   ];
+  const share = (v: bigint) => { if (homeTotal <= 0n || v <= 0n) return "0%"; const x = Number((v * 1000n) / homeTotal) / 10; return x < 1 ? "under 1%" : `${Math.round(x)}%`; };
+  const others = (data?.currencies ?? []).some((c) => c.currency !== home);
   const openInvoices = conv ? conv.invoices : homeRow?.invoices ?? 0;
   const ci = overview?.coming_in;
   const canRemind = me?.membership?.role === "admin" || me?.membership?.role === "member";
@@ -237,11 +248,10 @@ export function Dashboard() {
   const plainChase = (i: NeedsYou["items"][number]) => Boolean(i.chase?.allowed) && i.next_step.startsWith("Ready to chase");
   const todo = needs ? needs.items.filter((i) => !plainChase(i)) : [];
   const readyClients = needs ? new Set(needs.items.filter(plainChase).map((i) => i.customer_name)).size : 0;
-  // paid after a reminder: for the chosen period (D77); the 30-day figure only until it arrives
-  const par = recent?.paid_after_reminder ?? null;
+  // 2026-12-08 (Nasreen): "Paid after a reminder" can't be tied to the reminder reliably, so the card shows reminders sent
+  const sentCount = recent?.counts.reminders_sent ?? null;
   const expectedMax = ci ? ci.weeks.reduce((m, w) => { const t = BigInt(w.promised_minor) + BigInt(w.due_minor); return t > m ? t : m; }, 0n) : 0n;
   const expectedTotal = ci ? ci.weeks.reduce((s, w) => s + BigInt(w.promised_minor) + BigInt(w.due_minor), 0n) : 0n;
-  const expectedPromised = ci ? ci.weeks.reduce((s, w) => s + BigInt(w.promised_minor), 0n) : 0n;
   const ciMoney = (v: string | bigint) => `${ci?.approximate ? "≈ " : ""}${formatMoney(v.toString(), ci?.currency ?? home, ci?.exponent ?? 2)}`;
   const change = previousTotal !== null && previousTotal > 0n ? Number(((receivedTotal - previousTotal) * 1000n) / previousTotal) / 10 : null;
   const waiting = drafts?.filter((d) => d.status === "draft" || d.status === "blocked") ?? null;
@@ -277,60 +287,94 @@ export function Dashboard() {
         <Link to="/invoices?status=open" aria-labelledby="owed-title owed-value owed-note"
           className="group col-span-2 flex min-h-[118px] flex-col rounded-[var(--radius-panel)] bg-side px-4 py-3.5 text-side-ink ring-1 ring-side-line transition-[box-shadow,transform] duration-150 hover:ring-side-gold/60 sm:col-span-1">
           <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <h2 id="owed-title" className="flex items-center gap-2 text-[12.5px] font-medium text-side-muted"><span aria-hidden className="grid h-6 w-6 place-items-center rounded-lg bg-side-on text-side-gold"><Wallet size={13} /></span>Money owed{conv ? "" : ` (${cur})`}</h2>
+            <h2 id="owed-title" className="flex items-center gap-2 text-[14px] font-semibold leading-tight text-side-ink"><span aria-hidden className="grid h-6 w-6 place-items-center rounded-lg bg-side-on text-side-gold"><Wallet size={13} /></span>Money owed ({cur})</h2>
             <span className="whitespace-nowrap rounded-full bg-side-on px-2 py-0.5 text-[10.5px] font-semibold text-side-gold">As of today</span>
           </span>
           {data ? (
             <p id="owed-value" className={cn("num mt-1 font-semibold tracking-tight text-side-gold [overflow-wrap:anywhere]", fitSize(owedText))}>{owedText}</p>
           ) : errors.outstanding ? <p id="owed-value" className="mt-1 text-[20px] font-semibold text-side-gold">–</p> : <span id="owed-value" className="mt-2 block"><Skeleton className="h-6 w-32 opacity-40" /><LoadingNote /></span>}
-          <p id="owed-note" className="mt-auto pt-1 text-[11px] text-side-muted">
-            {!data ? errors.outstanding ?? "" : !hasInvoices ? "No invoices yet" : `${homeTotal > 0n ? `${Math.round(overdueShare * 100)}% overdue · ` : ""}${plural(openInvoices, "open invoice")}`}
+          <p id="owed-note" className="mt-auto pt-1 text-[11.5px] text-side-muted">
+            {!data ? errors.outstanding ?? "" : !hasInvoices ? "No invoices yet" : `${homeTotal > 0n ? `${Math.round(overdueShare * 100)}% overdue · ` : ""}${plural(openInvoices, "open invoice")}${approx ? ", converted" : ""}`}
           </p>
         </Link>
-        <Kpi to="/invoices?status=settled" icon={<CircleDollarSign size={13} />} title={`Collected, ${rangeWords}`} tone="ok" loading={!overview && !errors.overview} dim={switching}
+        <Kpi to="#cash-in-title" icon={<CircleDollarSign size={13} />} title={`Collected, ${rangeWords}`} tone="ok" loading={!overview && !errors.overview} dim={switching}
           value={overview ? `${recApprox}${fmt(receivedTotal)}` : "–"}
           delta={overview && previousTotal !== null ? <Delta change={change} previous={previousTotal} fmtPrev={fmt(previousTotal)} days={period?.days ?? 0} /> : null}
           note={overview ? (hasReversal ? "after bounced payments" : `in ${cur}`) : errors.overview ?? ""}
           spark={overview && receivedTotal > 0n ? spark : undefined} />
-        <Kpi to="/replies" icon={<Hand size={13} />} title="Promised this week" loading={!overview && !errors.overview}
+        <Kpi to="/invoices?view=promised" icon={<Hand size={13} />} title="Promised this week" loading={!overview && !errors.overview}
           value={ci ? ciMoney(ci.promised_this_week_minor) : "–"}
-          note={ci ? (ci.promised_clients ? `${plural(ci.promised_clients, "client")} promised to pay` : "No promises due this week") : errors.overview ?? ""} />
-        <Kpi to="/approvals" icon={<MailCheck size={13} />} title="Paid after a reminder" loading={!par && !errors.recent} dim={switching}
-          value={par ? (par.reminded ? `${Math.round((par.paid / par.reminded) * 100)}%` : "–") : "–"}
-          note={par ? (par.reminded ? `${par.paid} of ${plural(par.reminded, "invoice")} reminded, ${rangeWords}` : `No reminders sent, ${rangeWords}`) : errors.recent ?? ""} />
-        <Kpi to="/priority" icon={<Clock3 size={13} />} title="Average days late" loading={!overview && !errors.overview}
-          value={overview?.avg_days_late != null ? String(overview.avg_days_late) : "–"}
-          note={overview ? (overview.overdue_invoices ? `across ${plural(overview.overdue_invoices, "overdue invoice")}, today` : "Nothing is overdue") : errors.overview ?? ""} />
+          note={ci ? (ci.promised_clients ? `${plural(ci.promised_clients, "client")} promised to pay in the next 7 days` : "No promises due in the next 7 days") : errors.overview ?? ""} />
+        <Kpi to="/approvals" icon={<MailCheck size={13} />} title="Reminders sent" loading={sentCount === null && !errors.recent} dim={switching}
+          value={sentCount !== null ? String(sentCount) : "–"}
+          note={sentCount !== null ? (sentCount ? `${sentCount === 1 ? "reminder" : "reminders"} sent to clients, ${rangeWords}` : `No reminders sent, ${rangeWords}`) : errors.recent ?? ""} />
+        <Kpi to="/invoices?view=overdue" icon={<Clock3 size={13} />} title="Average days late" loading={!overview && !errors.overview}
+          value={overview ? (overview.avg_days_late != null && overview.overdue_invoices ? plural(overview.avg_days_late, "day") : "–") : "–"}
+          note={overview ? (overview.overdue_invoices ? `across ${plural(overview.overdue_invoices, "overdue invoice")}, today` : "Nothing is overdue, so there's no average") : errors.overview ?? ""} />
       </div>
 
-      {/* owed by age: one slim bar (the four age groups), per-currency amounts only when there are several */}
-      {homeTotal > 0n ? (
-        <Panel className="px-4 py-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1.5">
-            <h2 className="text-[13px] font-semibold">Owed by age <span className="font-normal text-dim">· as of today</span></h2>
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-muted" aria-label="Money owed by how late it is">
-              {tiles.map((t) => (
-                <li key={t.label} className="flex items-center gap-1.5"><span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: t.color }} />{t.label} <b className="num font-semibold text-ink">{approx}{formatMoney(t.minor.toString(), cur, figExp)}</b></li>
+      {/* Owed by age (2026-12-08): the unpaid balance of open invoices by days past the due date; each group opens its invoices */}
+      {data && hasInvoices ? (
+        <Panel className="px-4 py-3.5">
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+            <div className="min-w-0 max-w-2xl">
+              <h2 id="age-title" className="text-[14px] font-semibold">Owed by age <span className="text-[12px] font-normal text-dim">· as of today</span></h2>
+              <p className="mt-0.5 text-[11.5px] leading-snug text-muted">What clients still owe on issued invoices (the unpaid balance, not the invoice total), grouped by how long ago the due date passed. Choose a group to see its invoices.</p>
+            </div>
+            <p className="shrink-0 sm:text-right">
+              <span className="block text-[11px] text-dim">Total outstanding, {conv && others ? `in ${home} (converted)` : cur}</span>
+              <b className="num text-[19px] font-semibold leading-tight">{owedText}</b>
+            </p>
+          </div>
+          {homeTotal > 0n ? (
+            <div className="mt-3 flex h-3 gap-px overflow-hidden rounded-full bg-track">
+              {tiles.filter((t) => t.minor > 0n).map((t) => (
+                <Link key={t.key} to={`/invoices?age=${t.key}`} tabIndex={-1} aria-hidden title={`${t.label}: ${approx}${formatMoney(t.minor.toString(), cur, figExp)}, ${plural(t.count, "invoice")}`}
+                  className="transition-opacity hover:opacity-80" style={{ width: `${Number((t.minor * 1000n) / homeTotal) / 10}%`, background: t.color }} />
               ))}
-            </ul>
-          </div>
-          <div className="mt-2 flex h-2.5 gap-px overflow-hidden rounded-full bg-track" aria-hidden>
-            {tiles.map((t) => <div key={t.label} title={`${t.label}: ${approx}${formatMoney(t.minor.toString(), cur, figExp)}`} style={{ width: `${Number((t.minor * 1000n) / homeTotal) / 10}%`, background: t.color }} />)}
-          </div>
-          {conv && ownTotals.length > 1 ? (
-            <div className="mt-2.5 text-[11px] text-dim">
-              <ul className="flex flex-wrap gap-1.5" aria-label="Outstanding in each currency">
-                {ownTotals.map((t) => <li key={t.currency} className="num rounded-md bg-card px-2 py-0.5 text-ink">{t.text}{t.converted ? "" : " (not converted)"}</li>)}
-              </ul>
-              <p className="mt-1.5">
-                ≈ Converted into {home} at the rates of {long(conv.rates_as_of)}, for an overview only.
-                {(() => { const left = [...new Set([...conv.not_converted, ...(recConv?.not_converted ?? [])])].sort(); return left.length ? ` Not converted (no rate), so not in the totals: ${left.join(", ")}.` : ""; })()}{" "}
-                {/^https:\/\//.test(conv.source_url) ? <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">Rates by Exchange Rate API</a> : "Rates by Exchange Rate API"}
-              </p>
             </div>
           ) : null}
+          <ul className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4" aria-labelledby="age-title">
+            {tiles.map((t) => {
+              const money = `${approx}${formatMoney(t.minor.toString(), cur, figExp)}`;
+              return (
+                <li key={t.key}>
+                  <Link to={`/invoices?age=${t.key}`} aria-describedby={`age-tip-${t.key}`}
+                    className="group relative flex h-full flex-col rounded-xl border border-edge bg-raised px-3 py-2.5 transition-[border-color,box-shadow] duration-150 hover:border-accent/60 hover:shadow-[0_8px_20px_-16px_rgba(10,16,32,0.6)] focus-visible:border-accent">
+                    <span className="flex items-center gap-1.5 text-[12.5px] font-semibold"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color }} />{t.label}</span>
+                    <span className="num mt-1 text-[16px] font-semibold leading-tight [overflow-wrap:anywhere]">{money}</span>
+                    <span className="mt-0.5 text-[11.5px] text-muted">{plural(t.count, "invoice")} · {share(t.minor)} of the total</span>
+                    <span className="mt-1 text-[11px] leading-snug text-dim">{t.meaning}</span>
+                    <span id={`age-tip-${t.key}`} role="tooltip"
+                      className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 hidden w-60 -translate-x-1/2 rounded-lg bg-ink px-3 py-2 text-[11.5px] leading-snug text-panel shadow-lg group-hover:block group-focus-visible:block">
+                      <b className="font-semibold">{t.label}:</b> {money} on {plural(t.count, "invoice")} ({share(t.minor)} of what's owed). {t.meaning}. Opens these invoices.
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+          {/* which currency the amounts are in, and how other currencies were treated */}
+          <div className="mt-2.5 text-[11px] text-dim">
+            {conv && others ? (
+              <>
+                <p>
+                  ≈ Amounts are in {home}. Invoices in other currencies are converted at Exchange Rate API rates of {long(conv.rates_as_of)}, for an overview only; each invoice is still owed in its own currency.
+                  {(() => { const left = [...new Set([...conv.not_converted, ...(recConv?.not_converted ?? [])])].sort(); return left.length ? ` Not converted (no rate), so not in these totals: ${left.join(", ")}.` : ""; })()}{" "}
+                  {/^https:\/\//.test(conv.source_url) ? <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">About the rates</a> : null}
+                </p>
+                <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Outstanding in each currency">
+                  {ownTotals.map((t) => <li key={t.currency} className="num rounded-md bg-card px-2 py-0.5 text-ink">{t.text}{t.converted ? "" : " (not converted)"}</li>)}
+                </ul>
+              </>
+            ) : !conv && (data?.currencies.length ?? 0) > 1 ? (
+              <p>Amounts are in {cur} only: other currencies are never added in without usable exchange rates. Choose another currency above to see its figures.</p>
+            ) : <p>Amounts are in {cur}.</p>}
+          </div>
         </Panel>
-      ) : !data && !errors.outstanding ? <Panel className="px-4 py-3"><Skeleton className="h-3 w-40" /><Skeleton className="mt-3 h-2.5 w-full rounded-full" /></Panel> : null}
+      ) : data && !hasInvoices ? null
+        : errors.outstanding ? <Panel className="px-4 py-3"><ErrorState message={`Couldn't load what's owed: ${errors.outstanding}`} onRetry={loadToday} /></Panel>
+        : <Panel className="px-4 py-3"><Skeleton className="h-3 w-40" /><Skeleton className="mt-3 h-3 w-full rounded-full" /><div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{[0, 1, 2, 3].map((k) => <Skeleton key={k} className="h-[92px] rounded-xl" />)}</div></Panel>}
 
       {/* what to do: each list keeps its own height */}
       <div className="grid items-start gap-2.5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
@@ -408,7 +452,7 @@ export function Dashboard() {
         <Panel className={cn("transition-opacity", switching && "opacity-60")}>
           <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
             <div>
-              <PanelTitle>Cash in</PanelTitle>
+              <PanelTitle id="cash-in-title" aside={period ? <Link to={`/payments?from=${period.from}&to=${period.to}`} className="text-accent2 underline">See these payments</Link> : undefined}>Cash in</PanelTitle>
               <p className="-mt-2 text-[11.5px] text-muted">
                 {overview ? <>Collected, {rangeWords}: <b className="num font-semibold text-ok">{recApprox}{fmt(receivedTotal)}</b>{hasReversal ? " (after bounced payments)" : ""}</> : "Collected in the chosen period, and what's expected next."}
               </p>
@@ -448,31 +492,62 @@ export function Dashboard() {
           </p>
           {errors.overview ? <ErrorState message={`Couldn't load this: ${errors.overview}`} onRetry={() => loadRange(range)} />
             : !ci ? <><LoadingNote /><SkeletonChart height={120} /></> : (
-              <ul className="grid grid-cols-4 gap-2" aria-label="Money expected in the next four weeks">
-                {ci.weeks.map((w, k) => {
-                  const pr = BigInt(w.promised_minor), du = BigInt(w.due_minor), tot = pr + du;
-                  const h = (v: bigint) => (expectedMax > 0n ? Math.max(v > 0n ? 3 : 0, Number((v * 84n) / expectedMax)) : 0);
-                  const tip = tot > 0n ? `${ciMoney(tot)}: ${ciMoney(pr)} promised, ${ciMoney(du)} falling due` : "Nothing expected";
-                  return (
-                    <li key={w.from} className="group relative flex min-w-0 flex-col items-center gap-1" title={tip}>
-                      <div className="flex h-[88px] w-full max-w-[52px] flex-col justify-end gap-0.5 rounded-md bg-track/50 p-0.5" aria-hidden>
-                        <div className="w-full rounded-sm bg-accent transition-[height] duration-300" style={{ height: h(pr) }} />
-                        <div className="w-full rounded-sm bg-grey transition-[height] duration-300" style={{ height: h(du) }} />
-                      </div>
-                      <span className="num w-full truncate text-center text-[11px] font-semibold">{tot > 0n ? ciMoney(tot) : "–"}</span>
-                      <span className="text-[10.5px] text-dim">{k === 0 ? "This week" : `From ${short(w.from)}`}</span>
-                      <span className="sr-only">{tip}</span>
-                    </li>
-                  );
-                })}
-              </ul>
+              <>
+                <ul className="grid grid-cols-4 gap-2" aria-label="Money expected in the next four weeks">
+                  {ci.weeks.map((w, k) => {
+                    const pr = BigInt(w.promised_minor), du = BigInt(w.due_minor), tot = pr + du;
+                    const h = (v: bigint) => (expectedMax > 0n ? Math.max(v > 0n ? 3 : 0, Number((v * 84n) / expectedMax)) : 0);
+                    const words = k === 0 ? "This week" : `From ${short(w.from)}`;
+                    const tip = tot > 0n ? `${ciMoney(tot)}: ${ciMoney(pr)} promised, ${ciMoney(du)} falling due` : "Nothing expected";
+                    return (
+                      <li key={w.from} className="min-w-0">
+                        {/* each week opens the promises and invoices it's made of (2026-12-08) */}
+                        <button type="button" aria-pressed={week === k} aria-controls="expected-items" title={tip} onClick={() => setWeek(week === k ? null : k)}
+                          className={cn("flex w-full min-w-0 flex-col items-center gap-1 rounded-lg p-1 transition-colors hover:bg-card", week === k && "bg-card ring-1 ring-accent/60")}>
+                          <span className="flex h-[88px] w-full max-w-[52px] flex-col justify-end gap-0.5 rounded-md bg-track/50 p-0.5" aria-hidden>
+                            <span className="block w-full rounded-sm bg-accent transition-[height] duration-300" style={{ height: h(pr) }} />
+                            <span className="block w-full rounded-sm bg-grey transition-[height] duration-300" style={{ height: h(du) }} />
+                          </span>
+                          <span className="num w-full truncate text-center text-[11px] font-semibold">{tot > 0n ? ciMoney(tot) : "–"}</span>
+                          <span className="text-[10.5px] text-dim">{words}</span>
+                          <span className="sr-only">{words}: {tip}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div id="expected-items" className="mt-2 border-t border-line pt-2 text-[12px]">
+                  {week === null ? <p className="text-[11px] text-dim">Choose a week to see the promises and invoices in it.</p> : (() => {
+                    const w = ci.weeks[week]!;
+                    const list = w.items ?? [];
+                    return (
+                      <>
+                        <h3 className="mb-1 text-[12px] font-semibold">{week === 0 ? "This week" : `Week from ${short(w.from)}`} <span className="font-normal text-dim">({plural(list.length, "item")})</span></h3>
+                        {list.length === 0 ? <p className="text-muted">Nothing promised or falling due that week.</p> : (
+                          <ul>
+                            {list.map((i) => (
+                              <li key={`${i.kind}${i.invoice_id}${i.on}`} className="flex items-center gap-2 border-t border-line py-1.5 first:border-t-0">
+                                <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", i.kind === "promise" ? "bg-accent" : "bg-grey")} />
+                                <Link to={`/invoices/${i.invoice_id}`} className="min-w-0 flex-1 truncate hover:text-accent2">
+                                  <b className="font-semibold">{i.customer_name}</b> <span className="text-muted">{i.invoice_number} · {i.kind === "promise" ? "promised for" : "due"} {short(i.on)}</span>
+                                </Link>
+                                <span className="num shrink-0 font-semibold">{formatMoney(i.amount_minor, i.currency, i.exponent)}{i.counted ? "" : <span className="font-normal text-dim"> (no rate: not in the total)</span>}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </>
             )}
           {ci?.not_converted.length ? <p className="mt-2 text-[11px] text-dim">Not included (no exchange rate): {ci.not_converted.join(", ")}.</p> : null}
         </Panel>
       </div>
 
-      {/* where the invoices stand, approvals waiting, insights and recent activity (D77) */}
-      <div className="grid items-start gap-2.5 md:grid-cols-2 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      {/* where the invoices stand and approvals waiting, then recent activity (D77; Insights removed 2026-12-08) */}
+      <div className="grid items-start gap-2.5 md:grid-cols-2">
         <Panel>
           <PanelTitle aside={<Link to="/invoices" className="text-accent2 underline">All invoices</Link>}>Invoice status</PanelTitle>
           {errors.overview ? <ErrorState message={`Couldn't load this: ${errors.overview}`} onRetry={() => loadRange(range)} />
@@ -518,21 +593,6 @@ export function Dashboard() {
               </>
             )}
         </Panel>
-        <Insights
-          loading={!overview || !data}
-          lines={[
-            overview && period && previousTotal !== null ? (
-              receivedTotal === 0n && previousTotal === 0n ? { icon: <CircleDollarSign size={15} />, text: <>No money came in during the {rangeWords} or the {period.days} days before.</> }
-              : change === null ? { icon: <ArrowUpRight size={15} />, text: <>Collected <b className="num">{recApprox}{fmt(receivedTotal)}</b>, {rangeWords}; nothing came in during the {period.days} days before.</> }
-              : { icon: change >= 0 ? <ArrowUpRight size={15} /> : <ArrowDownRight size={15} />, text: <>Collected <b className="num">{recApprox}{fmt(receivedTotal)}</b>, {rangeWords}: <b>{Math.abs(Math.round(change))}% {change >= 0 ? "more" : "less"}</b> than the {period.days} days before.</> }
-            ) : null,
-            data && homeTotal > 0n ? { icon: <AlertTriangle size={15} />, text: <><b>{Math.round(overdueShare * 100)}%</b> of what's owed is overdue today (<b className="num">{approx}{formatMoney(overdueMinor.toString(), cur, figExp)}</b>).</> } : null,
-            data && tiles[3]!.minor > 0n ? { icon: <Clock3 size={15} />, text: <><b className="num">{approx}{formatMoney(tiles[3]!.minor.toString(), cur, figExp)}</b> is more than 60 days late: the hardest money to collect.</> } : null,
-            ci && expectedTotal > 0n ? { icon: <CalendarClock size={15} />, text: <><b className="num">{ciMoney(expectedTotal)}</b> is expected in the next 4 weeks{expectedPromised > 0n ? <>, <b className="num">{ciMoney(expectedPromised)}</b> of it promised</> : null}.</> } : null,
-            par && par.reminded ? { icon: <MailCheck size={15} />, text: <><b>{par.paid} of {par.reminded}</b> invoices reminded, {rangeWords}, are paid now.</> } : null,
-            recent && (recent.counts.payments || recent.counts.replies || recent.counts.invoices_added) ? { icon: <Scale size={15} />, text: <>{rangeWords[0]!.toUpperCase() + rangeWords.slice(1)}: {plural(recent.counts.payments, "payment")} received, {plural(recent.counts.invoices_added, "invoice")} added, {plural(recent.counts.replies, "client reply", "client replies")} recorded.</> } : null,
-          ]}
-        />
       </div>
 
       <RecentActivity recent={recent} error={errors.recent} today={today} rangeWords={rangeWords} dim={switching} onRetry={() => loadRange(range)} />
@@ -543,15 +603,24 @@ export function Dashboard() {
 }
 
 /** Amounts are never cut off: long ones get a smaller size (Nasreen, 2026-12-01). */
-const fitSize = (v: string) => (v.length > 16 ? "text-[13.5px] xl:text-[15px] leading-tight" : v.length > 12 ? "text-[15px] xl:text-[18px] leading-tight"
-  : v.length > 9 ? "text-[17px] xl:text-[20px] leading-tight" : "text-[20px] xl:text-[22px] leading-tight");
+const fitSize = (v: string) => (v.length > 16 ? "text-[14px] xl:text-[16px] leading-tight" : v.length > 12 ? "text-[16px] xl:text-[19px] leading-tight"
+  : v.length > 9 ? "text-[18px] xl:text-[22px] leading-tight" : "text-[22px] xl:text-[26px] leading-tight");
 
 /** One key figure (dashboard v2), as a link to its page (D77). Keeps its height while loading. */
 function Kpi({ to, icon, title, value, note, tone, loading, dim, delta, spark }: { to: string; icon: ReactNode; title: string; value: string; note: string; tone?: "ok"; loading?: boolean; dim?: boolean; delta?: ReactNode; spark?: number[] }) {
+  // "#id": a card further down this page (scrolled to and focused); anything else is a page
+  const jump = to.startsWith("#") ? (e: { preventDefault: () => void }) => {
+    const el = document.getElementById(to.slice(1));
+    if (!el) return;
+    e.preventDefault();
+    el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    el.focus({ preventScroll: true });
+  } : undefined;
   return (
-    <Link to={to} className={cn("group flex min-h-[118px] flex-col rounded-[var(--radius-panel)] border border-edge bg-panel px-4 py-3.5 transition-[border-color,box-shadow,opacity] duration-150 hover:border-accent/60 hover:shadow-[0_8px_20px_-16px_rgba(10,16,32,0.6)]", dim && "opacity-60")}>
+    <Link to={to} onClick={jump} className={cn("group flex min-h-[118px] flex-col rounded-[var(--radius-panel)] border border-edge bg-panel px-4 py-3.5 transition-[border-color,box-shadow,opacity] duration-150 hover:border-accent/60 hover:shadow-[0_8px_20px_-16px_rgba(10,16,32,0.6)]", dim && "opacity-60")}>
       <span className="flex items-start justify-between gap-2">
-        <span className="flex min-w-0 flex-col items-start gap-1.5 text-[12.5px] font-medium text-muted sm:flex-row sm:items-center sm:gap-2"><span aria-hidden className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-lg", tone === "ok" ? "bg-ok/12 text-ok" : "bg-card2 text-accent2")}>{icon}</span>{title}</span>
+        <span className="flex min-w-0 flex-col items-start gap-1.5 text-[14px] font-semibold leading-tight text-ink sm:flex-row sm:items-center sm:gap-2"><span aria-hidden className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-lg", tone === "ok" ? "bg-ok/12 text-ok" : "bg-card2 text-accent2")}>{icon}</span>{title}</span>
         <ArrowUpRight size={14} aria-hidden className="mt-0.5 shrink-0 text-dim opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
       </span>
       {loading ? (
@@ -561,7 +630,7 @@ function Kpi({ to, icon, title, value, note, tone, loading, dim, delta, spark }:
           <span className={cn("num mt-1 font-semibold tracking-tight [overflow-wrap:anywhere]", fitSize(value), tone === "ok" && "text-ok")}>{value}</span>
           {delta}
           <span className="mt-auto flex items-end justify-between gap-2 pt-0.5">
-            <span className="text-[11px] text-muted">{note}</span>
+            <span className="text-[11.5px] leading-snug text-muted">{note}</span>
             {spark ? <Spark values={spark} color="var(--color-teal)" small /> : null}
           </span>
         </>
@@ -599,7 +668,6 @@ function Delta({ change, previous, fmtPrev, days }: { change: number | null; pre
 /** The invoices in one status group (the donut's details), with a link to the full list. */
 function StatusList({ group, items, count }: { group: StatusGroup; items: StatusItem[]; count: number }) {
   const label = GROUPS.find(([g]) => g === group)![1];
-  const statusParam = group === "paid" ? "settled" : group === "draft_void" ? "" : "open";
   return (
     <div className="mt-3 border-t border-line pt-2">
       <h3 className="mb-1 text-[12px] font-semibold">{label} <span className="font-normal text-dim">({count})</span></h3>
@@ -614,29 +682,8 @@ function StatusList({ group, items, count }: { group: StatusGroup; items: Status
           ))}
         </ul>
       )}
-      {count > 5 ? <Link to={statusParam ? `/invoices?status=${statusParam}` : "/invoices"} className="mt-1 inline-block text-[12px] font-semibold text-accent2 underline">See all {count}</Link> : null}
+      {count > 0 ? <Link to={`/invoices?view=${group}`} className="mt-1 inline-block text-[12px] font-semibold text-accent2 underline">{count > 5 ? `See all ${count}` : "Open in Invoices"}</Link> : null}
     </div>
-  );
-}
-
-/** Short observations worked out from the figures on this page; nothing estimated or invented. */
-function Insights({ lines, loading }: { lines: Array<{ icon: ReactNode; text: ReactNode } | null>; loading: boolean }) {
-  const shown = lines.filter((l): l is { icon: ReactNode; text: ReactNode } => l !== null);
-  return (
-    <Panel className="md:col-span-2 xl:col-span-1">
-      <PanelTitle aside={<span className="inline-flex items-center gap-1"><Lightbulb size={12} aria-hidden />From your figures</span>}>Insights</PanelTitle>
-      {loading && !shown.length ? <SkeletonRows rows={3} label="Working out insights…" />
-        : !shown.length ? <EmptyState icon={<Lightbulb size={18} />} title="Nothing to point out yet">Insights appear once there are invoices and payments to compare.</EmptyState>
-        : (
-          <ul className="flex flex-col gap-2 text-[12.5px] leading-snug">
-            {shown.map((l, k) => (
-              <li key={k} className="flex gap-2.5 rounded-lg bg-card px-3 py-2">
-                <span aria-hidden className="mt-px shrink-0 text-accent2">{l.icon}</span><span className="min-w-0">{l.text}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-    </Panel>
   );
 }
 
@@ -671,7 +718,7 @@ function RecentActivity({ recent, error, today, rangeWords, dim, onRetry }: { re
   ].sort((a, b) => b.sort.localeCompare(a.sort)).slice(0, 10) : null;
   return (
     <Panel className={cn("transition-opacity", dim && "opacity-60")}>
-      <PanelTitle aside={<Link to="/settings/audit" className="text-accent2 underline">Audit log</Link>}>Recent activity</PanelTitle>
+      <PanelTitle aside={<Link to="/settings/activity" className="text-accent2 underline">Activity log</Link>}>Recent activity</PanelTitle>
       {error ? <ErrorState message={`Couldn't load recent activity: ${error}`} onRetry={onRetry} />
         : !feed ? <SkeletonRows rows={4} label="Loading recent activity…" />
         : feed.length === 0 ? <EmptyState icon={<Clock3 size={18} />} title={`Nothing happened, ${rangeWords}`}>Payments, holds, promises and approvals show up here as they happen.</EmptyState>
