@@ -8,6 +8,7 @@ import { api, ApiError, type Settings as S } from "../lib/api";
 import { useAuth } from "../auth/AuthProvider";
 import { currencies, timeZones } from "../lib/locale";
 import { NAV_EVENT, navFolded, setNavFolded } from "../lib/nav";
+import { previewSound, setSoundOn, SOUND_EVENT, soundOn } from "../lib/sound";
 import { cn } from "../lib/cn";
 import { Team } from "./Team";
 import { Audit } from "./Audit";
@@ -34,7 +35,7 @@ const SECTIONS: Section[] = [
   { key: "business", label: "Business profile", hint: "You, your company, services", icon: Building2 },
   { key: "rules", label: "Reminder rules", hint: "When NoChase may chase", icon: SlidersHorizontal },
   { key: "sending", label: "Sending", hint: "Kill switch", icon: Send },
-  { key: "appearance", label: "Appearance", hint: "Theme and menu", icon: Palette },
+  { key: "appearance", label: "Appearance", hint: "Theme, menu and sound", icon: Palette },
   { key: "team", label: "Team", hint: "People and roles", icon: UserCog },
   { key: "audit", label: "Audit log", hint: "Every change, who and when", icon: ClipboardList },
   { key: "integrations", label: "Integrations", hint: "Email, accounting, WhatsApp", icon: PlugZap },
@@ -305,14 +306,53 @@ function Appearance() {
       <PanelTitle aside="This browser only">Appearance</PanelTitle>
       <div className="flex flex-col gap-5">
         <Row title="Theme" text="Light or dark. Both use the midnight blue and gold colours."><ThemeSwitch /></Row>
-        <Row title="Side menu" text="Fold the menu to icons for more room; hover an icon to see its name. On phones the menu always starts folded.">
+        <Row title="Side menu" text="Fold the menu to icons for more room; hover an icon to see its name. On phones the menu opens from the menu button at the top.">
           <label className="flex min-h-11 items-center gap-2.5 text-[13px]">
             <input type="checkbox" className="h-6 w-6 accent-accent" checked={folded} onChange={(e) => setNavFolded(e.target.checked)} />
             Show icons only
           </label>
         </Row>
+        <SoundRow />
       </div>
     </Panel>
+  );
+}
+
+/**
+ * Notification sound (2026-12-08): on or off in this browser, with a preview. It plays only after you've clicked or
+ * typed on the page (browsers block sound before that), for new things in the bell; the bell works the same without it.
+ */
+function SoundRow() {
+  const [on, setOn] = useState(() => soundOn());
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    const ev = (e: Event) => setOn(Boolean((e as CustomEvent<boolean>).detail));
+    window.addEventListener(SOUND_EVENT, ev);
+    return () => window.removeEventListener(SOUND_EVENT, ev);
+  }, []);
+  async function preview() {
+    const r = await previewSound();
+    setNote(r === "played" ? { ok: true, text: "Played. If you heard nothing, check your device's volume." }
+      : r === "unsupported" ? { ok: false, text: "This browser can't play sounds. The bell still shows everything new." }
+      : { ok: false, text: "Your browser blocked the sound. Allow sound for this site in the browser's site settings, then try again. The bell still shows everything new." });
+  }
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 max-w-md">
+          <p className="text-[13px] font-semibold">Notification sound</p>
+          <p className="text-[12px] text-muted">A short, quiet chime when something new reaches the bell: a client email, a reminder draft to approve, a To do item, or a failed accounting sync. Once per new item, never for your own actions, and only after you've clicked or typed on the page.</p>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2.5">
+          <label className="flex min-h-11 items-center gap-2.5 text-[13px]">
+            <input type="checkbox" className="h-6 w-6 accent-accent" checked={on} onChange={(e) => { setSoundOn(e.target.checked); setNote(null); }} />
+            Play a sound
+          </label>
+          <Button type="button" variant="ghost" disabled={!on} onClick={() => void preview()}>Play a preview</Button>
+        </div>
+      </div>
+      {note ? <p role="status" className={cn("text-[12px]", note.ok ? "text-ok" : "text-accent2")}>{note.text}</p> : null}
+    </div>
   );
 }
 

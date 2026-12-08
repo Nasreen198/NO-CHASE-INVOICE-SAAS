@@ -22,9 +22,15 @@ const reminders = { open: [
 ] };
 const mail = { emails: [{ id: "m-1", customer_id: "c-1", customer_name: "Harbor Logistics", from_email: "ap@harbor.example.com", received_at: "2026-12-01 10:00:00+00" }] };
 
+// 2026-12-08: the bell's alerts (a failed accounting sync, stale payment data); swapped per check
+const books: { value: unknown } = { value: { connection: null, runs: [] } };
+const navCounts: { value: unknown } = { value: { payments_stale: false } };
+const chime = vi.fn(() => true);
+vi.mock("../lib/sound", async (orig) => ({ ...(await orig<typeof import("../lib/sound")>()), chime: () => chime(), unlockOnFirstGesture: vi.fn() }));
 vi.mock("../auth/AuthProvider", () => ({ useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }) }));
 const api = vi.fn(async (path = ""): Promise<unknown> => (path.startsWith("/invoices?") ? invoices : path.startsWith("/clients/overview") ? clients
-  : path === "/needs-you-today" ? needs : path === "/reminders" ? reminders : path === "/mail/new" ? mail : {}));
+  : path === "/needs-you-today" ? needs : path === "/reminders" ? reminders : path === "/mail/new" ? mail
+  : path === "/accounting/connection" ? books.value : path === "/nav-counts" ? navCounts.value : {}));
 vi.mock("../lib/api", async (orig) => ({ ...(await orig<typeof import("../lib/api")>()), api: (p: string) => api(p) }));
 const { CommandSearch, Notifications, CreateMenu } = await import("./HeaderTools");
 
@@ -79,6 +85,54 @@ describe("title-bar tools", () => {
     expect(view.getByText("ap@harbor.example.com").closest("a")?.getAttribute("href")).toBe("/clients/c-1");
     expect(await violations(view.container)).toEqual([]);
     view.unmount();
+  });
+
+  it("the bell checks every 2 minutes and chimes once for something new, never on load or for old items", async () => {
+    localStorage.clear();
+    chime.mockClear();
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const view = render(shell(<Notifications />));
+      await view.findByRole("button", { name: "4 things waiting for you" });
+      expect(chime).not.toHaveBeenCalled(); // what's there on load is only recorded
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+      expect(chime).not.toHaveBeenCalled(); // nothing new
+      reminders.open.push({ id: "r-9", customer_name: "Nova Partners", status: "draft", block_reason: null });
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+      await view.findByRole("button", { name: "5 things waiting for you" });
+      expect(chime).toHaveBeenCalledTimes(1);
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+      expect(chime).toHaveBeenCalledTimes(1); // the same draft never chimes again
+      // a tab in the background isn't checked
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      const calls = api.mock.calls.length;
+      await act(async () => { vi.advanceTimersByTime(120_000); });
+      expect(api.mock.calls.length).toBe(calls);
+      view.unmount();
+    } finally {
+      reminders.open.pop();
+      vi.useRealTimers();
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    }
+  });
+
+  it("the bell shows a failed accounting sync and stale payment data, with or without sound", async () => {
+    books.value = { connection: { provider: "xero" }, runs: [{ id: "s-1", provider: "xero", status: "failed", error: "Xero said the sign-in expired" }] };
+    navCounts.value = { payments_stale: true };
+    try {
+      const view = render(shell(<Notifications />));
+      const bell = await view.findByRole("button", { name: "6 things waiting for you" });
+      await act(async () => { fireEvent.click(bell); });
+      expect(view.getByText("Xero sync failed").closest("a")?.getAttribute("href")).toBe("/settings/integrations");
+      expect(view.getByText("Xero said the sign-in expired")).toBeTruthy();
+      expect(view.getByText("Payment data isn't up to date").closest("a")?.getAttribute("href")).toBe("/payments");
+      expect(await violations(view.container)).toEqual([]);
+      view.unmount();
+    } finally {
+      books.value = { connection: null, runs: [] };
+      navCounts.value = { payments_stale: false };
+    }
   });
 
   it("the Create menu has the three existing actions", async () => {

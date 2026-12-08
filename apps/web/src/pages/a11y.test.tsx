@@ -279,6 +279,22 @@ describe("M1-T13 accessibility (axe-core)", () => {
     }
   }, 30_000);
 
+  it("settings: the notification sound can be turned off and previewed; a browser that can't play says so", async () => {
+    localStorage.removeItem("nochase-sound");
+    const v = render(atSettings("appearance"));
+    const q = within(v.container);
+    const box = await q.findByRole("checkbox", { name: "Play a sound" });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(q.getByRole("button", { name: "Play a preview" }));
+    expect((await q.findByRole("status")).textContent).toMatch(/This browser can't play sounds. The bell still shows everything new./); // jsdom has no Web Audio
+    fireEvent.click(box);
+    expect(localStorage.getItem("nochase-sound")).toBe("off");
+    expect((q.getByRole("button", { name: "Play a preview" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(await violations(v.container)).toEqual([]);
+    v.unmount();
+    localStorage.removeItem("nochase-sound");
+  });
+
   it("M8-T08: the side menu folds to icons, keeps every name for screen readers, and is remembered", async () => {
     localStorage.removeItem("nochase-nav-folded");
     const first = render(inShell(<p>page</p>));

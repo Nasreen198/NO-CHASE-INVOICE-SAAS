@@ -139,11 +139,11 @@ export function ThemeSwitch() {
  * One menu entry. `active` overrides the usual "this page or below it" rule, for entries that share a page: Activity
  * Log and Xero are sections of Settings, so Settings isn't lit on them.
  */
-interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number; className?: string }>; active?: (pathname: string) => boolean }
+interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number; className?: string }>; active?: (pathname: string) => boolean; title?: string }
 /** The header title of a page other than the dashboard: the most specific match wins (e.g. Activity Log over Settings). */
 function pageTitle(pathname: string): string {
   const titles: Array<[string, string]> = [
-    ...NAV_GROUPS.flatMap((g) => g.items.map((n): [string, string] => [n.to, n.label])),
+    ...NAV_GROUPS.flatMap((g) => g.items.map((n): [string, string] => [n.to, n.title ?? n.label])),
     ["/import", "Import invoices"], ["/payments", "Import payments"], ["/settings", "Settings"], ["/audit", "Audit log"], ["/team", "Team"], ["/ops", "NoChase health"],
   ];
   const found = titles.filter(([to]) => to !== "/" && (pathname === to || pathname.startsWith(`${to}/`))).sort((a, b) => b[0].length - a[0].length)[0];
@@ -185,7 +185,7 @@ export const NAV_GROUPS: Array<{ id: string; label: string; items: NavItem[] }> 
     { to: "/replies", label: "Replies", icon: MessageSquare },
   ] },
   { id: "integrations", label: "Integrations", items: [
-    { to: "/settings/integrations", label: "Xero", icon: PlugZap, active: inSettings("integrations") },
+    { to: "/settings/integrations", label: "Xero", title: "Integrations", icon: PlugZap, active: inSettings("integrations") },
   ] },
   { id: "system", label: "System", items: [
     { to: "/settings/audit", label: "Activity Log", icon: ClipboardList, active: inSettings("audit") },
