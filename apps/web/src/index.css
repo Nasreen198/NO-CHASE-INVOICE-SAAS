@@ -140,6 +140,10 @@ aside :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every
 @keyframes nc-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .nc-page { animation: nc-fade .22s ease-out; }
 @media (prefers-reduced-motion: reduce) { .nc-page { animation: none; } }
+/* Phones: the menu drawer slides in from the left (2026-12-08) */
+@keyframes nc-drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
+.nc-drawer { animation: nc-drawer-in .2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .nc-drawer { animation: none; } }
 /* Numbers line up in every table and card */
 .num { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 /* Sign-in and onboarding (D77): a soft gold glow at the top of the page, nothing that moves */

@@ -180,7 +180,14 @@ export function Invoices() {
     <Panel>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1"><PanelTitle aside={rows ? (preset ? plural(rows.length, "invoice") : `${rows.length} of ${total}`) : undefined}>Invoices</PanelTitle></div>
-        {canWrite ? <Link to="/invoices/new" className="mb-3 rounded-lg bg-ink px-3 py-1.5 text-[12px] font-semibold text-panel hover:opacity-90">New invoice</Link> : null}
+        {/* the imports left the side menu (2026-12-08): they're here and in the title bar's Create menu */}
+        {canWrite ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <Link to="/import" className="rounded-lg border border-edge px-3 py-1.5 text-[12px] font-semibold transition-colors hover:bg-card">Import invoices</Link>
+            <Link to="/payments" className="rounded-lg border border-edge px-3 py-1.5 text-[12px] font-semibold transition-colors hover:bg-card">Import payments</Link>
+            <Link to="/invoices/new" className="rounded-lg bg-ink px-3 py-1.5 text-[12px] font-semibold text-panel hover:opacity-90">New invoice</Link>
+          </div>
+        ) : null}
       </div>
       <div className="mb-3 flex flex-wrap items-end gap-2.5">
         <div className="min-w-[200px] flex-1">

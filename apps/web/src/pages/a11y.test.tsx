@@ -295,6 +295,53 @@ describe("M1-T13 accessibility (axe-core)", () => {
     localStorage.removeItem("nochase-nav-folded");
   });
 
+  // 2026-12-08: the menu in groups; Activity Log and Xero are Settings sections, so only one entry is lit at a time
+  it("side menu: groups, links, the lit entry, and no Import section", async () => {
+    const at = (path: string) => render(inShell(<p>page</p>, path));
+    const one = at("/settings/audit");
+    const nav = within(one.container).getByRole("complementary", { name: "Main navigation" });
+    const groups = within(nav).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(groups).toEqual(["Workspace", "Follow-up", "Integrations", "System"]);
+    const links = within(nav).getAllByRole("link").map((a) => [a.textContent!.replace(/\(.*\)/, "").trim(), a.getAttribute("href")]);
+    expect(links.map(([name]) => name)).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Xero", "Activity Log", "Settings"]);
+    expect(Object.fromEntries(links)).toMatchObject({ Xero: "/settings/integrations", "Activity Log": "/settings/audit", Settings: "/settings" });
+    expect(within(nav).queryByText(/^Import/)).toBeNull();
+    const lit = () => within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent);
+    expect(lit()).toEqual(["Activity Log"]);
+    expect(await violations(one.container)).toEqual([]);
+    one.unmount();
+    for (const [path, name] of [["/settings/business", "Settings"], ["/settings/integrations", "Xero"], ["/invoices/abc", "Invoices"], ["/", "Dashboard"]] as const) {
+      const v = at(path);
+      const n = within(v.container).getByRole("complementary", { name: "Main navigation" });
+      expect(within(n).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim()), path).toEqual([name]);
+      v.unmount();
+    }
+  });
+
+  it("side menu on phones: hidden until the menu button opens it as a drawer; Esc closes it", async () => {
+    const mm = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width: 767px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
+    try {
+      const v = render(inShell(<p>page</p>));
+      const q = within(v.container);
+      expect(q.queryByRole("dialog", { name: "Main navigation" })).toBeNull();
+      expect(q.queryByRole("complementary", { name: "Main navigation" })).toBeNull();
+      const button = q.getByRole("button", { name: "Open the menu" });
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(button);
+      const drawer = q.getByRole("dialog", { name: "Main navigation" });
+      expect(within(drawer).getByRole("link", { name: /Priority Queue/ })).toBeTruthy();
+      expect(within(drawer).getByRole("group", { name: "Colour theme" })).toBeTruthy();
+      expect(within(drawer).getByRole("button", { name: "Log out" })).toBeTruthy();
+      expect(await violations(v.container)).toEqual([]);
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(q.queryByRole("dialog", { name: "Main navigation" })).toBeNull();
+      v.unmount();
+    } finally {
+      window.matchMedia = mm;
+    }
+  });
+
   // M8-T10 (CHG-20): converted totals, per-currency chips, rates line; and the fallback when rates are stale.
   it("M8-T10: dashboard shows the converted total, each currency's own amount and the rates line", async () => {
     const o = outstanding as Record<string, unknown>;
