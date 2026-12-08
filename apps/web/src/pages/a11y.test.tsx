@@ -150,9 +150,9 @@ async function violations(container: HTMLElement) {
   return r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
 }
 
-function inShell(page: React.ReactNode) {
+function inShell(page: React.ReactNode, at = "/") {
   return (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <Routes>
         <Route element={<AppShell />}>
           <Route path="*" element={page} />
@@ -203,6 +203,54 @@ describe("M1-T13 accessibility (axe-core)", () => {
     await findByText("Recent activity");
     expect(await violations(container)).toEqual([]);
     unmount(); // the dashboard now lists INV-007 and Kite Studio too: keep it out of the later pages' checks
+  });
+
+  // 2026-12-08: Owed by age as four groups that open their invoices; reminders sent instead of "paid after a reminder"
+  it("dashboard: owed by age groups show amount, count and share, and link to Invoices by age", async () => {
+    const { container, findByRole, unmount } = render(inShell(<Dashboard />));
+    const q = within(container);
+    const groups = within(await findByRole("list", { name: /Owed by age/ })).getAllByRole("link");
+    expect(groups.map((a) => a.getAttribute("href"))).toEqual(["/invoices?age=not_due", "/invoices?age=d1_30", "/invoices?age=d31_60", "/invoices?age=d60_plus"]);
+    // USD only (no rates in this fixture): 2,000.00 not due on 2 invoices, 7,650.00 1–30 days on 4
+    expect(groups[0]!.textContent).toMatch(/Not due yet\$2,000\.002 invoices · 21% of the total/);
+    expect(groups[1]!.textContent).toMatch(/1–30 days overdue\$7,650\.004 invoices · 79% of the total/);
+    expect(groups[3]!.textContent).toMatch(/60\+ days overdue\$0\.000 invoices/);
+    // each has a tooltip with the meaning, tied to the link
+    expect(document.getElementById(groups[1]!.getAttribute("aria-describedby")!)!.textContent).toMatch(/The due date passed 1 to 30 days ago/);
+    expect(q.getByText(/Amounts are in USD only: other currencies are never added in/)).toBeTruthy();
+    // the key figures: reminders sent (no percentage), and where each opens
+    const reminders = q.getByRole("link", { name: /Reminders sent/ });
+    expect(reminders.getAttribute("href")).toBe("/approvals");
+    expect(reminders.textContent).toMatch(/Reminders sent4reminders sent to clients, last 30 days/);
+    expect(q.queryByText(/Paid after a reminder/)).toBeNull();
+    expect(q.getByRole("link", { name: /Average days late/ }).getAttribute("href")).toBe("/invoices?view=overdue");
+    expect(q.getByRole("link", { name: /Promised this week/ }).getAttribute("href")).toBe("/invoices?view=promised");
+    expect(q.queryByText("Insights")).toBeNull();
+    unmount();
+  });
+
+  it("dashboard: Expected weeks list their promises and invoices", async () => {
+    const v = overview as Record<string, unknown>;
+    v.coming_in = { currency: "USD", exponent: 2, approximate: false, promised_this_week_minor: "50000", promised_clients: 1, not_converted: [],
+      weeks: [
+        { from: "2026-11-23", promised_minor: "50000", due_minor: "0", items: [{ kind: "promise", on: "2026-11-25", invoice_id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", currency: "USD", exponent: 2, amount_minor: "50000", counted: true }] },
+        { from: "2026-11-30", promised_minor: "0", due_minor: "0", items: [{ kind: "due", on: "2026-12-02", invoice_id: "33333333-3333-3333-3333-333333333333", invoice_number: "CH-1", customer_name: "Alpen AG", currency: "CHF", exponent: 2, amount_minor: "70000", counted: false }] },
+        { from: "2026-12-07", promised_minor: "0", due_minor: "0", items: [] },
+        { from: "2026-12-14", promised_minor: "0", due_minor: "0", items: [] },
+      ] };
+    const { container, findByRole, unmount } = render(inShell(<Dashboard />));
+    try {
+      const q = within(container);
+      fireEvent.click(await findByRole("button", { name: /This week:/ }));
+      const box = q.getByText(/^This week/, { selector: "h3" }).parentElement!;
+      expect(within(box).getByRole("link", { name: /Harbor Logistics INV-007 · promised for/ }).getAttribute("href")).toBe("/invoices/11111111-1111-1111-1111-111111111111");
+      fireEvent.click(q.getAllByRole("button", { name: /From .*:/ })[0]!);
+      expect(q.getByText(/no rate: not in the total/)).toBeTruthy();
+      expect(await violations(container)).toEqual([]);
+    } finally {
+      unmount();
+      delete v.coming_in;
+    }
   });
 
   // M8 (D59): the Settings area, one section at a time.
@@ -260,7 +308,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
       const q = within(container);
       await findAllByText(/\u2248 \$20,300\.00/);
       expect(q.getByRole("list", { name: "Outstanding in each currency" }).textContent).toMatch(/\$9,650\.00.*\u20ac9,800\.00/);
-      expect(q.getByText(/Converted into USD at the rates of/).textContent).toMatch(/Not converted \(no rate\), so not in the totals: CHF/);
+      expect(q.getByText(/Invoices in other currencies are converted at Exchange Rate API rates of/).textContent).toMatch(/Not converted \(no rate\), so not in these totals: CHF/);
+      expect(q.getByText(/Total outstanding, in USD \(converted\)/)).toBeTruthy();
       expect(q.queryByRole("group", { name: /Currency for the key figures/ })).toBeNull(); // no currency switch
       expect(await violations(container)).toEqual([]);
       unmount();
@@ -407,6 +456,28 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(order()).toEqual(["INV-007", "INV-016"]);
     expect(await violations(view.container)).toEqual([]);
     view.unmount();
+  });
+
+  it("2026-12-08: invoices opened from the dashboard (?age=, ?view=) show only that group, and can show all again", async () => {
+    const { api } = await import("../lib/api");
+    const age = render(inShell(<Invoices />, "/invoices?age=d1_30"));
+    const q = within(age.container);
+    await q.findByText("INV-007"); // open, 23 days late, balance left
+    expect(q.queryByText("INV-016")).toBeNull(); // paid
+    expect(q.getByRole("status").textContent).toMatch(/Showing Owed, 1–30 days overdue/);
+    // the list is read with up to 500 open invoices
+    expect(vi.mocked(api).mock.calls.some(([p]) => p === "/invoices?limit=500&status=open")).toBe(true);
+    expect(await violations(age.container)).toEqual([]);
+    fireEvent.click(q.getByRole("button", { name: "Show all invoices" }));
+    await q.findByText("INV-016");
+    age.unmount();
+    const none = render(inShell(<Invoices />, "/invoices?age=d31_60"));
+    expect(await within(none.container).findByText("No invoices match")).toBeTruthy();
+    none.unmount();
+    const paid = render(inShell(<Invoices />, "/invoices?view=paid"));
+    await within(paid.container).findByText("INV-016");
+    expect(within(paid.container).queryByText("INV-007")).toBeNull();
+    paid.unmount();
   });
 
   it("import page inside the app shell has no violations", async () => {

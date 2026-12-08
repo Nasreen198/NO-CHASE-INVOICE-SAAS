@@ -115,6 +115,11 @@ describe("GET /dashboard/overview", () => {
       // B-1 (USD 300.00 open, due in 10 days) falls due in the second week; draft, paid and other-business invoices don't count
       expect(ci.weeks[1]).toMatchObject({ promised_minor: "0", due_minor: "30000" });
       expect(ci.weeks.slice(2).every((w: J) => w.promised_minor === "0" && w.due_minor === "0")).toBe(true);
+      // 2026-12-08: each week lists what it's made of, in the invoice's own currency
+      expect(ci.weeks[0].items).toEqual([expect.objectContaining({ kind: "promise", invoice_id: a2, invoice_number: "A-2", currency: "USD", amount_minor: "10000", counted: true })]);
+      expect(ci.weeks[1].items).toEqual([expect.objectContaining({ kind: "due", invoice_number: "B-1", currency: "USD", amount_minor: "30000", counted: true })]);
+      expect(ci.weeks[1].items[0].customer_name).toEqual(expect.any(String));
+      expect(ci.weeks.slice(2).every((w: J) => w.items.length === 0)).toBe(true);
     } finally {
       await owner.query("delete from promises where invoice_id = $1", [a2]);
     }
