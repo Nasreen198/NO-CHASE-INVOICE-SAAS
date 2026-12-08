@@ -135,7 +135,7 @@ icon rail that slides out (Nasreen, 2026-11-29).
 |---|---|
 | Reports | Leave it out for now |
 | Phone menu | A drawer from a menu button |
-| Payments | A new payments list (waits for an approved read endpoint) |
+| Payments | A new payments list. The coordinator approved `GET /payments` the same day (Phase 2 plan step B2; no Razeen approval needed), so it's built: see the report |
 | Paid after a reminder | Replace it with reminders sent |
 
 ## 8. Files likely to change
