@@ -39,6 +39,17 @@ const overview = {
   received: [{ currency: "USD", exponent: 2, total_minor: "150000", days: [{ date: "2026-11-10", amount_minor: "50000" }, { date: "2026-11-23", amount_minor: "100000" }] }],
 };
 
+// 2026-12-08: GET /payments (synthetic)
+const paymentsList = { total: 3, limit: 50, offset: 0,
+  items: [
+    { id: "p1", kind: "reversal", source: "csv", amount_minor: "3000", currency: "USD", currency_exponent: 2, paid_on: "2026-11-23", reference: "BOUNCE-4", created_at: "", invoice_id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_id: "c1", customer_name: "Harbor Logistics" },
+    { id: "p2", kind: "payment", source: "sync", amount_minor: "125000", currency: "JPY", currency_exponent: 0, paid_on: "2026-11-20", reference: null, created_at: "", invoice_id: "22222222-2222-2222-2222-222222222222", invoice_number: "INV-016", customer_id: "c2", customer_name: "Sakura Works" },
+    { id: "p3", kind: "payment", source: "manual", amount_minor: "100000", currency: "USD", currency_exponent: 2, paid_on: "2026-11-10", reference: "BANK-1", created_at: "", invoice_id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_id: "c1", customer_name: "Harbor Logistics" },
+  ],
+  totals: [
+    { currency: "JPY", currency_exponent: 0, count: 1, payments_minor: "125000", reversals_minor: "0", credit_notes_minor: "0", credit_reversals_minor: "0", received_minor: "125000", credited_minor: "0" },
+    { currency: "USD", currency_exponent: 2, count: 2, payments_minor: "100000", reversals_minor: "3000", credit_notes_minor: "0", credit_reversals_minor: "0", received_minor: "97000", credited_minor: "0" },
+  ] };
 const navCounts = { total_invoices: 2, open_invoices: 2, ready_clients: 1, drafts_open: 1, drafts_blocked: 1, payments_stale: true, payments_fresh_on: null };
 
 const invoiceList = {
@@ -120,7 +131,7 @@ vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
   api: vi.fn(async (path: string) => (path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
-    : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
+    : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/payments?") ? paymentsList : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path.startsWith("/dashboard/overview") ? overview : path.startsWith("/dashboard/recent") ? recent : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
     : path === "/reminders" ? { open: [draft], recent: [] } : path.startsWith("/reminders/") ? draft : me)),
@@ -132,6 +143,7 @@ const { Dashboard } = await import("./Dashboard");
 const { SettingsArea } = await import("./Settings");
 const { AppShell } = await import("../components/AppShell");
 const { Invoices } = await import("./Invoices");
+const { Payments } = await import("./Payments");
 const { Import } = await import("./Import");
 const { InvoiceDetail } = await import("./InvoiceDetail");
 const { Priority } = await import("./Priority");
@@ -317,16 +329,16 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const one = at("/settings/audit");
     const nav = within(one.container).getByRole("complementary", { name: "Main navigation" });
     const groups = within(nav).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(groups).toEqual(["Workspace", "Follow-up", "Integrations", "System"]);
+    expect(groups).toEqual(["Workspace", "Follow-up", "Financial", "Integrations", "System"]);
     const links = within(nav).getAllByRole("link").map((a) => [a.textContent!.replace(/\(.*\)/, "").trim(), a.getAttribute("href")]);
-    expect(links.map(([name]) => name)).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Xero", "Activity Log", "Settings"]);
-    expect(Object.fromEntries(links)).toMatchObject({ Xero: "/settings/integrations", "Activity Log": "/settings/audit", Settings: "/settings" });
+    expect(links.map(([name]) => name)).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero", "Activity Log", "Settings"]);
+    expect(Object.fromEntries(links)).toMatchObject({ Payments: "/payments", Xero: "/settings/integrations", "Activity Log": "/settings/audit", Settings: "/settings" });
     expect(within(nav).queryByText(/^Import/)).toBeNull();
     const lit = () => within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent);
     expect(lit()).toEqual(["Activity Log"]);
     expect(await violations(one.container)).toEqual([]);
     one.unmount();
-    for (const [path, name] of [["/settings/business", "Settings"], ["/settings/integrations", "Xero"], ["/invoices/abc", "Invoices"], ["/", "Dashboard"]] as const) {
+    for (const [path, name] of [["/settings/business", "Settings"], ["/settings/integrations", "Xero"], ["/invoices/abc", "Invoices"], ["/payments", "Payments"], ["/payments/import", "Payments"], ["/", "Dashboard"]] as const) {
       const v = at(path);
       const n = within(v.container).getByRole("complementary", { name: "Main navigation" });
       expect(within(n).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim()), path).toEqual([name]);
@@ -541,6 +553,24 @@ describe("M1-T13 accessibility (axe-core)", () => {
     await within(paid.container).findByText("INV-016");
     expect(within(paid.container).queryByText("INV-007")).toBeNull();
     paid.unmount();
+  });
+
+  it("2026-12-08: payments list: newest first, kind and source in words, totals per currency, filters in the request", async () => {
+    const { api } = await import("../lib/api");
+    const v = render(inShell(<Payments />, "/payments?from=2026-11-01&to=2026-11-30"));
+    const q = within(v.container);
+    await q.findByText("BOUNCE-4");
+    expect(q.getByText("Bounced (taken back)", { ignore: "option" })).toBeTruthy();
+    expect(q.getByText("−$30.00")).toBeTruthy();
+    expect(q.getByText("Accounting sync")).toBeTruthy();
+    expect(q.getByText("Recorded in NoChase")).toBeTruthy();
+    const totals = q.getByRole("list", { name: /Totals for these filters/ }).textContent;
+    expect(totals).toMatch(/JPY · 1 entryReceived \S*¥1,?25,000/); // grouping follows the locale
+    expect(totals).toMatch(/USD · 2 entriesReceived \S*\$970\.00/);
+    expect(vi.mocked(api).mock.calls.some(([p]) => p === "/payments?limit=50&offset=0&from=2026-11-01&to=2026-11-30")).toBe(true);
+    expect(q.getByRole("link", { name: "Import payments" }).getAttribute("href")).toBe("/payments/import");
+    expect(await violations(v.container)).toEqual([]);
+    v.unmount();
   });
 
   it("import page inside the app shell has no violations", async () => {

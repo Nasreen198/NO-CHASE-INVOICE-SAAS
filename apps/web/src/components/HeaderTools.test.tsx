@@ -126,7 +126,7 @@ describe("title-bar tools", () => {
       await act(async () => { fireEvent.click(bell); });
       expect(view.getByText("Xero sync failed").closest("a")?.getAttribute("href")).toBe("/settings/integrations");
       expect(view.getByText("Xero said the sign-in expired")).toBeTruthy();
-      expect(view.getByText("Payment data isn't up to date").closest("a")?.getAttribute("href")).toBe("/payments");
+      expect(view.getByText("Payment data isn't up to date").closest("a")?.getAttribute("href")).toBe("/payments/import");
       expect(await violations(view.container)).toEqual([]);
       view.unmount();
     } finally {
@@ -139,7 +139,7 @@ describe("title-bar tools", () => {
     const view = render(shell(<CreateMenu />));
     fireEvent.click(view.getByRole("button", { name: /More ways/ }));
     const items = view.getAllByRole("menuitem").map((a) => [a.textContent, a.getAttribute("href")]);
-    expect(items).toEqual([["New invoice", "/invoices/new"], ["Import invoices (CSV)", "/import"], ["Import payments (CSV)", "/payments"]]);
+    expect(items).toEqual([["New invoice", "/invoices/new"], ["Import invoices (CSV)", "/import"], ["Import payments (CSV)", "/payments/import"]]);
     expect(await violations(view.container)).toEqual([]);
     view.unmount();
   });

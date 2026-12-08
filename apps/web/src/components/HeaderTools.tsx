@@ -39,12 +39,13 @@ const PAGES: Array<Omit<Hit, "key" | "group">> = [
   { title: "Approvals", to: "/approvals", icon: <CheckSquare size={15} /> },
   { title: "Clients", to: "/clients", icon: <Users size={15} /> },
   { title: "Replies", to: "/replies", icon: <MessageSquare size={15} /> },
+  { title: "Payments", to: "/payments", icon: <CreditCard size={15} /> },
   { title: "Settings", to: "/settings/business", icon: <Settings size={15} /> },
 ];
 const WRITE_PAGES: Array<Omit<Hit, "key" | "group">> = [
   { title: "New invoice", to: "/invoices/new", icon: <FilePlus2 size={15} /> },
   { title: "Import invoices", to: "/import", icon: <Upload size={15} /> },
-  { title: "Import payments", to: "/payments", icon: <CreditCard size={15} /> },
+  { title: "Import payments", to: "/payments/import", icon: <CreditCard size={15} /> },
 ];
 interface InvHit { id: string; invoice_number: string; customer_name: string; balance_minor: string; currency: string; currency_exponent: number; status: { label: string } }
 interface ClientHit { id: string; name: string; email: string | null; open_invoices: number }
@@ -286,7 +287,7 @@ export function Notifications() {
                     </Link></li>
                   ) : null}
                   {stale ? (
-                    <li><Link to="/payments" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-card2">
+                    <li><Link to="/payments/import" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-card2">
                       <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-accent/15 text-accent2"><CreditCard size={14} /></span>
                       <span className="min-w-0"><span className="block truncate text-[12.5px] font-medium">Payment data isn't up to date</span><span className="block truncate text-[11.5px] text-muted">Import payments, or confirm they're current</span></span>
                     </Link></li>
@@ -326,7 +327,7 @@ export function CreateMenu() {
       </button>
       {open ? (
         <ul id={menuId} role="menu" className="absolute right-0 top-[42px] z-30 w-56 rounded-[var(--radius-panel)] border border-edge bg-panel p-1.5 shadow-xl">
-          {[["/invoices/new", "New invoice", <FilePlus2 size={15} />], ["/import", "Import invoices (CSV)", <Upload size={15} />], ["/payments", "Import payments (CSV)", <CreditCard size={15} />]].map(([to, label, icon]) => (
+          {[["/invoices/new", "New invoice", <FilePlus2 size={15} />], ["/import", "Import invoices (CSV)", <Upload size={15} />], ["/payments/import", "Import payments (CSV)", <CreditCard size={15} />]].map(([to, label, icon]) => (
             <li key={to as string} role="none"><Link role="menuitem" to={to as string} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] hover:bg-card2">{icon}{label}</Link></li>
           ))}
         </ul>

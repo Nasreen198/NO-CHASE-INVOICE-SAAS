@@ -452,7 +452,7 @@ export function Dashboard() {
         <Panel className={cn("transition-opacity", switching && "opacity-60")}>
           <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
             <div>
-              <PanelTitle id="cash-in-title">Cash in</PanelTitle>
+              <PanelTitle id="cash-in-title" aside={period ? <Link to={`/payments?from=${period.from}&to=${period.to}`} className="text-accent2 underline">See these payments</Link> : undefined}>Cash in</PanelTitle>
               <p className="-mt-2 text-[11.5px] text-muted">
                 {overview ? <>Collected, {rangeWords}: <b className="num font-semibold text-ok">{recApprox}{fmt(receivedTotal)}</b>{hasReversal ? " (after bounced payments)" : ""}</> : "Collected in the chosen period, and what's expected next."}
               </p>

@@ -5,6 +5,7 @@ import { ErrorNote, Panel } from "./components/ui";
 import { Dashboard } from "./pages/Dashboard";
 import { Import } from "./pages/Import";
 import { Invoices } from "./pages/Invoices";
+import { Payments } from "./pages/Payments";
 import { InvoiceDetail } from "./pages/InvoiceDetail";
 import { InvoiceForm } from "./pages/InvoiceForm";
 import { Priority } from "./pages/Priority";
@@ -58,7 +59,9 @@ function Gate() {
         <Route path="approvals" element={<Drafts />} />
         <Route path="approvals/:id" element={<DraftReview />} />
         <Route path="import" element={<ImportFor role={me.membership.role} kind="invoices" />} />
-        <Route path="payments" element={<ImportFor role={me.membership.role} kind="payments" />} />
+        {/* 2026-12-08: the payments list (every role); importing moved under it */}
+        <Route path="payments" element={<Payments />} />
+        <Route path="payments/import" element={<ImportFor role={me.membership.role} kind="payments" />} />
         <Route path="clients" element={<Clients />} />
         <Route path="clients/:id" element={<ClientDetail />} />
         <Route path="replies" element={<Replies />} />

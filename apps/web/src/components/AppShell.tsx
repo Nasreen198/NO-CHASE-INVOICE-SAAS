@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
-import { Moon, Sun, CheckSquare, ClipboardList, ListOrdered, FileText, LayoutGrid, LogOut, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PlugZap, Settings, Users, X } from "lucide-react";
+import { Moon, Sun, CheckSquare, ClipboardList, CreditCard, ListOrdered, FileText, LayoutGrid, LogOut, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PlugZap, Settings, Users, X } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
@@ -144,7 +144,7 @@ interface NavItem { to: string; label: string; icon: ComponentType<{ size?: numb
 function pageTitle(pathname: string): string {
   const titles: Array<[string, string]> = [
     ...NAV_GROUPS.flatMap((g) => g.items.map((n): [string, string] => [n.to, n.title ?? n.label])),
-    ["/import", "Import invoices"], ["/payments", "Import payments"], ["/settings", "Settings"], ["/audit", "Audit log"], ["/team", "Team"], ["/ops", "NoChase health"],
+    ["/import", "Import invoices"], ["/payments/import", "Import payments"], ["/settings", "Settings"], ["/audit", "Audit log"], ["/team", "Team"], ["/ops", "NoChase health"],
   ];
   const found = titles.filter(([to]) => to !== "/" && (pathname === to || pathname.startsWith(`${to}/`))).sort((a, b) => b[0].length - a[0].length)[0];
   return found?.[1] ?? "NoChase";
@@ -162,6 +162,7 @@ function badgeFor(to: string, c: NavCounts | null): Badge | null {
   switch (to) {
     case "/invoices": return { text: String(c.total_invoices), hot: false, words: `${c.total_invoices} invoice${c.total_invoices === 1 ? "" : "s"}, ${c.open_invoices} open` };
     case "/priority": return c.ready_clients ? { text: String(c.ready_clients), hot: true, words: `${c.ready_clients} client${c.ready_clients === 1 ? "" : "s"} ready to chase` } : null;
+    case "/payments": return c.payments_stale ? { text: "Update", hot: true, words: "payment data needs updating" } : null;
     case "/approvals": return { text: String(c.drafts_open), hot: c.drafts_open > 0, words: `${c.drafts_open} draft${c.drafts_open === 1 ? "" : "s"} waiting${c.drafts_blocked ? `, ${c.drafts_blocked} need fixing` : ""}` };
     default: return null;
   }
@@ -169,8 +170,8 @@ function badgeFor(to: string, c: NavCounts | null): Badge | null {
 /**
  * The menu in groups (Nasreen's brief, 2026-12-08). Imports aren't in the menu any more: they're in the Create menu in
  * the title bar and on the Invoices page. Xero is the accounting card in Settings > Integrations and Activity Log is the
- * audit log in Settings: the existing pages, no new ones. FINANCIAL (Payments, Reports) waits: Reports is left out for
- * now, and a payments list needs a read endpoint that hasn't been approved yet.
+ * audit log in Settings: the existing pages, no new ones. Financial has the payments list (GET /payments, approved by the
+ * coordinator 2026-12-08); Reports is left out for now (Nasreen).
  */
 const inSettings = (section: string) => (p: string) => p === `/settings/${section}` || p.startsWith(`/settings/${section}/`);
 export const NAV_GROUPS: Array<{ id: string; label: string; items: NavItem[] }> = [
@@ -183,6 +184,9 @@ export const NAV_GROUPS: Array<{ id: string; label: string; items: NavItem[] }> 
     { to: "/priority", label: "Priority Queue", icon: ListOrdered },
     { to: "/approvals", label: "Approvals", icon: CheckSquare },
     { to: "/replies", label: "Replies", icon: MessageSquare },
+  ] },
+  { id: "financial", label: "Financial", items: [
+    { to: "/payments", label: "Payments", icon: CreditCard },
   ] },
   { id: "integrations", label: "Integrations", items: [
     { to: "/settings/integrations", label: "Xero", title: "Integrations", icon: PlugZap, active: inSettings("integrations") },

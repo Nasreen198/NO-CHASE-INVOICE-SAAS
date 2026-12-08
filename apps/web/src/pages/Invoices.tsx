@@ -184,7 +184,7 @@ export function Invoices() {
         {canWrite ? (
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Link to="/import" className="rounded-lg border border-edge px-3 py-1.5 text-[12px] font-semibold transition-colors hover:bg-card">Import invoices</Link>
-            <Link to="/payments" className="rounded-lg border border-edge px-3 py-1.5 text-[12px] font-semibold transition-colors hover:bg-card">Import payments</Link>
+            <Link to="/payments/import" className="rounded-lg border border-edge px-3 py-1.5 text-[12px] font-semibold transition-colors hover:bg-card">Import payments</Link>
             <Link to="/invoices/new" className="rounded-lg bg-ink px-3 py-1.5 text-[12px] font-semibold text-panel hover:opacity-90">New invoice</Link>
           </div>
         ) : null}
