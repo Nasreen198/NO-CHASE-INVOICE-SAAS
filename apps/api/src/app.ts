@@ -12,6 +12,7 @@ import { LoggedNotFound, registerM2 } from "./routes-m2.js";
 import { registerM3 } from "./routes-m3.js";
 import { registerM4 } from "./routes-m4.js";
 import { registerDashboard } from "./routes-dash.js";
+import { registerPayments } from "./routes-payments.js";
 import { registerM5 } from "./routes-m5.js";
 import { registerM6 } from "./routes-m6.js";
 import { registerM7 } from "./routes-m7.js";
@@ -395,6 +396,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM4(app, { asUser, requireRole });
   // ---- Dashboard overview (design v7): read-only counts and money received ----
   registerDashboard(app, { asUser, requireRole });
+  registerPayments(app, { asUser, requireRole }); // GET /payments: the payments list, read-only (Phase 2 B2)
 
   // ---- Milestone 5: approval, final re-check, email sending ----
   registerM5(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 } });
