@@ -3,7 +3,7 @@
  * jsdom cannot measure colour contrast, so contrast is checked separately against the design tokens
  * (see milestone-01 validation report).
  */
-import { fireEvent, within, render } from "@testing-library/react";
+import { fireEvent, waitFor, within, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -218,10 +218,10 @@ describe("M1-T13 accessibility (axe-core)", () => {
   });
 
   // 2026-12-08: Owed by age as four groups that open their invoices; reminders sent instead of "paid after a reminder"
-  it("dashboard: owed by age groups show amount, count and share, and link to Invoices by age", async () => {
+  it("dashboard: receivables health groups show amount, count and share, and link to Invoices by age", async () => {
     const { container, findByRole, unmount } = render(inShell(<Dashboard />));
     const q = within(container);
-    const groups = within(await findByRole("list", { name: /Owed by age/ })).getAllByRole("link");
+    const groups = within(await findByRole("list", { name: /Receivables health/ })).getAllByRole("link");
     expect(groups.map((a) => a.getAttribute("href"))).toEqual(["/invoices?age=not_due", "/invoices?age=d1_30", "/invoices?age=d31_60", "/invoices?age=d60_plus"]);
     // USD only (no rates in this fixture): 2,000.00 not due on 2 invoices, 7,650.00 1–30 days on 4
     expect(groups[0]!.textContent).toMatch(/Not due yet\$2,000\.002 invoices · 21% of the total/);
@@ -238,7 +238,47 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(q.getByRole("link", { name: /Average days late/ }).getAttribute("href")).toBe("/invoices?view=overdue");
     expect(q.getByRole("link", { name: /Promised this week/ }).getAttribute("href")).toBe("/invoices?view=promised");
     expect(q.queryByText("Insights")).toBeNull();
+    // the invoice status donut is gone (D: 2026-12-09); its lists stay on the Invoices page
+    expect(q.queryByText("Invoice status")).toBeNull();
     unmount();
+  });
+
+  it("dashboard: the follow-up workspace opens each queue, and priority follow-ups filter by draft", async () => {
+    const { container, findByRole, unmount } = render(inShell(<Dashboard />));
+    try {
+      const q = within(container);
+      const queues = await findByRole("group", { name: "Follow-up queues" });
+      const tile = (name: RegExp) => within(queues).getByRole("button", { name });
+      // the first queue with something in it opens: one draft, blocked, so "Fix" goes to the draft
+      await waitFor(() => expect(tile(/Approvals/).getAttribute("aria-pressed")).toBe("true"));
+      const list = () => within(document.getElementById("work-list")!);
+      expect((await list().findByRole("link", { name: "Fix the reminder to Kite Studio" })).getAttribute("href")).toBe("/approvals/r1");
+      expect(tile(/Approvals/).textContent).toMatch(/1 need fixing/);
+      // Replies: the new client email (opens the client) and the recorded reply
+      fireEvent.click(tile(/Replies/));
+      expect(tile(/Replies/).getAttribute("aria-pressed")).toBe("true");
+      await waitFor(() => expect(list().getByText("Acme Studio")).toBeTruthy());
+      expect(list().getByRole("link", { name: /Read and record/ }).getAttribute("href")).toBe("/clients/c1");
+      expect(list().getByText(/Recently recorded/)).toBeTruthy();
+      // To do: the item that needs a person, and the task list
+      fireEvent.click(tile(/To do/));
+      expect((await list().findByRole("link", { name: /Ready to chase: draft a reminder/ })).getAttribute("href")).toBe("/invoices/11111111-1111-1111-1111-111111111111");
+      await waitFor(() => expect(list().getByText(/3 reminders sent with no reply or payment/)).toBeTruthy());
+      // Promises: none in this fixture
+      fireEvent.click(tile(/Promises/));
+      expect(list().getByText("No promises need you.")).toBeTruthy();
+      // priority follow-ups: the API's reason without the amount and days it repeats, and Remind (drafts for approval)
+      const pr = q.getByRole("heading", { name: "Priority follow-ups" }).closest("section, div")!.parentElement!;
+      expect(within(pr).getByText("no reminder sent yet")).toBeTruthy();
+      expect(within(pr).getByRole("button", { name: /Remind Kite Studio/ })).toBeTruthy();
+      fireEvent.click(within(pr).getByRole("button", { name: /Draft waiting/ }));
+      expect(within(pr).getByText("Nothing in this view")).toBeTruthy();
+      fireEvent.click(within(pr).getByRole("button", { name: /No draft yet/ }));
+      expect(within(pr).getByText("Kite Studio")).toBeTruthy();
+      expect(await violations(container)).toEqual([]);
+    } finally {
+      unmount();
+    }
   });
 
   it("dashboard: Expected weeks list their promises and invoices", async () => {
@@ -253,6 +293,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const { container, findByRole, unmount } = render(inShell(<Dashboard />));
     try {
       const q = within(container);
+      // the Promised card opens the next four weeks
+      fireEvent.click(await findByRole("button", { name: /Next 4 weeks/ }));
       fireEvent.click(await findByRole("button", { name: /This week:/ }));
       const box = q.getByText(/^This week/, { selector: "h3" }).parentElement!;
       expect(within(box).getByRole("link", { name: /Harbor Logistics INV-007 · promised for/ }).getAttribute("href")).toBe("/invoices/11111111-1111-1111-1111-111111111111");
