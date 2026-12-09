@@ -79,6 +79,8 @@ const draft = {
 };
 // Phase B: POST /ai/invoice-draft answers (synthetic); `aiDraft.answer` is swapped per check
 const aiDraft: { answer: unknown } = { answer: { available: false } };
+// GET /clients (the new-invoice client list); empty unless a test fills it
+let clientsByPath: unknown = { clients: [] };
 const needsYou = {
   today: "2026-11-23", payments_fresh_on: "2026-11-23", count: 1,
   items: [{ id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", next_step: "Ready to chase: draft a reminder", status: { label: "Partially paid: overdue" } }],
@@ -130,7 +132,7 @@ vi.mock("../auth/AuthProvider", () => ({
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
+  api: vi.fn(async (path: string) => (path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : path === "/clients" ? clientsByPath : path === "/invoices" ? { id: "new-1" } : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
     : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/payments?") ? paymentsList : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path.startsWith("/dashboard/overview") ? overview : path.startsWith("/dashboard/recent") ? recent : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
@@ -474,29 +476,95 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const { container, findByLabelText, unmount } = render(
       <MemoryRouter initialEntries={["/invoices/new"]}><Routes><Route element={<AppShell />}><Route path="invoices/new" element={<InvoiceForm />} /></Route></Routes></MemoryRouter>);
     const q = within(container);
-    await findByLabelText("Item 1: service");
-    await q.findByRole("option", { name: "Website design" });
-    expect(q.getByRole("option", { name: "Logo design" })).toBeTruthy(); // the common services (D74)
-    expect(q.getByRole("option", { name: "Other (type it)" })).toBeTruthy();
+    await findByLabelText("Item 1: Description");
+    // suggestions: your services, then the common ones (D74); anything else can be typed (products too)
+    await waitFor(() => expect(container.querySelector('#inv-items option[value="Website design"]')).toBeTruthy());
+    expect(container.querySelector('#inv-items option[value="Logo design"]')).toBeTruthy();
+    expect(q.getByLabelText("Item 1: Description").getAttribute("placeholder")).toBe("Select an item or enter a description");
     expect(q.getByLabelText("Item 1: Quantity")).toBeTruthy();
-    expect(q.getByLabelText("Item 1: Price each")).toBeTruthy();
+    expect(q.getByLabelText("Item 1: Unit price")).toBeTruthy();
+    expect(q.getByRole("heading", { name: "3. Items & services" })).toBeTruthy();
     expect(q.getByText(/No bank, card or UPI details/)).toBeTruthy();
     // live totals: 2.5 x 2,000.00 + 18% (V9-W6)
     const type = (label: string, v: string) => fireEvent.change(q.getByLabelText(label), { target: { value: v } });
-    type("Item 1: service", "Support");
+    type("Item 1: Description", "Support");
     type("Item 1: Quantity", "2.5");
-    type("Item 1: Price each", "2000.00");
+    type("Item 1: Unit price", "2000.00");
     type("Tax rate (%)", "18");
     // the totals box and the live preview (Phase B) both show it
     expect((await q.findAllByText(/5,900\.00/)).length).toBe(2);
     expect(q.getByRole("complementary", { name: "Invoice preview" })).toBeTruthy();
-    expect(q.getByText(/are the rows on this invoice/)).toBeTruthy(); // Services vs Items
+    expect(q.getAllByText(/2\.5 × \$2,000\.00/).length).toBe(2); // quantity × unit price, on the line and in the preview
     expect(q.getAllByText(/900\.00/).length).toBeGreaterThan(0);
-    // a wrong price says which line and why
-    type("Item 1: Price each", "2000.123");
-    await q.findByText(/Check item 1/);
+    // a wrong price: an inline message under the line once you leave the box
+    type("Item 1: Unit price", "2000.123");
+    fireEvent.blur(q.getByLabelText("Item 1: Unit price"));
+    expect(document.getElementById(`${q.getByLabelText("Item 1: Unit price").id}-err`)!.textContent).toBe("Item 1: enter a price with up to 2 decimals for USD.");
+    expect(q.getByLabelText("Item 1: Unit price").getAttribute("aria-invalid")).toBe("true");
+    // + Add line item adds a row; the remove button takes it out again
+    fireEvent.click(q.getByRole("button", { name: /Add line item/ }));
+    expect(q.getByLabelText("Item 2: Description")).toBeTruthy();
+    fireEvent.click(q.getByRole("button", { name: "Remove item 2" }));
+    expect(q.queryByLabelText("Item 2: Description")).toBeNull();
+    expect((q.getByLabelText("Item 1: Description") as HTMLInputElement).value).toBe("Support");
+    // Before you save: each open item is a button that jumps to the field to fix; saving with problems saves nothing
+    const list = q.getByRole("list", { name: "Before you save" });
+    fireEvent.click(within(list).getByRole("button", { name: /Fix: Items/ }));
+    expect(document.activeElement).toBe(q.getByLabelText("Item 1: Unit price"));
+    fireEvent.click(q.getByRole("button", { name: /Save invoice draft/ }));
+    expect(q.getByText(/things? to fix before saving/)).toBeTruthy();
+    const { api } = await import("../lib/api");
+    expect(vi.mocked(api).mock.calls.some(([p, init]) => p === "/invoices" && init?.method === "POST")).toBe(false);
+    expect(q.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("/invoices");
+    expect(q.queryByText(/WhatsApp/)).toBeNull();
     expect(await violations(container)).toEqual([]);
     unmount();
+  }, 30_000);
+
+  it("new invoice: the client list is searchable and shows the saved details; a complete new client saves the draft", async () => {
+    const { api } = await import("../lib/api");
+    const before = clientsByPath;
+    clientsByPath = { clients: [{ id: "c1", name: "Harbor Logistics", email: "ap@harbor.example.com" }, { id: "c2", name: "Kite Studio", email: "finance@kite.example.com" }] };
+    const view = render(
+      <MemoryRouter initialEntries={["/invoices/new"]}><Routes><Route element={<AppShell />}><Route path="invoices/new" element={<InvoiceForm />} /><Route path="invoices/:id" element={<p>saved page</p>} /></Route></Routes></MemoryRouter>);
+    try {
+      const q = within(view.container);
+      const box = await q.findByRole("combobox", { name: /Client/ });
+      fireEvent.focus(box);
+      fireEvent.change(box, { target: { value: "kite" } });
+      const options = within(q.getByRole("listbox", { name: "Clients" })).getAllByRole("option");
+      expect(options.map((o) => o.textContent)).toEqual(["Kite Studiofinance@kite.example.com"]);
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect((box as HTMLInputElement).value).toBe("Kite Studio");
+      // the saved details come from the client record (GET /clients/:id)
+      expect(await q.findByText("ap@harbor.example.com")).toBeTruthy();
+      expect(q.getByText("AP team")).toBeTruthy();
+      expect(q.getByRole("link", { name: "Edit on the client page" }).getAttribute("href")).toBe("/clients/c2");
+      // a new client: required fields say so inline after a save attempt, then the draft saves
+      fireEvent.click(q.getByRole("radio", { name: "New client" }));
+      fireEvent.change(q.getByLabelText("Item 1: Description"), { target: { value: "Website design" } });
+      fireEvent.change(q.getByLabelText("Item 1: Unit price"), { target: { value: "1500" } });
+      fireEvent.click(q.getByRole("button", { name: /Save invoice draft/ }));
+      expect(document.getElementById("nc-name-err")!.textContent).toBe("Enter the client's company.");
+      expect(q.getByLabelText("Client company").getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(q.getByLabelText("Client company"));
+      fireEvent.change(q.getByLabelText("Client company"), { target: { value: "Orbit Labs" } });
+      fireEvent.change(q.getByLabelText("Client name"), { target: { value: "Sam Lee" } });
+      fireEvent.change(q.getByLabelText("Contact number"), { target: { value: "98765 43210" } });
+      fireEvent.change(q.getByLabelText("Email"), { target: { value: "sam@orbit.example.com" } });
+      expect(document.getElementById("nc-name-err")).toBeNull();
+      expect(await violations(view.container)).toEqual([]);
+      fireEvent.click(q.getByRole("button", { name: /Save invoice draft/ }));
+      await q.findByText("saved page");
+      const call = vi.mocked(api).mock.calls.find(([p, init]) => p === "/invoices" && init?.method === "POST")!;
+      const body = call[1]!.body as Record<string, unknown>;
+      expect(body.new_client).toMatchObject({ name: "Orbit Labs", contact_name: "Sam Lee", email: "sam@orbit.example.com" });
+      expect(body.lines).toEqual([{ description: "Website design", quantity: "1", unit_price: "1500" }]);
+      expect(body.terms_days).toBe(30);
+    } finally {
+      view.unmount();
+      clientsByPath = before;
+    }
   }, 30_000);
 
   it("Phase B: the AI box fills editable fields, outlines the ones to confirm, saves nothing; says when AI isn't set up", async () => {
@@ -509,24 +577,29 @@ describe("M1-T13 accessibility (axe-core)", () => {
       needs_confirmation: ["contact_name", "email", "phone", "lines[0].quantity"], warnings: [{ field: "due_date", message: "The due date is before the invoice date" }] };
     const view = shell();
     const q = within(view.container);
-    await q.findByLabelText("Item 1: service");
-    fireEvent.click(q.getByRole("button", { name: /Fill from an email/ }));
+    await q.findByLabelText("Item 1: Description");
+    fireEvent.click(q.getByRole("button", { name: /Create with AI/ }));
     fireEvent.change(q.getByLabelText(/Paste the client's email/), { target: { value: "Invoice Acme Studio for 3 days of design at 1250 USD, PO-7781" } });
-    fireEvent.click(q.getByRole("button", { name: "Suggest the fields" }));
-    await q.findByText(/Filled in below/);
+    fireEvent.click(q.getByRole("button", { name: /Suggest invoice details/ }));
+    await q.findByText(/Suggestions filled in below/);
     expect(api).toHaveBeenCalledWith("/ai/invoice-draft", { method: "POST", body: { text: "Invoice Acme Studio for 3 days of design at 1250 USD, PO-7781" } });
     expect((q.getByLabelText("Client company") as HTMLInputElement).value).toBe("Acme Studio");
     expect((q.getByLabelText("Contact number") as HTMLInputElement).value).toBe("9876543210");
     expect((q.getByLabelText("PO number (optional)") as HTMLInputElement).value).toBe("PO-7781");
-    expect((q.getByLabelText("Item 1: Price each") as HTMLInputElement).value).toBe("1250.00");
+    expect((q.getByLabelText("Item 1: Unit price") as HTMLInputElement).value).toBe("1250.00");
     expect(q.getByLabelText("Email").getAttribute("data-ai-check")).toBe("true");
     expect(q.getByLabelText("Item 1: Quantity").getAttribute("data-ai-check")).toBe("true");
-    expect(q.getByText(/Please confirm:/).closest("p")!.textContent).toContain("Item 1: quantity");
+    // each field to confirm is a button that jumps to it
+    fireEvent.click(within(q.getByRole("list", { name: "Fields to confirm" })).getByRole("button", { name: "Item 1: quantity" }));
+    expect(document.activeElement).toBe(q.getByLabelText("Item 1: Quantity"));
     expect(q.getByText(/The due date is before the invoice date/)).toBeTruthy();
     // changing a marked field clears its outline
     fireEvent.change(q.getByLabelText("Item 1: Quantity"), { target: { value: "2" } });
     expect(q.getByLabelText("Item 1: Quantity").getAttribute("data-ai-check")).toBeNull();
-    // nothing was saved: no POST /invoices
+    // saving waits for "I've checked the details NoChase suggested"; nothing was saved
+    expect(q.getByRole("checkbox", { name: /I've checked the details NoChase suggested/ })).toBeTruthy();
+    fireEvent.click(q.getByRole("button", { name: /Save invoice draft/ }));
+    expect(document.getElementById("ai-confirm-err")!.textContent).toBe("Confirm you've checked the details NoChase suggested.");
     expect(vi.mocked(api).mock.calls.some(([p, init]) => p === "/invoices" && init?.method === "POST")).toBe(false);
     expect(await violations(view.container)).toEqual([]);
     view.unmount();
@@ -534,10 +607,10 @@ describe("M1-T13 accessibility (axe-core)", () => {
     aiDraft.answer = { available: false };
     const off = shell();
     const o = within(off.container);
-    await o.findByLabelText("Item 1: service");
-    fireEvent.click(o.getByRole("button", { name: /Fill from an email/ }));
+    await o.findByLabelText("Item 1: Description");
+    fireEvent.click(o.getByRole("button", { name: /Create with AI/ }));
     fireEvent.change(o.getByLabelText(/Paste the client's email/), { target: { value: "three days of design" } });
-    fireEvent.click(o.getByRole("button", { name: "Suggest the fields" }));
+    fireEvent.click(o.getByRole("button", { name: /Suggest invoice details/ }));
     expect(await o.findByText("AI isn't set up yet.")).toBeTruthy();
     off.unmount();
   }, 30_000);

@@ -113,9 +113,10 @@ function AccountMenu() {
 interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number; className?: string }>; active?: (pathname: string) => boolean; title?: string }
 /** The title of a page other than the dashboard: the most specific match wins (e.g. Activity log over Settings). */
 function pageTitle(pathname: string): string {
+  if (/^\/invoices\/[^/]+\/edit$/.test(pathname)) return "Edit draft invoice";
   const titles: Array<[string, string]> = [
     ...NAV_GROUPS.flatMap((g) => g.items.map((n): [string, string] => [n.to, n.title ?? n.label])),
-    ["/import", "Import invoices"], ["/payments/import", "Import payments"], [SETTINGS_ITEM.to, SETTINGS_ITEM.label], ["/settings/activity", "Activity log"], ["/audit", "Activity log"], ["/team", "Team"], ["/ops", "NoChase health"],
+    ["/invoices/new", "New invoice"], ["/import", "Import invoices"], ["/payments/import", "Import payments"], [SETTINGS_ITEM.to, SETTINGS_ITEM.label], ["/settings/activity", "Activity log"], ["/audit", "Activity log"], ["/team", "Team"], ["/ops", "NoChase health"],
   ];
   const found = titles.filter(([to]) => to !== "/" && (pathname === to || pathname.startsWith(`${to}/`))).sort((a, b) => b[0].length - a[0].length)[0];
   return found?.[1] ?? "NoChase";
