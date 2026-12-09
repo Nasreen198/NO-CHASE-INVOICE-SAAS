@@ -1,0 +1,150 @@
+# M12 next steps: execution checklist (2026-12-09)
+
+Payment push is **not** started. D69 #1 (read only) stays in force while D79 is open. Companion documents in this
+folder: the plan (`milestone.md`) and Razeen's one-page review (`d79-decision-review.md`).
+
+## 0. Prioritised checklist
+
+### P0: unblocks everything, start now
+| # | Who | Task | Done when |
+|---|---|---|---|
+| 1 | **Nasreen** | Question C (§2): what access the current Xero connection grants. If it includes any write scope, switch to a read-only auth config (security review 2026-12, "Xero (read only)") | Scope names noted in this file; read-only confirmed |
+| 2 | **Nasreen** | M11-T11 set-up (§1 A): Xero app, Composio auth config, function secrets on the **test** project, Demo Company | Settings listed by name; sign-in works |
+| 3 | **Razeen** | D79 #1 (write at all) and #2 (manual approval, never automatic). `d79-decision-review.md` | Recorded in `decisions.md` with his name and date |
+| 4 | **Claude** | Keep the write-back lock (§5): `m12-readonly-guard.test.ts` in every test run | Passing on `main` |
+
+### P1: after P0
+| # | Who | Task | Done when |
+|---|---|---|---|
+| 5 | **Nasreen + Claude** | Run M11-T11 (§1 B). Nasreen signs in and acts in Xero; Claude checks the results read-only on the TEST project | `milestone-11-accounting-sync/test.md` M11-T11 PASS or FAIL with evidence |
+| 6 | **Nasreen** | Questions A and B (§2): Xero app plan; Composio plan and API key permissions | Answers noted here |
+| 7 | **Razeen** | D79 #3–#14 | Recorded in `decisions.md` |
+| 8 | **Claude** | Read-only raw-request route probe on the Demo Company (§3, evidence E1–E6). Needs #5 passed and #6 answered | Evidence table filled in; route approved or rejected by Nasreen |
+
+### P2: only after D79 #1 and #2 are approved and #5 passed
+| # | Who | Task |
+|---|---|---|
+| 9 | **Nasreen** | A separate write-enabled Composio auth config (`accounting.payments`, `accounting.settings.read`, read scopes, `offline_access`) on the **test** project; sign in to the Demo Company with it |
+| 10 | **Claude** | Build to `milestone.md` §4–§5 on a `milestone-12-…` branch: migration on TEST first, writer, routes, job, tests M12-T01..T24. Change `m12-readonly-guard.test.ts` in the same commit, visibly |
+| 11 | **Claude** | Post-approval route evidence E7–E8 (§3), then live test M12-L01 on the Demo Company |
+| 12 | **Claude** | Prompt 2 audit, `validation-report.md` with one Green-Gate status. Demo project only after the gate |
+
+---
+
+## 1. M11-T11: the live pull test on the Xero Demo Company
+
+M11-T11 is "NOT RUN" (`milestone-11-accounting-sync/test.md`). It must pass before any push work. It is the evidence that the read side is right, and the push design depends on it.
+
+### A. Set-up (Nasreen; credentials never go through Claude)
+1. **Xero app.** At developer.xero.com → My Apps: a **Web app** whose redirect URI is Composio's callback (the exact address Composio shows when you create the auth config).
+2. **Composio auth config** (Auth Configs → Create → Xero → use your own app), with read-only scopes:
+   `openid profile email offline_access accounting.invoices.read accounting.payments.read accounting.contacts.read`.
+   - The reader uses only `XERO_GET_CONNECTIONS`, `XERO_LIST_INVOICES` and `XERO_LIST_PAYMENTS`.
+   - `accounting.settings.read` isn't needed until push (bank accounts).
+   - Copy the auth config id (`ac_…`).
+3. **Function secrets on the TEST project** (not demo):
+   - `COMPOSIO_API_KEY`;
+   - `COMPOSIO_XERO_AUTH_CONFIG_ID`;
+   - `WEB_APP_URL` (the web app the sign-in returns to).
+
+   None of these are in the local `apps/api/.env*` files (checked by name only, 2026-12-09). They live as function secrets. Check them with `npx supabase secrets list --project-ref <test-ref>`, which shows names and digests, never values.
+4. **The test function runs the current code.** `GET /health` answers 200, and the Xero page of the test web app offers "Connect Xero".
+5. **A synthetic Admin** of a test business on the TEST project. Never a real person's account.
+6. **The Xero Demo Company** in Nasreen's Xero login (My Xero → Demo Company; reset it first if its data should be fresh). At sign-in, choose **only** the Demo Company.
+
+### B. Run and check
+| Step | Who | Action | Pass when |
+|---|---|---|---|
+| 1 | Claude | Before anything: note the TEST business's invoices, clients and payments (read-only query) | Baseline saved |
+| 2 | Nasreen | In Xero, note 3–5 sample sales invoices. Include:<br>- an open one;<br>- one part-paid;<br>- one paid in the last 90 days;<br>- one voided;<br>- one in another currency, if the Demo Company has one.<br>For each: number, contact, total, amount due, due date | List in the test note |
+| 3 | Nasreen | Xero page → **Connect Xero** → sign in → Demo Company → Allow | "Xero connected: Demo Company…"; **Check the connection** shows the organisation |
+| 4 | Nasreen | **Sync now** | Run `ok` or `partial`; counts shown; each problem has a reason |
+| 5 | Claude | Compare the samples (read-only SQL on TEST) | Totals and balances match to the cent (minor units, right exponent); due dates as in Xero (organisation's day, not UTC); drafts and bills absent; clients created or matched |
+| 6 | Nasreen | **Sync now** again, no changes in Xero | "No changes"; nothing new in `payments` or `audit_events` beyond `books_synced` |
+| 7 | Nasreen | In Xero: a part payment on the open sample; Sync now | NoChase balance drops by that amount (one `sync` payment) |
+| 8 | Nasreen | In Xero: pay it in full; Sync now | Invoice settled; no reminder drafted for it |
+| 9 | Nasreen | In Xero: change a due date; void an unpaid invoice; Sync now | Due date updated; invoice void here; audit `updated_by_sync` with before and after |
+| 10 | Claude | Next morning: check the scheduled run | A `sync_runs` row with trigger `daily` before that day's daily check |
+| 11 | Nasreen | **Disconnect** (or keep it for M12; say which) | Status "disconnected"; synced invoices stay |
+| 12 | Claude | Write the results in `milestone-11-accounting-sync/test.md` (M11-T11) and a short validation note with screenshots | PASS or FAIL recorded honestly, with what failed |
+
+Data rule: the Demo Company is Xero's own sample data, so it is synthetic. Nasreen's actions in Xero's own screens (steps 7–9) are a person's test entries in the Demo Company, not NoChase writing to the books.
+
+---
+
+## 2. Three technical questions for Nasreen (safe ways to check)
+
+| | Question | Why it matters | How to check safely | Don't |
+|---|---|---|---|---|
+| A | **Which Xero developer plan is the NoChase app on?** | Free plans allow **1,000 API calls per organisation per day**; paid plans 5,000. This sets the daily push cap and how often the pull may run | developer.xero.com → My Apps → the NoChase app → its plan or billing page. Note the plan name only | Don't change or upgrade the plan (a paid plan is Razeen's call) |
+| B | **Which Composio plan, and may our API key use the raw-request route?** | Writes need Xero's `Idempotency-Key` header and Xero's rate-limit headers. Only the raw-request ("proxy") route carries them. Composio's limits also depend on the plan (Hobby 2,000 requests a minute, Pro 10,000) | Composio dashboard → Settings → billing: the plan name. API keys: whether the key NoChase uses is a full key or a scoped one, and if scoped, whether it lists "Proxy execute" or "Session tool execution". Note the names only | Never paste, screenshot or rotate the key in chat or docs. Don't create a broader key until the route is approved (§3) |
+| C | **What access does the current Xero connection grant?** | If the connection already has write scopes (`accounting.transactions`, `accounting.payments`, `accounting.invoices` without `.read`), then anyone holding the Composio key could write to the connected books through Composio. NoChase's code can't (§5), but the scopes are the lock Xero itself enforces | 1. Composio → Auth Configs → the Xero config → Scopes: copy the scope names. 2. developer.xero.com → My Apps → the app: the scopes assigned. 3. In the Demo Company: Settings → Connected apps shows the app | Don't change scopes on a live connection without planning a reconnect. A narrower config means a new auth config, a new secret on test, then signing in again |
+
+---
+
+## 3. Evidence needed before approving Composio's raw-request route
+
+The route sends our own method, path, body and headers to Xero with the connection's token. Composio documents
+two forms:
+- `POST /api/v3.1/tool_router/session/{id}/proxy_execute` (current);
+- `POST /api/v3.1/tools/execute/proxy` (marked legacy).
+
+Nasreen approves the route only after the evidence below. Reads (E1–E6) are allowed under D69. Writes (E7–E8) wait for D79.
+
+| # | Evidence | How it's gathered | Accept when |
+|---|---|---|---|
+| E1 | **Which form, and how long it lasts** | Composio docs and changelog; ask Composio support whether the legacy form has an end date | One form chosen, with no announced removal within 12 months, or the session form is used |
+| E2 | **Our key may call it** | Question B | Allowed without a broader key, or Nasreen creates a scoped key for exactly this |
+| E3 | **A read works and names the organisation** | One-off script outside `apps/api/src` (the guard test keeps the app read only), TEST project, Demo Company: `GET /Invoices?page=1&pageSize=5` with header `Xero-tenant-id` | 200, and the same invoices as `XERO_LIST_INVOICES` |
+| E4 | **No silent default organisation** | The same call without `Xero-tenant-id` | Refused (4xx), not answered with "the first organisation" |
+| E5 | **Xero's headers come back** | E3's response | `X-MinLimit-Remaining` and `X-DayLimit-Remaining` present, with Xero's own status code |
+| E6 | **Errors are honest** | E3 against a disconnected or INACTIVE account | Clear 401 or Composio error; no retry by Composio (one call shown in Composio's logs) |
+| E7 | **`Idempotency-Key` reaches Xero** (after D79) | A request that can't create anything: `PUT /Payments` with an invalid body and a 200-character key | Xero's own 400 "… with length 200 is too long", so the header arrived. Nothing created |
+| E8 | **Same key, same answer** (after D79, Demo Company) | A real partial payment sent twice with one key | One `PaymentID`, returned twice; one payment in Xero |
+| E9 | **Fallback check** | Composio support or docs: does Composio ever retry a **tool** call (`XERO_CREATE_PAYMENT`) by itself? | A written answer. If "yes" or unknown, the fallback path is not used for writes |
+
+---
+
+## 4. Duplicate-payment protection: review result
+
+The design (`milestone.md` §4.4) was reviewed for uncertain outcomes on 2026-12-09. The plan is updated.
+
+| Finding | Severity | Change made in the plan |
+|---|---|---|
+| The look-up used `Reference=="NoChase P-<code>"` (exact match), but the reference can also hold the person's own text, so the look-up would miss NoChase's own payment and allow a second create | **High** | Look up by invoice (optimised filter), then find the marker in code; marker always first (§4.6 step 3; test M12-T21) |
+| A payment found but **deleted** in Xero wasn't handled; the old wording would have created it again | **High** | All statuses are read; DELETED → `failed` for a person, never re-created (4b; M12-T19) |
+| An unreadable look-up answer could count as "not found" and lead to a new create (the same trap as the M11 deletion look-up) | **High** | Strict: no list → stays `unknown` (step 3; M12-T20) |
+| A new key could be used while the first request might still be running | Medium | Wait until 7 minutes after the last send (past Xero's 6-minute key life) before looking up and using a new key (step 2; M12-T24) |
+| A row could be cancelled after a send attempt, then the payment prepared again with a new marker | Medium | Cancel only before any send attempt (guard 5; M12-T22) |
+| A duplicate that got into Xero anyway would be silently recorded by the pull as a `sync` payment, and could stop reminders | Medium | Pull safety net: "Possible duplicate payment in Xero" instead (M12-T23) |
+| Without `Idempotency-Key` (fallback tool), there is no same-key retry | Medium | Fallback must reconcile before every retry; not used until E9 is answered |
+| Manual entry in Xero between the last check and the send | Low (accepted) | Stated as a remaining risk; caught by the pull safety net |
+
+---
+
+## 5. Write-back lock while D79 is open: confirmed 2026-12-09
+
+| Check | Result |
+|---|---|
+| Composio tools in `apps/api/src` | Accounting: only `XERO_GET_CONNECTIONS`, `XERO_LIST_INVOICES`, `XERO_LIST_PAYMENTS`, `QUICKBOOKS_GET_COMPANY_INFO`, `QUICKBOOKS_QUERY_ENTITIES`. `tool()` only accepts `ReadTool` |
+| Composio paths | `/tools/execute/{read tool}` and `/connected_accounts` (link, status, revoke). No raw-request route; no direct `api.xero.com` |
+| Push code, tables, jobs, switches | None in `apps/api/src` or `supabase/migrations` |
+| Web | The Push panel has no buttons. The web app calls only the five existing `/accounting` endpoints |
+| Guard test | `apps/api/test/m12-readonly-guard.test.ts` (new, no database): 3/3 pass. With a planted `XERO_CREATE_PAYMENT` and a proxy path in a new `src` file, 2 of 3 fail, as they should (probe removed). M11-T07 covered only `accounting.ts`; this covers all of `src` and the web app |
+| What it can't cover | (1) Anyone with the Composio API key can call write tools through Composio itself if the connection's scopes allow writes; only read-only scopes stop that (Question C). (2) The deployed functions are checked through `main`, not by reading the deployed bundle |
+
+Activating write-back would need all of these, none of which exists:
+- D79 approved and recorded;
+- new code;
+- a migration;
+- the server flag `ACCOUNTING_PUSH_ENABLED`;
+- a write-enabled auth config;
+- an Admin switching push on.
+
+---
+
+## 6. Documents kept consistent
+- **D69 is not changed.** Its row in `decisions.md` is as decided on 2026-11-30. D79 is a separate "Open: needs Razeen" row. If Razeen approves, D69's status becomes "Replaced by D79 #1 (Razeen, <date>)", visibly, in the same commit that records his answer.
+- `implementation.md`: M12 is "plan only"; D79 is under "Waiting on Razeen".
+- `risk-register.md`: R-21 to R-24.
+- `milestone-11-accounting-sync/test.md`: M11-T11 stays "NOT RUN" until it runs.

@@ -107,7 +107,7 @@ Recorded in `decisions.md` as **D79: Open, needs Razeen**. Each item has a recom
 | 13 | Where it runs | **Xero Demo Company only** (connected by Nasreen) until Razeen approves real data. Never a real organisation's books | — |
 | 14 | Payment reference text | `NoChase P-<8-character code>`, plus the person's own reference if they typed one (Xero shows it on the payment; NoChase needs it to find the payment again) | No marker (then duplicates can't be ruled out after 6 minutes) |
 
-Questions only Nasreen can answer (not product decisions): the Xero app plan (free: 1,000 calls/day per tenant), the Composio plan, and whether the current auth config requests read or write scopes.
+Questions only Nasreen can answer (not product decisions): the Xero app plan (free: 1,000 calls/day per tenant), the Composio plan, and whether the current auth config requests read or write scopes. Safe ways to check them: `next-steps.md` §2. Razeen's one-page version of this table: `d79-decision-review.md`.
 
 ---
 
@@ -213,11 +213,37 @@ create table public.accounting_push_attempts (
 - Rate limits on the routes as M11 (`WRITE_LIMIT`).
 
 ### 4.4 Idempotency, duplicates and conflicts
-**Four guards against paying twice:**
+**Five guards against paying twice:**
 1. **One row per NoChase payment** (`push_one_per_payment`). A second Prepare finds the first row.
 2. **One send at a time per row.** The job claims a row with `update … set status = 'sending' … where status in ('approved','unknown') and next_attempt_at <= now() returning *` inside `for update skip locked`. A repeated or overlapping job finds nothing to claim.
 3. **Xero's `Idempotency-Key`** (proxy path). The key is made from four random UUIDs (Xero's advice), stored on the row before the call, and reused only within 5 minutes of its first use (Xero keeps it 6).
-4. **The marker in `Reference`** (`NoChase P-<code>`). Before any send with a **new** key (and always after `unknown`), the job asks Xero for `Payments where Reference=="NoChase P-<code>" and Invoice.InvoiceID==…`. If found: adopt its `PaymentID` and mark `sent`, with no second create.
+4. **The marker in `Reference`** (`NoChase P-<code>`), always at the **start** of the reference so a length limit can't cut it off. The code is fixed for the row's whole life, across every attempt and every re-approval. A row that has had any send attempt **must reconcile** (4.6) before it sends with a new key. If the payment is found, NoChase adopts its `PaymentID` and marks the row `sent`. No second create.
+5. **A row can't be cancelled once a send was attempted.** Its payment may exist in Xero. Only a row with no send attempt can be cancelled, so a cancelled row can never have a twin in Xero.
+
+### 4.6 Uncertain outcomes: reconcile before any retry (review of 2026-12-09)
+An outcome is **uncertain** when NoChase sent a create and can't know whether Xero made the payment. This covers:
+- no answer, a timeout or a reset;
+- a 5xx;
+- a Composio failure after the call left;
+- the Edge worker stopping mid-call, which leaves a row in `sending` for more than 10 minutes;
+- the same error coming back twice for the same key (Xero caches errors).
+
+| Step | Rule |
+|---|---|
+| 1. Same key first | Within 5 minutes of the key's first use, retry with the **same** key only. Xero replays its stored answer, or makes the payment once. Same-key requests sent at the same time are also deduplicated |
+| 2. Wait out the key | After 5 minutes, send nothing until **at least 7 minutes after the last send**. By then the key has expired and any request still in progress has finished |
+| 3. Look up, strictly | `GET /Payments?where=Invoice.InvoiceID==guid("…")` (an optimised filter), **all statuses including DELETED**. NoChase then looks for the marker in each `Reference` itself. An exact `Reference==` filter would miss "NoChase P-ABC12345 · the person's text". If the answer can't be read (no `Payments` list), that is **not** "none": the row stays `unknown` and the look-up is retried later. This is the same lesson as the M11 deletion look-up |
+| 4a. Found once, AUTHORISED | Adopt its `PaymentID` → `sent` |
+| 4b. Found, DELETED | Someone deleted it in Xero → `failed` with "Deleted in Xero after NoChase recorded it; decide before sending again". **Never re-created automatically** |
+| 4c. Found more than once | → `failed` with "More than one payment in Xero carries this marker". An Admin is alerted. Nothing is sent |
+| 4d. Not found | Read the invoice. If `AmountPaid` went up by exactly this amount since the snapshot, with no marker payment, it is ambiguous → `blocked` for a person. Otherwise send once with a **new** key (back to step 1) |
+| 5. Give up | After 5 send attempts → `failed` with "Xero didn't answer; check Xero, then Retry". **Retry** goes through approval again and reconciles again (the code stays) |
+
+**Fallback path without `Idempotency-Key`** (`XERO_CREATE_PAYMENT`): step 1 is not available. Every retry after an uncertain outcome goes through steps 2–4. Before relying on it, NoChase must know whether Composio ever retries a tool call by itself (`next-steps.md` §4, evidence for the raw-request route).
+
+**Pull safety net:** after a push, the pull compares totals. If Xero shows **more** received than NoChase on an invoice that has a pushed payment, the pull lists "Possible duplicate payment in Xero". It doesn't silently record a `sync` payment, which would hide the duplicate and could stop reminders.
+
+**Remaining risk (accepted, visible):** a person types the same payment into Xero by hand between the last check and the send. If the two together are more than the invoice total, Xero refuses the second. Otherwise both exist. The pull safety net then lists it, and a person deletes one in Xero.
 
 **Checks before Approve and again before Send** (live `GET /Invoices/{id}`):
 | Check | If it fails |
@@ -243,14 +269,14 @@ create table public.accounting_push_attempts (
 | What happened | Status after | Automatic retry |
 |---|---|---|
 | 2xx with a `PaymentID` | `sent` | — |
-| No answer, timeout, connection reset, 5xx (also Xero's 500 when it can't check keys) | `unknown` | Yes. Within 5 minutes of the key's first use: same key. After that: marker look-up first, then a new key. Back-off 1, 2, 4, 8, 16 minutes; then `failed` ("Xero didn't answer; check Xero, then retry") |
+| No answer, timeout, connection reset, 5xx (also Xero's 500 when it can't check keys) | `unknown` | Yes, by the reconcile rules in 4.6: the same key within 5 minutes; then wait until 7 minutes after the last send; look up (strict); a new key only if nothing is found. At most 5 send attempts; then `failed` ("Xero didn't answer; check Xero, then retry") |
 | 429 minute limit | stays `approved` | After `Retry-After` seconds (proxy path) or 60 s (tool path) |
 | 429 day limit | stays `approved` | After `Retry-After`; the Sync Centre says "Xero's daily limit is reached; it continues tomorrow" |
 | 400 validation (overpayment, invoice not AUTHORISED, bad account, locked period, Starter plan limit) | `failed` with Xero's message | No: a person fixes it and presses Retry (new approval) |
 | 400 "Idempotency Key … is used with a different request" | `failed` | No: a bug; reported as such |
 | 401/403, Composio account INACTIVE or REVOKED (expired refresh token after 60 days unused, access removed in Xero) | stays `approved`; the connection becomes `failed` ("Reconnect Xero") | No retries until an Admin reconnects; then the rows continue |
 | Push switched off (server flag or business switch) mid-way | stays `approved` | Nothing is sent; continues when switched on |
-| The same error repeated with the same key (Xero caches errors) | `unknown` → look-up → new key | Once; then `failed` |
+| The same error repeated with the same key (Xero caches errors) | `unknown` → reconcile (4.6) → new key only if nothing is found | Once; then `failed` |
 
 **Pull sync (unchanged rules, small fixes that need no decision):** the pull keeps its one retry. When D79 is approved and the proxy is proven, the pull can also read `Retry-After` and the remaining-limit headers and show them in the Sync Centre.
 
@@ -316,6 +342,13 @@ Automated tests run against the **TEST** Supabase project with Xero as a stand-i
 | M12-T16 | **Pull and push don't overlap** | A push waits while a pull runs and the other way round; the daily check still waits for the pull |
 | M12-T17 | **Foreign currency**: invoice in USD, bank account in GBP | Sent with `BankAmount` or `CurrencyRate` per decision; or blocked when the chosen account's currency doesn't match (if decided so) |
 | M12-T18 | **Reversal of a pushed payment** | Not pushed (decision 5); a "Delete it in Xero" task appears; the pull then records the reversal from Xero's side |
+| M12-T19 | **Uncertain outcome, payment deleted in Xero**: timeout, then the marker payment is found with status DELETED | `failed` ("Deleted in Xero…"); no second create |
+| M12-T20 | **Uncertain outcome, unreadable look-up**: the look-up answer has no `Payments` list | Stays `unknown`; nothing sent; retried later |
+| M12-T21 | **Marker with the person's own reference**: reference "NoChase P-ABC12345 · BACS 991" | The look-up by invoice finds it; no exact-match miss |
+| M12-T22 | **Cancel after a send attempt** | Refused (409); only rows with no send attempt can be cancelled |
+| M12-T23 | **Pull safety net**: Xero shows more received than NoChase on an invoice with a pushed payment | Listed as "Possible duplicate payment in Xero"; no `sync` payment recorded for the excess |
+| M12-T24 | **Wait-out rule**: after 5 minutes with no answer | No send before 7 minutes after the last send; then look-up, then at most one new key |
+| M12-R00 | **Write-back lock while D79 is open** (`m12-readonly-guard.test.ts`, added 2026-12-09) | Every accounting tool in `apps/api/src` is in `READ_TOOLS`; no Composio proxy or direct Xero calls; no push route, job or switch; no web call to a push endpoint. Changed only in the same commit as approved push code |
 | M12-R01 | **Regression: existing pull sync** | `m11.test.ts` 13/13, `m11-xero.test.ts` 3/3, `m11-readers.test.ts` 8/8 unchanged; the whole API suite and web 37/37 pass |
 | M12-R02 | **Regression: pull with push data present** | A pull after pushes records no duplicate payments; V11-A2 gap disappears only for pushed invoices; the problems list is unchanged otherwise |
 | M12-L01 | **Live, Demo Company** (after M11-T11 passes) | Connect with write scopes; push a partial payment; see it in Xero with the marker; pull: balances match; repeat the same approval: no second payment; delete it in Xero; pull: reversal recorded |
@@ -324,6 +357,8 @@ Automated tests run against the **TEST** Supabase project with Xero as a stand-i
 ---
 
 ## 8. Order of work, and what needs Nasreen and Razeen
+
+The detailed, prioritised checklist (M11-T11 steps, Nasreen's questions, the evidence for the raw-request route, and the write-back lock) is in `next-steps.md`.
 
 | Step | What | Needs |
 |---|---|---|
