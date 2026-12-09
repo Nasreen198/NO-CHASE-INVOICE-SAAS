@@ -349,8 +349,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
     localStorage.removeItem("nochase-sound");
   });
 
-  // Top-menu redesign (2026-12-09): the menu is a bar across the top; Follow-up opens as a short list; Settings and the
-  // Activity log are in the account menu, with the theme and Log out
+  // Top-menu redesign (2026-12-09): the menu is a bar across the top; Follow-up opens as a short list; Settings is in the
+  // account menu, with the theme and Log out; the Activity log is only inside Settings
   it("top menu: links, Follow-up list, the lit entry, and the account menu", async () => {
     const at = (path: string) => render(inShell(<p>page</p>, path));
     const one = at("/priority");
@@ -364,12 +364,13 @@ describe("M1-T13 accessibility (axe-core)", () => {
     fireEvent.click(follow);
     expect(names()).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero"]);
     expect(within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim())).toEqual(["Priority Queue"]);
-    // the account menu: the theme, Settings, the Activity log and Log out
+    // the account menu: the theme, Settings and Log out
     fireEvent.click(q.getByRole("button", { name: /^Your account/ }));
     const card = q.getByRole("dialog", { name: "Your account" });
     expect(within(card).getByRole("group", { name: "Colour theme" })).toBeTruthy();
     expect(within(card).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
-    expect(within(card).getByRole("link", { name: "Activity log" }).getAttribute("href")).toBe("/settings/activity");
+    // the Activity log is only inside Settings (Nasreen, 2026-12-09)
+    expect(within(card).queryByRole("link", { name: "Activity log" })).toBeNull();
     expect(within(card).getByRole("button", { name: "Log out" })).toBeTruthy();
     expect(await violations(one.container)).toEqual([]);
     one.unmount();

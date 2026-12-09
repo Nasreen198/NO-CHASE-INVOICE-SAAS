@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { useEffect, useId, useRef, useState } from "react";
-import { Moon, Sun, CheckSquare, ChevronDown, CreditCard, ListOrdered, FileText, LayoutGrid, LogOut, Menu, MessageSquare, PlugZap, ScrollText, Settings, Users, X } from "lucide-react";
+import { Moon, Sun, CheckSquare, ChevronDown, CreditCard, ListOrdered, FileText, LayoutGrid, LogOut, Menu, MessageSquare, PlugZap, Settings, Users, X } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
@@ -72,7 +72,7 @@ export function ThemeSwitch({ onDark = false }: { onDark?: boolean }) {
 }
 
 /**
- * The round initial at the top right (top-menu redesign, 2026-12-09): who you are, the theme, Settings, the Activity log
+ * The round initial at the top right (top-menu redesign, 2026-12-09): who you are, the theme, Settings
  * and Log out. Closes on a tap outside, Esc or moving page.
  */
 function AccountMenu() {
@@ -100,7 +100,6 @@ function AccountMenu() {
           <div className="px-1 pb-1"><ThemeSwitch /></div>
           <ul className="border-t border-line pt-1">
             <li><Link to="/settings" className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] hover:bg-card2"><Settings size={15} aria-hidden />Settings</Link></li>
-            <li><Link to="/settings/activity" className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] hover:bg-card2"><ScrollText size={15} aria-hidden />Activity log</Link></li>
             <li><button type="button" onClick={signOut} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted hover:bg-card2 hover:text-ink"><LogOut size={15} aria-hidden />Log out</button></li>
           </ul>
         </div>
@@ -141,7 +140,7 @@ function badgeFor(to: string, c: NavCounts | null): Badge | null {
 /**
  * The menu in groups (Nasreen's brief, 2026-12-08); Reports is left out for now. Top-menu redesign (2026-12-09): on
  * laptops the groups sit in one bar across the top (Follow-up opens as a list); on phones and tablets the whole menu
- * opens as a drawer. Settings and the Activity log are in the account menu (the round initial).
+ * opens as a drawer. Settings is in the account menu (the round initial); the Activity log is inside Settings.
  */
 export const NAV_GROUPS: Array<{ id: string; label: string; items: NavItem[] }> = [
   { id: "workspace", label: "Workspace", items: [
