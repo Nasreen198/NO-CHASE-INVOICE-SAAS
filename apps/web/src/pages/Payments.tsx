@@ -77,7 +77,7 @@ export function Payments() {
         <div className="min-w-0 flex-1"><PanelTitle aside={data ? `${data.total} in all` : undefined}>Payments</PanelTitle></div>
         {canWrite ? <Link to="/payments/import" className="mb-3 rounded-lg bg-ink px-3 py-1.5 text-[12px] font-semibold text-panel hover:opacity-90">Import payments</Link> : null}
       </div>
-      <p className="-mt-1 mb-3 text-[12.5px] text-muted">Money received, credit notes and bounced payments on your invoices, newest first. Each amount is in its invoice's own currency; totals are per currency and never added across currencies.</p>
+      <p className="-mt-1 mb-3 text-[12.5px] text-muted">Newest first. Totals are per currency.</p>
       <div className="mb-3 flex flex-wrap items-end gap-2.5">
         <div className="min-w-[200px] flex-1">
           <Field label="Search" htmlFor="pay-q"><Input id="pay-q" type="search" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} placeholder="Invoice number or client" /></Field>

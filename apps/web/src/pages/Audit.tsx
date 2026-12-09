@@ -88,7 +88,6 @@ export function Audit() {
   return (
     <Panel>
       <PanelTitle aside="Entries can't be changed or deleted">Activity log</PanelTitle>
-      <p className="-mt-1 mb-3 max-w-3xl text-[12.5px] text-muted">The important actions and changes in NoChase: who did what, and when. Kept for good; nothing here can be edited or removed.</p>
       {customer || entityId ? <p className="mb-2 text-[12px] text-muted">Showing one {customer ? "client" : "record"} only. <Link to="/settings/activity" className="text-accent2 underline">Show everything</Link></p> : null}
       <form onSubmit={apply} className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1.2fr_1fr_1fr_auto_auto] lg:items-end">
         <Field label="What happened" htmlFor="au-a">

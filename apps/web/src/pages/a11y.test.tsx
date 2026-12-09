@@ -3,7 +3,7 @@
  * jsdom cannot measure colour contrast, so contrast is checked separately against the design tokens
  * (see milestone-01 validation report).
  */
-import { fireEvent, within, render } from "@testing-library/react";
+import { fireEvent, waitFor, within, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -218,10 +218,10 @@ describe("M1-T13 accessibility (axe-core)", () => {
   });
 
   // 2026-12-08: Owed by age as four groups that open their invoices; reminders sent instead of "paid after a reminder"
-  it("dashboard: owed by age groups show amount, count and share, and link to Invoices by age", async () => {
+  it("dashboard: receivables health groups show amount, count and share, and link to Invoices by age", async () => {
     const { container, findByRole, unmount } = render(inShell(<Dashboard />));
     const q = within(container);
-    const groups = within(await findByRole("list", { name: /Owed by age/ })).getAllByRole("link");
+    const groups = within(await findByRole("list", { name: /Receivables health/ })).getAllByRole("link");
     expect(groups.map((a) => a.getAttribute("href"))).toEqual(["/invoices?age=not_due", "/invoices?age=d1_30", "/invoices?age=d31_60", "/invoices?age=d60_plus"]);
     // USD only (no rates in this fixture): 2,000.00 not due on 2 invoices, 7,650.00 1–30 days on 4
     expect(groups[0]!.textContent).toMatch(/Not due yet\$2,000\.002 invoices · 21% of the total/);
@@ -229,16 +229,56 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(groups[3]!.textContent).toMatch(/60\+ days overdue\$0\.000 invoices/);
     // each has a tooltip with the meaning, tied to the link
     expect(document.getElementById(groups[1]!.getAttribute("aria-describedby")!)!.textContent).toMatch(/The due date passed 1 to 30 days ago/);
-    expect(q.getByText(/Amounts are in USD only: other currencies are never added in/)).toBeTruthy();
+    expect(q.getByText(/USD only\. Pick another currency above/)).toBeTruthy();
     // the key figures: reminders sent (no percentage), and where each opens
     const reminders = q.getByRole("link", { name: /Reminders sent/ });
     expect(reminders.getAttribute("href")).toBe("/approvals");
-    expect(reminders.textContent).toMatch(/Reminders sent4reminders sent to clients, last 30 days/);
+    expect(reminders.textContent).toMatch(/Reminders sent4last 30 days/);
     expect(q.queryByText(/Paid after a reminder/)).toBeNull();
     expect(q.getByRole("link", { name: /Average days late/ }).getAttribute("href")).toBe("/invoices?view=overdue");
     expect(q.getByRole("link", { name: /Promised this week/ }).getAttribute("href")).toBe("/invoices?view=promised");
     expect(q.queryByText("Insights")).toBeNull();
+    // the invoice status donut is gone (D: 2026-12-09); its lists stay on the Invoices page
+    expect(q.queryByText("Invoice status")).toBeNull();
     unmount();
+  });
+
+  it("dashboard: the follow-up workspace opens each queue, and priority follow-ups filter by draft", async () => {
+    const { container, findByRole, unmount } = render(inShell(<Dashboard />));
+    try {
+      const q = within(container);
+      const queues = await findByRole("group", { name: "Follow-up queues" });
+      const tile = (name: RegExp) => within(queues).getByRole("button", { name });
+      // the first queue with something in it opens: one draft, blocked, so "Fix" goes to the draft
+      await waitFor(() => expect(tile(/Approvals/).getAttribute("aria-pressed")).toBe("true"));
+      const list = () => within(document.getElementById("work-list")!);
+      expect((await list().findByRole("link", { name: "Fix the reminder to Kite Studio" })).getAttribute("href")).toBe("/approvals/r1");
+      expect(tile(/Approvals/).textContent).toMatch(/1 need fixing/);
+      // Replies: the new client email (opens the client) and the recorded reply
+      fireEvent.click(tile(/Replies/));
+      expect(tile(/Replies/).getAttribute("aria-pressed")).toBe("true");
+      await waitFor(() => expect(list().getByText("Acme Studio")).toBeTruthy());
+      expect(list().getByRole("link", { name: /Read and record/ }).getAttribute("href")).toBe("/clients/c1");
+      expect(list().getByText(/Recently recorded/)).toBeTruthy();
+      // To do: the item that needs a person, and the task list
+      fireEvent.click(tile(/To do/));
+      expect((await list().findByRole("link", { name: /Ready to chase: draft a reminder/ })).getAttribute("href")).toBe("/invoices/11111111-1111-1111-1111-111111111111");
+      await waitFor(() => expect(list().getByText(/3 reminders sent with no reply or payment/)).toBeTruthy());
+      // Promises: none in this fixture
+      fireEvent.click(tile(/Promises/));
+      expect(list().getByText("No promises need you.")).toBeTruthy();
+      // priority follow-ups: the API's reason without the amount and days it repeats, and Remind (drafts for approval)
+      const pr = q.getByRole("heading", { name: "Priority follow-ups" }).closest("section, div")!.parentElement!;
+      expect(within(pr).getByText("no reminder sent yet")).toBeTruthy();
+      expect(within(pr).getByRole("button", { name: /Remind Kite Studio/ })).toBeTruthy();
+      fireEvent.click(within(pr).getByRole("button", { name: /Draft waiting/ }));
+      expect(within(pr).getByText("Nothing in this view")).toBeTruthy();
+      fireEvent.click(within(pr).getByRole("button", { name: /No draft yet/ }));
+      expect(within(pr).getByText("Kite Studio")).toBeTruthy();
+      expect(await violations(container)).toEqual([]);
+    } finally {
+      unmount();
+    }
   });
 
   it("dashboard: Expected weeks list their promises and invoices", async () => {
@@ -253,6 +293,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const { container, findByRole, unmount } = render(inShell(<Dashboard />));
     try {
       const q = within(container);
+      // the Promised card opens the next four weeks
+      fireEvent.click(await findByRole("button", { name: /Next 4 weeks/ }));
       fireEvent.click(await findByRole("button", { name: /This week:/ }));
       const box = q.getByText(/^This week/, { selector: "h3" }).parentElement!;
       expect(within(box).getByRole("link", { name: /Harbor Logistics INV-007 · promised for/ }).getAttribute("href")).toBe("/invoices/11111111-1111-1111-1111-111111111111");
@@ -283,7 +325,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
   }, 30_000);
 
   it("settings: reminder rules, sending, appearance and integrations have no violations", async () => {
-    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Business mailbox: Gmail"], ["business", "Business profile"]] as const) {
+    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Theme"], ["integrations", "Business mailbox: Gmail"], ["business", "Business profile"]] as const) {
       const { container, findAllByText, unmount } = render(atSettings(section));
       await findAllByText(text);
       expect(await violations(container), section).toEqual([]);
@@ -307,46 +349,34 @@ describe("M1-T13 accessibility (axe-core)", () => {
     localStorage.removeItem("nochase-sound");
   });
 
-  it("M8-T08: the side menu folds to icons, keeps every name for screen readers, and is remembered", async () => {
-    localStorage.removeItem("nochase-nav-folded");
-    const first = render(inShell(<p>page</p>));
-    const q = within(first.container);
-    (await q.findByRole("button", { name: "Fold the menu to icons" })).click();
-    await q.findByRole("button", { name: "Show the menu with labels" });
-    expect(localStorage.getItem("nochase-nav-folded")).toBe("1");
-    const nav = q.getByRole("complementary", { name: "Main navigation" });
-    for (const name of ["Dashboard", "Invoices", "Priority", "Approvals", "Clients", "Replies"]) expect(within(nav).getByRole("link", { name: new RegExp(`^${name}`) })).toBeTruthy();
-    first.unmount();
-    const again = render(inShell(<p>page</p>));
-    await within(again.container).findByRole("button", { name: "Show the menu with labels" });
-    again.unmount();
-    localStorage.removeItem("nochase-nav-folded");
-  });
-
-  // 2026-12-08: the menu in groups; Xero has its own page, the Activity log is in Settings, Settings sits right above Log out
-  it("side menu: groups, links, the lit entry, Settings above Log out, and no Import or Activity entry", async () => {
+  // Top-menu redesign (2026-12-09): the menu is a bar across the top; Follow-up opens as a short list; Settings and the
+  // Activity log are in the account menu, with the theme and Log out
+  it("top menu: links, Follow-up list, the lit entry, and the account menu", async () => {
     const at = (path: string) => render(inShell(<p>page</p>, path));
-    const one = at("/settings/activity");
-    const nav = within(one.container).getByRole("complementary", { name: "Main navigation" });
-    const groups = within(nav).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(groups).toEqual(["Workspace", "Follow-up", "Financial", "Integrations"]);
-    const links = within(nav).getAllByRole("link").map((a) => [a.textContent!.replace(/\(.*\)/, "").trim(), a.getAttribute("href")]);
-    expect(links.map(([name]) => name)).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero", "Settings"]);
-    expect(Object.fromEntries(links)).toMatchObject({ Payments: "/payments", Xero: "/integrations/xero", Settings: "/settings" });
-    expect(within(nav).queryByText(/^Import/)).toBeNull();
-    expect(within(nav).queryByText(/Activity|Audit/)).toBeNull();
-    // Settings is the last entry, directly above Log out (and below the theme switch)
-    const settings = within(nav).getByRole("link", { name: "Settings" });
-    expect(settings.nextElementSibling).toBe(within(nav).getByRole("button", { name: "Log out" }));
-    expect(settings.previousElementSibling?.getAttribute("aria-label")).toBe("Colour theme");
-    const lit = () => within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent);
-    expect(lit()).toEqual(["Settings"]);
+    const one = at("/priority");
+    const q = within(one.container);
+    const nav = q.getByRole("navigation", { name: "Main navigation" });
+    const names = () => within(nav).getAllByRole("link").map((a) => a.textContent!.replace(/\(.*\)/, "").trim());
+    expect(names()).toEqual(["Dashboard", "Invoices", "Clients", "Payments", "Xero"]);
+    expect(within(nav).queryByText(/^Import|Activity|Audit|Reports/)).toBeNull();
+    const follow = within(nav).getByRole("button", { name: /^Follow-up/ });
+    expect(follow.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(follow);
+    expect(names()).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero"]);
+    expect(within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim())).toEqual(["Priority Queue"]);
+    // the account menu: the theme, Settings, the Activity log and Log out
+    fireEvent.click(q.getByRole("button", { name: /^Your account/ }));
+    const card = q.getByRole("dialog", { name: "Your account" });
+    expect(within(card).getByRole("group", { name: "Colour theme" })).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+    expect(within(card).getByRole("link", { name: "Activity log" }).getAttribute("href")).toBe("/settings/activity");
+    expect(within(card).getByRole("button", { name: "Log out" })).toBeTruthy();
     expect(await violations(one.container)).toEqual([]);
     one.unmount();
-    for (const [path, name] of [["/settings/business", "Settings"], ["/settings/integrations", "Settings"], ["/integrations/xero", "Xero"], ["/invoices/abc", "Invoices"], ["/payments", "Payments"], ["/payments/import", "Payments"], ["/", "Dashboard"]] as const) {
+    for (const [path, name] of [["/integrations/xero", "Xero"], ["/invoices/abc", "Invoices"], ["/payments", "Payments"], ["/payments/import", "Payments"], ["/", "Dashboard"], ["/settings/business", null]] as const) {
       const v = at(path);
-      const n = within(v.container).getByRole("complementary", { name: "Main navigation" });
-      expect(within(n).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim()), path).toEqual([name]);
+      const n = within(v.container).getByRole("navigation", { name: "Main navigation" });
+      expect(within(n).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim()), path).toEqual(name ? [name] : []);
       v.unmount();
     }
   });
@@ -376,9 +406,9 @@ describe("M1-T13 accessibility (axe-core)", () => {
     v.unmount();
   });
 
-  it("side menu on phones: hidden until the menu button opens it as a drawer; Esc closes it", async () => {
+  it("menu on phones and tablets: hidden until the menu button opens it as a drawer; Esc closes it", async () => {
     const mm = window.matchMedia;
-    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width: 767px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width: 1023px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
     try {
       const v = render(inShell(<p>page</p>));
       const q = within(v.container);
@@ -391,6 +421,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
       expect(within(drawer).getByRole("link", { name: /Priority Queue/ })).toBeTruthy();
       expect(within(drawer).getByRole("group", { name: "Colour theme" })).toBeTruthy();
       expect(within(drawer).getByRole("button", { name: "Log out" })).toBeTruthy();
+      expect(within(drawer).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+      expect(q.queryByRole("navigation", { name: "Main navigation" })).toBeNull(); // no top bar links
       expect(await violations(v.container)).toEqual([]);
       fireEvent.keyDown(window, { key: "Escape" });
       expect(q.queryByRole("dialog", { name: "Main navigation" })).toBeNull();

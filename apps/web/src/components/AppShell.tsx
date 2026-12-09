@@ -1,14 +1,13 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
-import { useEffect, useRef, useState } from "react";
-import { Moon, Sun, CheckSquare, CreditCard, ListOrdered, FileText, LayoutGrid, LogOut, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, PlugZap, Settings, Users, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Moon, Sun, CheckSquare, ChevronDown, CreditCard, ListOrdered, FileText, LayoutGrid, LogOut, Menu, MessageSquare, PlugZap, ScrollText, Settings, Users, X } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
 import { cn } from "../lib/cn";
 import { applyTheme, storedTheme, THEME_EVENT, type Theme } from "../lib/theme";
-import { NAV_EVENT, navFolded, setNavFolded } from "../lib/nav";
 import { Logo } from "./Logo";
-import { CommandSearch, CreateMenu, Notifications } from "./HeaderTools";
+import { CommandSearch, CreateMenu, Notifications, usePopover } from "./HeaderTools";
 
 /** How each role is shown in the header. */
 export const ROLE_LABEL: Record<"admin" | "member" | "viewer", string> = { admin: "Admin", member: "Accounts team", viewer: "Viewer (read-only)" };
@@ -45,88 +44,25 @@ function useTheme(): [Theme, (t: Theme) => void] {
   return [theme, (t: Theme) => { setTheme(t); applyTheme(t); }];
 }
 
-/** Light/dark in the side menu (Nasreen, 2026-11-29). Folded: one button that switches to the other theme. */
-function SideThemeSwitch({ iconsOnly }: { iconsOnly: boolean }) {
-  const [theme, pick] = useTheme();
-  if (iconsOnly) {
-    const next = theme === "light" ? "dark" : "light";
-    return (
-      <button type="button" onClick={() => pick(next)} title={next === "dark" ? "Dark theme" : "Light theme"}
-        aria-label={next === "dark" ? "Switch to the dark theme" : "Switch to the light theme"}
-        className="flex justify-center rounded-lg py-2 text-side-muted hover:bg-side2 hover:text-side-ink">
-        {theme === "light" ? <Moon size={18} /> : <Sun size={18} />}
-      </button>
-    );
-  }
-  return (
-    <div className="mb-1 flex rounded-[10px] bg-side2 p-[3px]" role="group" aria-label="Colour theme">
-      {(["light", "dark"] as const).map((t) => (
-        <button key={t} type="button" aria-pressed={theme === t} onClick={() => pick(t)}
-          className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs text-side-muted hover:text-side-ink",
-            theme === t && "bg-side-on font-semibold text-side-gold hover:text-side-gold")}>
-          {t === "light" ? <Sun size={13} /> : <Moon size={13} />} {t === "light" ? "Light" : "Dark"}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/**
- * The round initial at the top right opens a small card with the person's name and email, nothing else
- * (Nasreen, 2026-11-29). The name is set in Settings > Profile. Closes on a tap outside or Esc.
- */
-function AccountMenu() {
-  const { me, session } = useAuth();
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const { pathname } = useLocation();
-  useEffect(() => { setOpen(false); }, [pathname]);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away);
-    window.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
-  }, [open]);
-  const email = me?.user.email ?? "";
-  const name = personName(session);
-  const initial = (name || email || "N").slice(0, 1).toUpperCase();
-  return (
-    <div ref={box} className="relative">
-      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="dialog" aria-expanded={open} aria-controls="account-card"
-        aria-label={`Your account: ${name ? `${name}, ` : ""}${email}`} title={name || email}
-        className="grid h-[34px] w-[34px] place-items-center rounded-full bg-ink font-bold text-panel ring-accent hover:ring-2 focus-visible:ring-2">
-        {initial}
-      </button>
-      {open ? (
-        <div id="account-card" className="absolute right-0 top-[42px] z-30 w-[min(280px,calc(100vw-90px))] rounded-[var(--radius-panel)] border border-line bg-panel p-3 shadow-xl">
-          {name ? <p className="break-words text-[14px] font-semibold">{name}</p> : null}
-          <p className={cn("break-all", name ? "mt-0.5 text-[12px] text-muted" : "text-[13px] font-semibold")}>{email}</p>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 /** The person's own name, kept on their sign-in account (Settings > Profile). Empty if not set. */
 export function personName(session: { user?: { user_metadata?: Record<string, unknown> } } | null): string {
   const v = session?.user?.user_metadata?.full_name;
   return typeof v === "string" ? v.trim() : "";
 }
 
-export function ThemeSwitch() {
-  const [theme, pickTheme] = useTheme();
-  const pick = pickTheme;
+export function ThemeSwitch({ onDark = false }: { onDark?: boolean }) {
+  const [theme, pick] = useTheme();
   return (
-    <div className="flex rounded-[10px] bg-card p-[3px]" role="group" aria-label="Colour theme">
+    <div className={cn("flex rounded-[10px] p-[3px]", onDark ? "bg-side2" : "bg-card")} role="group" aria-label="Colour theme">
       {(["light", "dark"] as const).map((t) => (
         <button
           key={t}
           type="button"
           aria-pressed={theme === t}
           onClick={() => pick(t)}
-          className={cn("flex items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs text-muted", theme === t && "bg-panel text-ink shadow-sm")}
+          className={cn("flex flex-1 items-center justify-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-xs",
+            onDark ? "text-side-muted hover:text-side-ink" : "text-muted",
+            theme === t && (onDark ? "bg-side-on font-semibold text-side-gold hover:text-side-gold" : "bg-panel text-ink shadow-sm"))}
         >
           {t === "light" ? <Sun size={13} /> : <Moon size={13} />} {t === "light" ? "Light" : "Dark"}
         </button>
@@ -135,9 +71,47 @@ export function ThemeSwitch() {
   );
 }
 
-/** One menu entry. `active` overrides the usual "this page or below it" rule (e.g. Payments isn't lit by its sub-pages' siblings). */
+/**
+ * The round initial at the top right (top-menu redesign, 2026-12-09): who you are, the theme, Settings, the Activity log
+ * and Log out. Closes on a tap outside, Esc or moving page.
+ */
+function AccountMenu() {
+  const { me, session, signOut } = useAuth();
+  const { open, setOpen, box } = usePopover();
+  const email = me?.user.email ?? "";
+  const name = personName(session);
+  const initial = (name || email || "N").slice(0, 1).toUpperCase();
+  const role = me?.membership?.role ? ROLE_LABEL[me.membership.role] : null;
+  return (
+    <div ref={box} className="relative">
+      <button type="button" onClick={() => setOpen(!open)} aria-haspopup="dialog" aria-expanded={open} aria-controls="account-card"
+        aria-label={`Your account: ${name ? `${name}, ` : ""}${email}`} title={name || email}
+        className="grid h-9 w-9 place-items-center rounded-full bg-accent font-bold text-on-accent ring-side-gold/60 ring-offset-2 ring-offset-side hover:ring-2">
+        {initial}
+      </button>
+      {open ? (
+        <div id="account-card" role="dialog" aria-label="Your account"
+          className="nc-pop absolute right-0 top-[46px] z-40 w-[min(280px,calc(100vw-24px))] rounded-[var(--radius-panel)] border border-edge bg-panel p-2 text-ink shadow-xl">
+          <div className="px-2 pb-2 pt-1">
+            {name ? <p className="break-words text-[14px] font-semibold">{name}</p> : null}
+            <p className={cn("break-all", name ? "text-[12px] text-muted" : "text-[13px] font-semibold")}>{email}</p>
+            {me?.business?.name ? <p className="mt-0.5 text-[11.5px] text-dim">{[me.business.name, role].filter(Boolean).join(" · ")}</p> : null}
+          </div>
+          <div className="px-1 pb-1"><ThemeSwitch /></div>
+          <ul className="border-t border-line pt-1">
+            <li><Link to="/settings" className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] hover:bg-card2"><Settings size={15} aria-hidden />Settings</Link></li>
+            <li><Link to="/settings/activity" className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] hover:bg-card2"><ScrollText size={15} aria-hidden />Activity log</Link></li>
+            <li><button type="button" onClick={signOut} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-muted hover:bg-card2 hover:text-ink"><LogOut size={15} aria-hidden />Log out</button></li>
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** One menu entry. `active` overrides the usual "this page or below it" rule. */
 interface NavItem { to: string; label: string; icon: ComponentType<{ size?: number; className?: string }>; active?: (pathname: string) => boolean; title?: string }
-/** The header title of a page other than the dashboard: the most specific match wins (e.g. Activity Log over Settings). */
+/** The title of a page other than the dashboard: the most specific match wins (e.g. Activity log over Settings). */
 function pageTitle(pathname: string): string {
   const titles: Array<[string, string]> = [
     ...NAV_GROUPS.flatMap((g) => g.items.map((n): [string, string] => [n.to, n.title ?? n.label])),
@@ -147,7 +121,7 @@ function pageTitle(pathname: string): string {
   return found?.[1] ?? "NoChase";
 }
 
-/** Sidebar counts from GET /nav-counts (read-only). */
+/** Menu counts from GET /nav-counts (read-only). */
 export interface NavCounts {
   total_invoices: number; open_invoices: number; ready_clients: number; drafts_open: number; drafts_blocked: number;
   payments_stale: boolean; payments_fresh_on: string | null;
@@ -165,10 +139,9 @@ function badgeFor(to: string, c: NavCounts | null): Badge | null {
   }
 }
 /**
- * The menu in groups (Nasreen's brief, 2026-12-08). Imports aren't in the menu any more: they're in the Create menu in
- * the title bar and on the Invoices page. Financial has the payments list (GET /payments, approved by the coordinator
- * 2026-12-08); Reports is left out for now (Nasreen). Second brief, same day: Xero is its own integration page, the
- * Activity log (was Audit log) is a section of Settings, and Settings sits at the bottom, right above Log out.
+ * The menu in groups (Nasreen's brief, 2026-12-08); Reports is left out for now. Top-menu redesign (2026-12-09): on
+ * laptops the groups sit in one bar across the top (Follow-up opens as a list); on phones and tablets the whole menu
+ * opens as a drawer. Settings and the Activity log are in the account menu (the round initial).
  */
 export const NAV_GROUPS: Array<{ id: string; label: string; items: NavItem[] }> = [
   { id: "workspace", label: "Workspace", items: [
@@ -188,65 +161,98 @@ export const NAV_GROUPS: Array<{ id: string; label: string; items: NavItem[] }> 
     { to: "/integrations/xero", label: "Xero", icon: PlugZap },
   ] },
 ];
-/** At the bottom of the menu, right above Log out; lit on every Settings section (the Activity log included). */
+/** In the account menu, and at the bottom of the phone menu right above Log out; lit on every Settings section. */
 export const SETTINGS_ITEM: NavItem = { to: "/settings", label: "Settings", icon: Settings };
 
-/** One sidebar link (midnight-blue sidebar, D58). Folded: icon only, the label is the tooltip and the accessible name. */
-function Item({ item, badge, folded }: { item: NavItem; badge: Badge | null; folded: boolean }) {
-  const Icon = item.icon;
-  const { pathname } = useLocation();
-  const own = item.active?.(pathname);
+const under = (pathname: string, to: string) => (to === "/" ? pathname === "/" : pathname === to || pathname.startsWith(`${to}/`));
+
+function BadgeMark({ badge, dark }: { badge: Badge | null; dark: boolean }) {
+  if (!badge) return null;
   return (
-    <NavLink
-      to={item.to}
-      end={item.to === "/"}
-      title={folded ? item.label : undefined}
-      // an entry with its own rule decides aria-current too, so only one entry is ever "the current page"
-      aria-current={own === undefined ? undefined : own ? "page" : false}
-      className={({ isActive }) =>
-        cn("relative flex items-center gap-2.5 whitespace-nowrap rounded-xl py-2 text-[13px] text-side-muted transition-colors duration-150 hover:bg-side2 hover:text-side-ink",
-          folded ? "justify-center px-0" : "px-2.5",
-          (own ?? isActive) && "bg-side-on font-semibold text-side-gold hover:text-side-gold before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-side-gold")
-      }
-    >
-      <Icon size={folded ? 18 : 16} className="shrink-0" />
-      <span className={folded ? "sr-only" : undefined}>{item.label}</span>
-      {badge ? (
-        folded ? (
-          <>
-            {badge.hot ? <span aria-hidden className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-accent ring-2 ring-side" /> : null}
-            <span className="sr-only">({badge.words})</span>
-          </>
-        ) : (
-          <>
-            <span aria-hidden className={cn("ml-auto rounded-full px-[7px] text-[11px] tabular-nums", badge.hot ? "bg-accent font-bold text-on-accent" : "bg-side-on text-side-muted")}>{badge.text}</span>
-            <span className="sr-only">({badge.words})</span>
-          </>
-        )
-      ) : null}
+    <>
+      <span aria-hidden className={cn("ml-auto rounded-full px-[7px] text-[11px] tabular-nums", badge.hot ? "bg-accent font-bold text-on-accent" : dark ? "bg-side-on text-side-muted" : "bg-card2 text-muted")}>{badge.text}</span>
+      <span className="sr-only">({badge.words})</span>
+    </>
+  );
+}
+
+/** One link in the top bar. */
+function TopLink({ item, badge }: { item: NavItem; badge: Badge | null }) {
+  return (
+    <NavLink to={item.to} end={item.to === "/"}
+      className={({ isActive }) => cn("flex items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors",
+        isActive ? "bg-side-on text-side-gold" : "text-side-muted hover:bg-side2 hover:text-side-ink")}>
+      {item.label}
+      <BadgeMark badge={badge} dark />
     </NavLink>
   );
 }
+
+/** A group of the top bar (Follow-up) that opens as a short list of links. */
+function TopGroup({ label, items, counts }: { label: string; items: NavItem[]; counts: NavCounts | null }) {
+  const { open, setOpen, box } = usePopover();
+  const { pathname } = useLocation();
+  const listId = useId();
+  const lit = items.some((n) => under(pathname, n.to));
+  const hot = items.map((n) => badgeFor(n.to, counts)).filter((b): b is Badge => Boolean(b?.hot));
+  return (
+    <div ref={box} className="relative">
+      <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}
+        className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-[13px] font-semibold transition-colors",
+          lit ? "bg-side-on text-side-gold" : "text-side-muted hover:bg-side2 hover:text-side-ink")}>
+        {label}
+        {hot.length ? <><span aria-hidden className="h-2 w-2 rounded-full bg-accent" /><span className="sr-only">({hot.map((b) => b.words).join("; ")})</span></> : null}
+        <ChevronDown size={14} aria-hidden className={cn("transition-transform", open && "rotate-180")} />
+      </button>
+      {open ? (
+        <ul id={listId} className="nc-pop absolute left-0 top-[46px] z-40 w-60 rounded-[var(--radius-panel)] border border-edge bg-panel p-1.5 text-ink shadow-xl">
+          {items.map((n) => {
+            const Icon = n.icon;
+            return (
+              <li key={n.to}>
+                <NavLink to={n.to} className={({ isActive }) => cn("flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] hover:bg-card2", isActive && "bg-card2 font-semibold")}>
+                  <Icon size={15} className="shrink-0 text-muted" />{n.label}<BadgeMark badge={badgeFor(n.to, counts)} dark={false} />
+                </NavLink>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** One link in the phone and tablet drawer. */
+function DrawerLink({ item, badge }: { item: NavItem; badge: Badge | null }) {
+  const Icon = item.icon;
+  return (
+    <NavLink to={item.to} end={item.to === "/"}
+      className={({ isActive }) => cn("relative flex items-center gap-2.5 whitespace-nowrap rounded-xl px-2.5 py-2.5 text-[13.5px] text-side-muted transition-colors hover:bg-side2 hover:text-side-ink",
+        isActive && "bg-side-on font-semibold text-side-gold hover:text-side-gold")}>
+      <Icon size={16} className="shrink-0" />
+      <span>{item.label}</span>
+      <BadgeMark badge={badge} dark />
+    </NavLink>
+  );
+}
+
+const NARROW = "(max-width: 1023px)";
 
 export function AppShell() {
   const { me, signOut, session } = useAuth();
   const { pathname } = useLocation();
   const [counts, setCounts] = useState<NavCounts | null>(null);
-  const [folded, setFolded] = useState(() => navFolded());
-  // Phones (< 768 px): no menu on screen; the menu button in the title bar opens the whole menu as a drawer over the
-  // page (Nasreen, 2026-12-08). A link, a tap outside, Esc or the close button shuts it, and focus goes back to the
-  // button. Tablets and laptops keep the side menu that folds to icons (remembered).
-  const [narrow, setNarrow] = useState(() => typeof window.matchMedia === "function" && window.matchMedia("(max-width: 767px)").matches);
+  // Laptops: the menu is the bar across the top. Phones and tablets (< 1024 px): the menu button opens the whole menu
+  // as a drawer over the page; a link, a tap outside, Esc or the close button shuts it, and focus goes back to the button.
+  const [narrow, setNarrow] = useState(() => typeof window.matchMedia === "function" && window.matchMedia(NARROW).matches);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    const on = (e: Event) => setFolded(Boolean((e as CustomEvent<boolean>).detail));
-    window.addEventListener(NAV_EVENT, on);
-    if (typeof window.matchMedia !== "function") return () => window.removeEventListener(NAV_EVENT, on);
-    const mq = window.matchMedia("(max-width: 767px)");
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(NARROW);
     const onMq = () => { setNarrow(mq.matches); setOpen(false); };
     // Older Safari (< 14) only has addListener (audit V8-W9).
     if (mq.addEventListener) mq.addEventListener("change", onMq); else mq.addListener(onMq);
-    return () => { window.removeEventListener(NAV_EVENT, on); if (mq.removeEventListener) mq.removeEventListener("change", onMq); else mq.removeListener(onMq); };
+    return () => { if (mq.removeEventListener) mq.removeEventListener("change", onMq); else mq.removeListener(onMq); };
   }, []);
   useEffect(() => { setOpen(false); }, [pathname]);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -259,23 +265,19 @@ export function AppShell() {
     if (!open) return;
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") closeDrawer(); };
     window.addEventListener("keydown", esc);
-    // focus moves into the drawer, onto its first link
     drawer.current?.querySelector<HTMLElement>("nav a")?.focus();
     return () => window.removeEventListener("keydown", esc);
   }, [open]);
-  // The page behind the open phone menu doesn't scroll (audit V8-W3).
+  // The page behind the open menu doesn't scroll (audit V8-W3).
   useEffect(() => {
     if (!(narrow && open)) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = prev; };
   }, [narrow, open]);
-  const iconsOnly = narrow ? false : folded;
   const overlay = narrow && open;
-  const toggle = () => (narrow ? closeDrawer() : setNavFolded(!folded));
 
-  // Refreshed when the section changes (e.g. after an import you move to Invoices) and when the tab gets focus,
-  // not on every invoice opened. A failure just hides the numbers.
+  // Refreshed when the section changes and when the tab gets focus, not on every invoice opened. A failure hides the numbers.
   const section = pathname.split("/")[1] ?? "";
   useEffect(() => {
     let live = true;
@@ -287,84 +289,82 @@ export function AppShell() {
     window.addEventListener("nochase:refresh", load); // after a daily run, a reply or a task (Activity.refreshAll)
     return () => { live = false; window.removeEventListener("focus", load); window.removeEventListener("nochase:refresh", load); };
   }, [section]);
+  const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
+  const isHome = pathname === "/";
   return (
-    <div className={cn("grid min-h-full gap-2.5 p-2.5", narrow ? "grid-cols-[minmax(0,1fr)]" : folded ? "grid-cols-[68px_minmax(0,1fr)]" : "grid-cols-[232px_minmax(0,1fr)]")}>
-      {overlay ? <button type="button" aria-label="Close the menu" tabIndex={-1} onClick={closeDrawer} className="fixed inset-0 z-30 cursor-default bg-black/45" /> : null}
-      {/* Fixed while the page scrolls (D58); scrolls on its own if the window is short. Phones: only as the drawer. */}
-      {!narrow || overlay ? (
-      <aside ref={drawer} id="main-nav" className={cn("flex flex-col gap-1 overflow-y-auto bg-side py-4 text-side-ink ring-1 ring-side-line",
-        overlay ? "nc-drawer fixed left-0 top-0 z-40 h-[100dvh] w-[min(280px,86vw)] rounded-r-[var(--radius-panel)] px-3 shadow-2xl"
-          : "sticky top-2.5 h-[calc(100dvh-20px)] rounded-[var(--radius-panel)]",
-        !overlay && (iconsOnly ? "px-2" : "px-3"))} aria-label="Main navigation"
-        {...(overlay ? { role: "dialog", "aria-modal": true } : {})}
-        // Phones: tapping any link (even the page you're on) closes the drawer (audit V8-W10).
-        onClick={(e) => { if (overlay && (e.target as HTMLElement).closest("a")) setOpen(false); }}>
-        <div className={cn("mb-4 flex items-center gap-2", iconsOnly ? "flex-col" : "justify-between px-1")}>
-          <Logo onDark markOnly={iconsOnly} size={30} />
-          <button type="button" onClick={toggle} aria-expanded={narrow ? true : !iconsOnly} aria-controls={narrow ? "main-nav" : undefined}
-            aria-label={narrow ? "Close the menu" : iconsOnly ? "Show the menu with labels" : "Fold the menu to icons"}
-            title={narrow ? "Close" : iconsOnly ? "Show labels" : "Fold to icons"}
-            className="grid h-8 w-8 place-items-center rounded-lg text-side-muted hover:bg-side2 hover:text-side-ink">
-            {narrow ? <X size={18} /> : iconsOnly ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
-          </button>
-        </div>
-        <nav className="flex flex-col">
-          {NAV_GROUPS.map((g, k) => (
-            <section key={g.id} aria-labelledby={`nav-${g.id}`} className={cn(k > 0 && (iconsOnly ? "mt-2 border-t border-side-line pt-2" : "mt-4"))}>
-              <h2 id={`nav-${g.id}`} className={cn("pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-side-muted/80", iconsOnly ? "sr-only" : "px-2.5")}>{g.label}</h2>
-              <ul className="flex flex-col gap-0.5">
-                {g.items.map((n) => <li key={n.to}><Item item={n} folded={iconsOnly} badge={badgeFor(n.to, counts)} /></li>)}
-              </ul>
-            </section>
-          ))}
-        </nav>
-        <div className="mt-auto flex flex-col gap-0.5 pt-4">
-          {!iconsOnly ? (
-            <div className="mb-2.5 rounded-xl bg-side2 p-3 text-[11px] text-side-muted">
-              <b className="mb-0.5 block text-xs text-side-ink">Demo mode</b>
-              Test inboxes and sandbox phones only. Synthetic data.
-            </div>
-          ) : null}
-          <SideThemeSwitch iconsOnly={iconsOnly} />
-          <Item item={SETTINGS_ITEM} folded={iconsOnly} badge={null} />
-          <button type="button" onClick={signOut} title={iconsOnly ? "Log out" : undefined}
-            className={cn("flex items-center gap-2.5 rounded-lg py-2 text-left text-[13px] text-side-muted hover:bg-side2 hover:text-side-ink", iconsOnly ? "justify-center" : "px-2.5")}>
-            <LogOut size={iconsOnly ? 18 : 16} /> <span className={iconsOnly ? "sr-only" : undefined}>Log out</span>
-          </button>
-        </div>
-      </aside>
+    <div className="flex min-h-full flex-col">
+      {overlay ? <button type="button" aria-label="Close the menu" tabIndex={-1} onClick={closeDrawer} className="fixed inset-0 z-40 cursor-default bg-black/45" /> : null}
+      {overlay ? (
+        <aside ref={drawer} id="main-nav" role="dialog" aria-modal="true" aria-label="Main navigation"
+          className="nc-drawer fixed left-0 top-0 z-50 flex h-[100dvh] w-[min(290px,86vw)] flex-col gap-1 overflow-y-auto rounded-r-[var(--radius-panel)] bg-side px-3 py-4 text-side-ink shadow-2xl"
+          // tapping any link (even the page you're on) closes the drawer (audit V8-W10)
+          onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
+          <div className="mb-3 flex items-center justify-between px-1">
+            <Logo onDark size={30} />
+            <button type="button" onClick={closeDrawer} aria-label="Close the menu" className="grid h-9 w-9 place-items-center rounded-lg text-side-muted hover:bg-side2 hover:text-side-ink"><X size={18} /></button>
+          </div>
+          <nav className="flex flex-col">
+            {NAV_GROUPS.map((g, k) => (
+              <section key={g.id} aria-labelledby={`nav-${g.id}`} className={cn(k > 0 && "mt-4")}>
+                <h2 id={`nav-${g.id}`} className="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-side-muted/80">{g.label}</h2>
+                <ul className="flex flex-col gap-0.5">
+                  {g.items.map((n) => <li key={n.to}><DrawerLink item={n} badge={badgeFor(n.to, counts)} /></li>)}
+                </ul>
+              </section>
+            ))}
+          </nav>
+          <div className="mt-auto flex flex-col gap-1 pt-4">
+            <ThemeSwitch onDark />
+            <DrawerLink item={SETTINGS_ITEM} badge={null} />
+            <button type="button" onClick={signOut} className="flex items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left text-[13.5px] text-side-muted hover:bg-side2 hover:text-side-ink">
+              <LogOut size={16} /> Log out
+            </button>
+          </div>
+        </aside>
       ) : null}
-      {/* Capped at 1600 px so fields and cards stay readable on very wide screens (audit P4). */}
-      {/* While the phone menu is open the page behind is inert: no focus, no screen reader, no clicks (audit V8-W3). */}
-      <div className="flex w-full min-w-0 max-w-[1600px] flex-col justify-self-center gap-2.5" inert={overlay || undefined}>
-        {/* The title bar stays put; only the page under it scrolls (Nasreen, 2026-11-30). The strip of page colour above
-            it covers content scrolling behind the gap. */}
-        <div className="sticky top-0 z-20 -mt-2.5 bg-bg pt-2.5">
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[var(--radius-panel)] border border-edge bg-panel px-4 py-3.5 shadow-[0_8px_18px_-14px_rgba(10,16,32,0.45)] md:flex-nowrap md:px-5">
+
+      {/* The bar stays at the top while the page scrolls. */}
+      <header className="nc-bar sticky top-0 z-30 bg-side text-side-ink shadow-[0_10px_24px_-18px_rgba(10,16,32,0.7)]" inert={overlay || undefined}>
+        <div className="mx-auto flex h-16 w-full max-w-[1480px] items-center gap-2 px-3 sm:gap-3 sm:px-5">
           {narrow ? (
             <button ref={menuButton} type="button" onClick={() => setOpen(true)} aria-expanded={open} aria-controls="main-nav" aria-label="Open the menu"
-              className="-ml-1 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-edge text-ink hover:bg-card">
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-side-line text-side-ink hover:bg-side2">
               <Menu size={18} />
             </button>
           ) : null}
-          <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-52px)]">
-            {/* "Good Morning" only on the dashboard (Nasreen, 2026-11-30); other pages show their name */}
-            <h1 className="truncate text-[19px] font-semibold tracking-tight">{pathname === "/" ? greeting(me?.business?.time_zone, personName(session)) : pageTitle(pathname)}</h1>
-            <p className="truncate text-xs text-muted">
-              {[me?.business?.name, me?.membership?.role ? ROLE_LABEL[me.membership.role] : null, today(me?.business?.time_zone)].filter(Boolean).join(" \u00b7 ")}
-            </p>
-          </div>
-          {/* Phase B: search everywhere (Ctrl+K), what waits for you, and the Create menu (existing actions only) */}
-          <div className="flex shrink-0 items-center gap-2 max-sm:ml-auto">
+          <Link to="/" aria-label="NoChase, dashboard" className="shrink-0 rounded-lg">
+            <span className="sm:hidden"><Logo markOnly size={32} /></span>
+            <span className="hidden sm:block"><Logo onDark size={32} /></span>
+          </Link>
+          {!narrow ? (
+            <nav aria-label="Main navigation" className="ml-4 flex items-center gap-1">
+              <TopLink item={NAV_GROUPS[0]!.items[0]!} badge={null} />
+              <TopLink item={NAV_GROUPS[0]!.items[1]!} badge={badgeFor("/invoices", counts)} />
+              <TopLink item={NAV_GROUPS[0]!.items[2]!} badge={null} />
+              <TopGroup label="Follow-up" items={NAV_GROUPS[1]!.items} counts={counts} />
+              <TopLink item={NAV_GROUPS[2]!.items[0]!} badge={badgeFor("/payments", counts)} />
+              <TopLink item={NAV_GROUPS[3]!.items[0]!} badge={null} />
+            </nav>
+          ) : null}
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
             <CommandSearch />
             <Notifications />
-            {me?.membership?.role === "admin" || me?.membership?.role === "member" ? <CreateMenu /> : null}
+            {canWrite ? <CreateMenu /> : null}
             <AccountMenu />
           </div>
-        </header>
         </div>
-        <div key={pathname.split("/")[1] ?? ""} className="nc-page flex min-w-0 flex-col gap-2.5"><Outlet /></div>
-      </div>
+      </header>
+
+      {/* While the phone menu is open the page behind is inert: no focus, no screen reader, no clicks (audit V8-W3). */}
+      <main className="mx-auto flex w-full min-w-0 max-w-[1480px] flex-1 flex-col gap-3 px-3 pb-10 pt-5 sm:px-5" inert={overlay || undefined}>
+        <div className="px-1">
+          <h1 className="text-[22px] font-bold leading-tight tracking-tight sm:text-[26px]">{isHome ? greeting(me?.business?.time_zone, personName(session)) : pageTitle(pathname)}</h1>
+          {isHome ? (
+            <p className="mt-0.5 text-[12.5px] text-muted">{[me?.business?.name, today(me?.business?.time_zone)].filter(Boolean).join(" · ")}</p>
+          ) : null}
+        </div>
+        <div key={pathname.split("/")[1] ?? ""} className="nc-page flex min-w-0 flex-col gap-3"><Outlet /></div>
+      </main>
     </div>
   );
 }
