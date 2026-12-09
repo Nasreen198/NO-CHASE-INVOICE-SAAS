@@ -152,7 +152,7 @@ export function BooksLinkCard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-xl">
           <p className="text-[13px] font-semibold">Accounting: {connected ? name : tools}</p>
-          <p className="text-[12px] text-muted">Clients, invoices and payments come in from your books every morning and whenever you press Sync now. Read only: NoChase never changes your books.</p>
+          <p className="text-[12px] text-muted">Synced every morning and on Sync now. Read only.</p>
         </div>
         {!info ? <Pill>{loadError ? "Couldn't check" : "Checking…"}</Pill> : !info.available.length ? <Pill>Not set up yet</Pill>
           : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>

@@ -115,7 +115,7 @@ export function MailboxCard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-xl">
           <p className="text-[13px] font-semibold">Business mailbox: {connected && c ? (KIND_NAME as Record<string, string>)[c.provider] ?? c.provider : (info?.providers?.length ? info.providers : (["gmail"] as Kind[])).map((k) => KIND_NAME[k]).join(" or ")}</p>
-          <p className="text-[12px] text-muted">See each client's emails inside NoChase and get new client replies listed to confirm. Read only: reminders are still sent by NoChase. Admins and the Accounts team see the emails; Viewers don't.</p>
+          <p className="text-[12px] text-muted">See each client's emails in NoChase. Read only.</p>
         </div>
         {!info ? <Pill>Checking…</Pill> : !info.available ? <Pill>Not set up yet</Pill>
           : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>

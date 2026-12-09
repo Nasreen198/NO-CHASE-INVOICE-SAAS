@@ -63,7 +63,7 @@ export function XeroPage() {
             <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent2"><PlugZap size={20} /></span>
             <div className="min-w-0">
               <h2 className="text-[17px] font-semibold tracking-tight text-ink">{name}</h2>
-              <p className="max-w-2xl text-[12.5px] text-muted">Your accounting system of record. NoChase reads clients, invoices and payments from it to follow up on what's owed, and never changes your books.</p>
+              <p className="max-w-2xl text-[12.5px] text-muted">Read only. NoChase never changes your books.</p>
             </div>
           </div>
           {!setUp ? <Pill>Not set up yet</Pill> : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
@@ -106,9 +106,9 @@ export function XeroPage() {
             {connected && !b.canSync ? <p className="text-[12px] text-dim">Viewers can see the syncs; an Admin or the Accounts team syncs.</p> : null}
           </div>
         ) : (
-          <p className="mt-4 border-t border-line pt-3 text-[12.5px] text-muted">Accounting sync isn't switched on for NoChase yet. Everything else works as usual: import invoices and payments from a CSV meanwhile.</p>
+          <p className="mt-4 border-t border-line pt-3 text-[12.5px] text-muted">Accounting sync isn't switched on yet. Import invoices and payments from a CSV meanwhile.</p>
         )}
-        <p className="mt-2 text-[11.5px] text-dim">Signing in happens on {name}'s own page through Composio: NoChase never asks for or stores your {name} password or keys.</p>
+        <p className="mt-2 text-[11.5px] text-dim">You sign in on {name}'s own page; NoChase never stores your password.</p>
         <p ref={statusRef} tabIndex={-1} role="status" className={cn("mt-1 text-[12.5px]", b.notice?.warn ? "font-semibold text-accent2" : "text-ok")}>{b.notice?.text ?? ""}</p>
         {b.error ? <ErrorNote>{b.error}</ErrorNote> : null}
       </Panel>
@@ -127,28 +127,27 @@ export function XeroPage() {
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Panel>
           <Direction icon={<ArrowDownToLine size={15} />} title={`Pull from ${name}`} flow={`${name} → NoChase`} tone="ok" />
-          <p className="mb-3 text-[12.5px] text-muted">All four come in together, every morning and with Sync now. {name} wins for amounts, dates and clients; NoChase keeps its own holds, notes, promises and reminders.</p>
+          <p className="mb-3 text-[12.5px] text-muted">Every morning and on Sync now. {name} wins for amounts, dates and clients.</p>
           <ul className="flex flex-col gap-2">
-            <Operation icon={<FileText size={16} />} title="Invoices" text={`New sales invoices are added and changed ones updated, matched by ${name}'s id or the invoice number. Voided or deleted there means void here. An invoice made in NoChase is never overwritten.`}
+            <Operation icon={<FileText size={16} />} title="Invoices" text="Added and updated. Invoices made in NoChase are never overwritten."
               last={lastOk ? `${lastOk.invoices_added} new · ${lastOk.invoices_updated} updated · ${lastOk.invoices_voided} voided` : null} />
-            <Operation icon={<Users size={16} />} title="Contacts" text="Each invoice's client is matched by id or name, or added. A billing email comes in only for a client that has none; client details you've entered aren't overwritten."
+            <Operation icon={<Users size={16} />} title="Contacts" text="Matched or added. Details you entered stay."
               last={lastOk ? `${plural(lastOk.customers_added, "new client")}` : null} />
-            <Operation icon={<CreditCard size={16} />} title="Payments" text={`What ${name} shows as received updates the balance here. A fully paid invoice stops its reminders; a part payment leaves the rest to chase. Payments you recorded in NoChase are never undone, and nothing is recorded twice.`}
+            <Operation icon={<CreditCard size={16} />} title="Payments" text="Update balances. Paid invoices stop their reminders."
               last={lastOk ? `${plural(lastOk.payments_recorded, "payment")} recorded` : null} />
-            <Operation icon={<ReceiptText size={16} />} title="Credit notes" text={`A credit note applied in ${name} lowers the invoice's amount due, and the balance here follows. It's counted with the payments, not listed as a separate credit note.`}
+            <Operation icon={<ReceiptText size={16} />} title="Credit notes" text="Lower the amount due."
               last={lastOk ? "Counted with the payments" : null} />
           </ul>
-          {canSyncHere ? <div className="mt-3 flex flex-wrap items-center gap-2">{syncButton(`Sync all from ${name}`)}<span className="text-[11.5px] text-dim">One sync brings in all four.</span></div> : null}
+          {canSyncHere ? <div className="mt-3 flex flex-wrap items-center gap-2">{syncButton(`Sync all from ${name}`)}</div> : null}
         </Panel>
 
         <Panel className="border-dashed">
           <Direction icon={<ArrowUpFromLine size={15} />} title={`Push to ${name}`} flow={`NoChase → ${name}`} tone="neutral" />
-          <p className="mb-3 text-[12.5px] text-muted">Not available. NoChase only reads your books (decision D69), so nothing is ever sent to {name} and your accounting records are never changed from here.</p>
+          <p className="mb-3 text-[12.5px] text-muted">Not available: NoChase only reads your books.</p>
           <ul className="flex flex-col gap-2">
-            <Operation off icon={<FileText size={16} />} title="Approved invoice changes" text={`Change the invoice in ${name}; the next sync brings the change in.`} />
-            <Operation off icon={<CreditCard size={16} />} title="Recorded payments" text={`A payment recorded in NoChase stays in NoChase. Record it in ${name} too; the sync won't count it twice.`} />
+            <Operation off icon={<FileText size={16} />} title="Approved invoice changes" text={`Change it in ${name}; the next sync brings it in.`} />
+            <Operation off icon={<CreditCard size={16} />} title="Recorded payments" text={`Record it in ${name} too; it won't count twice.`} />
           </ul>
-          <p className="mt-3 text-[11.5px] text-dim">Sending changes to {name} would need a product decision and new work, with confirmation and approval before anything is sent.</p>
         </Panel>
       </div>
 
@@ -166,7 +165,7 @@ export function XeroPage() {
                   </li>
                 ))}
               </ul>
-              <p className="mt-2 text-[12px] text-dim">These didn't come in; everything else did. Fix them in {name} and they come in at the next sync.</p>
+              <p className="mt-2 text-[12px] text-dim">Fix these in {name}; they come in at the next sync.</p>
             </>
           ) : <EmptyState icon={<CircleCheck size={18} />} title="Nothing needs attention">{lastOk ? "Everything in the last sync came in." : "Items that can't come in are listed here after a sync."}</EmptyState>}
         </Panel>

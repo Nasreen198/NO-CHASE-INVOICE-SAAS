@@ -229,11 +229,11 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(groups[3]!.textContent).toMatch(/60\+ days overdue\$0\.000 invoices/);
     // each has a tooltip with the meaning, tied to the link
     expect(document.getElementById(groups[1]!.getAttribute("aria-describedby")!)!.textContent).toMatch(/The due date passed 1 to 30 days ago/);
-    expect(q.getByText(/Amounts are in USD only: other currencies are never added in/)).toBeTruthy();
+    expect(q.getByText(/USD only\. Pick another currency above/)).toBeTruthy();
     // the key figures: reminders sent (no percentage), and where each opens
     const reminders = q.getByRole("link", { name: /Reminders sent/ });
     expect(reminders.getAttribute("href")).toBe("/approvals");
-    expect(reminders.textContent).toMatch(/Reminders sent4reminders sent to clients, last 30 days/);
+    expect(reminders.textContent).toMatch(/Reminders sent4last 30 days/);
     expect(q.queryByText(/Paid after a reminder/)).toBeNull();
     expect(q.getByRole("link", { name: /Average days late/ }).getAttribute("href")).toBe("/invoices?view=overdue");
     expect(q.getByRole("link", { name: /Promised this week/ }).getAttribute("href")).toBe("/invoices?view=promised");
@@ -283,7 +283,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
   }, 30_000);
 
   it("settings: reminder rules, sending, appearance and integrations have no violations", async () => {
-    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Business mailbox: Gmail"], ["business", "Business profile"]] as const) {
+    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Theme"], ["integrations", "Business mailbox: Gmail"], ["business", "Business profile"]] as const) {
       const { container, findAllByText, unmount } = render(atSettings(section));
       await findAllByText(text);
       expect(await violations(container), section).toEqual([]);
@@ -307,46 +307,34 @@ describe("M1-T13 accessibility (axe-core)", () => {
     localStorage.removeItem("nochase-sound");
   });
 
-  it("M8-T08: the side menu folds to icons, keeps every name for screen readers, and is remembered", async () => {
-    localStorage.removeItem("nochase-nav-folded");
-    const first = render(inShell(<p>page</p>));
-    const q = within(first.container);
-    (await q.findByRole("button", { name: "Fold the menu to icons" })).click();
-    await q.findByRole("button", { name: "Show the menu with labels" });
-    expect(localStorage.getItem("nochase-nav-folded")).toBe("1");
-    const nav = q.getByRole("complementary", { name: "Main navigation" });
-    for (const name of ["Dashboard", "Invoices", "Priority", "Approvals", "Clients", "Replies"]) expect(within(nav).getByRole("link", { name: new RegExp(`^${name}`) })).toBeTruthy();
-    first.unmount();
-    const again = render(inShell(<p>page</p>));
-    await within(again.container).findByRole("button", { name: "Show the menu with labels" });
-    again.unmount();
-    localStorage.removeItem("nochase-nav-folded");
-  });
-
-  // 2026-12-08: the menu in groups; Xero has its own page, the Activity log is in Settings, Settings sits right above Log out
-  it("side menu: groups, links, the lit entry, Settings above Log out, and no Import or Activity entry", async () => {
+  // Top-menu redesign (2026-12-09): the menu is a bar across the top; Follow-up opens as a short list; Settings and the
+  // Activity log are in the account menu, with the theme and Log out
+  it("top menu: links, Follow-up list, the lit entry, and the account menu", async () => {
     const at = (path: string) => render(inShell(<p>page</p>, path));
-    const one = at("/settings/activity");
-    const nav = within(one.container).getByRole("complementary", { name: "Main navigation" });
-    const groups = within(nav).getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(groups).toEqual(["Workspace", "Follow-up", "Financial", "Integrations"]);
-    const links = within(nav).getAllByRole("link").map((a) => [a.textContent!.replace(/\(.*\)/, "").trim(), a.getAttribute("href")]);
-    expect(links.map(([name]) => name)).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero", "Settings"]);
-    expect(Object.fromEntries(links)).toMatchObject({ Payments: "/payments", Xero: "/integrations/xero", Settings: "/settings" });
-    expect(within(nav).queryByText(/^Import/)).toBeNull();
-    expect(within(nav).queryByText(/Activity|Audit/)).toBeNull();
-    // Settings is the last entry, directly above Log out (and below the theme switch)
-    const settings = within(nav).getByRole("link", { name: "Settings" });
-    expect(settings.nextElementSibling).toBe(within(nav).getByRole("button", { name: "Log out" }));
-    expect(settings.previousElementSibling?.getAttribute("aria-label")).toBe("Colour theme");
-    const lit = () => within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent);
-    expect(lit()).toEqual(["Settings"]);
+    const one = at("/priority");
+    const q = within(one.container);
+    const nav = q.getByRole("navigation", { name: "Main navigation" });
+    const names = () => within(nav).getAllByRole("link").map((a) => a.textContent!.replace(/\(.*\)/, "").trim());
+    expect(names()).toEqual(["Dashboard", "Invoices", "Clients", "Payments", "Xero"]);
+    expect(within(nav).queryByText(/^Import|Activity|Audit|Reports/)).toBeNull();
+    const follow = within(nav).getByRole("button", { name: /^Follow-up/ });
+    expect(follow.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(follow);
+    expect(names()).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero"]);
+    expect(within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim())).toEqual(["Priority Queue"]);
+    // the account menu: the theme, Settings, the Activity log and Log out
+    fireEvent.click(q.getByRole("button", { name: /^Your account/ }));
+    const card = q.getByRole("dialog", { name: "Your account" });
+    expect(within(card).getByRole("group", { name: "Colour theme" })).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+    expect(within(card).getByRole("link", { name: "Activity log" }).getAttribute("href")).toBe("/settings/activity");
+    expect(within(card).getByRole("button", { name: "Log out" })).toBeTruthy();
     expect(await violations(one.container)).toEqual([]);
     one.unmount();
-    for (const [path, name] of [["/settings/business", "Settings"], ["/settings/integrations", "Settings"], ["/integrations/xero", "Xero"], ["/invoices/abc", "Invoices"], ["/payments", "Payments"], ["/payments/import", "Payments"], ["/", "Dashboard"]] as const) {
+    for (const [path, name] of [["/integrations/xero", "Xero"], ["/invoices/abc", "Invoices"], ["/payments", "Payments"], ["/payments/import", "Payments"], ["/", "Dashboard"], ["/settings/business", null]] as const) {
       const v = at(path);
-      const n = within(v.container).getByRole("complementary", { name: "Main navigation" });
-      expect(within(n).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim()), path).toEqual([name]);
+      const n = within(v.container).getByRole("navigation", { name: "Main navigation" });
+      expect(within(n).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim()), path).toEqual(name ? [name] : []);
       v.unmount();
     }
   });
@@ -376,9 +364,9 @@ describe("M1-T13 accessibility (axe-core)", () => {
     v.unmount();
   });
 
-  it("side menu on phones: hidden until the menu button opens it as a drawer; Esc closes it", async () => {
+  it("menu on phones and tablets: hidden until the menu button opens it as a drawer; Esc closes it", async () => {
     const mm = window.matchMedia;
-    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width: 767px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width: 1023px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
     try {
       const v = render(inShell(<p>page</p>));
       const q = within(v.container);
@@ -391,6 +379,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
       expect(within(drawer).getByRole("link", { name: /Priority Queue/ })).toBeTruthy();
       expect(within(drawer).getByRole("group", { name: "Colour theme" })).toBeTruthy();
       expect(within(drawer).getByRole("button", { name: "Log out" })).toBeTruthy();
+      expect(within(drawer).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+      expect(q.queryByRole("navigation", { name: "Main navigation" })).toBeNull(); // no top bar links
       expect(await violations(v.container)).toEqual([]);
       fireEvent.keyDown(window, { key: "Escape" });
       expect(q.queryByRole("dialog", { name: "Main navigation" })).toBeNull();

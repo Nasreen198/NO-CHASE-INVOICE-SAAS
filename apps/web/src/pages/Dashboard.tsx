@@ -99,9 +99,8 @@ const lateText = (days: number) => (days >= 90 ? "var(--color-on-c5)" : days >= 
 const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /**
- * Dashboard, redesign D77 (2026-12-04), keeping the D75/D76 order: the five key figures, owed by age, To do today and
- * Who to remind next, cash in and expected, then where the invoices stand, approvals waiting and recent activity, and the
- * daily check line. The date range (7 / 30 / 90 days, 6 months, this month) changes collected, reminders sent, cash in and activity;
+ * Dashboard, top-menu redesign (2026-12-09): the five key figures; To do today beside Owed by age; Who to remind next
+ * beside Approvals waiting; Cash in beside Expected; Invoice status beside Recent activity; then the daily check line. The date range (7 / 30 / 90 days, 6 months, this month) changes collected, reminders sent, cash in and activity;
  * money owed is always as of today. M8 (CHG-20): totals are converted into the home currency (approximate, daily rates)
  * with each currency's own amount under them; without usable rates it falls back to one currency at a time.
  */
@@ -257,11 +256,11 @@ export function Dashboard() {
   const waiting = drafts?.filter((d) => d.status === "draft" || d.status === "blocked") ?? null;
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-3">
       {/* the period for the figures that cover time; money owed is always as of today */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1">
-        <p className="text-[12px] text-muted">
-          {period ? <>Showing <b className="font-semibold text-ink">{rangeWords}</b> <span className="num">({short(period.from)} – {short(period.to)})</span>. Money owed is as of today.</> : <span className="inline-block w-64"><Skeleton className="h-3" /></span>}
+        <p className="num text-[12px] text-muted">
+          {period ? <><b className="font-semibold text-ink">{short(period.from)} – {short(period.to)}</b> · money owed as of today</> : <span className="inline-block w-48"><Skeleton className="h-3" /></span>}
         </p>
         <RangeSwitch value={range} onChange={setRange} label="Date range" />
       </div>
@@ -281,116 +280,54 @@ export function Dashboard() {
         </p>
       ) : null}
 
-      {/* Dashboard v3 (Nasreen, 2026-12-01): the five numbers first, in one row of equal boxes; each opens its page (D77) */}
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.25fr)_repeat(4,minmax(0,1fr))]">
-        {/* money owed: one compact midnight tile among the numbers (Nasreen, 2026-12-01) */}
+      {/* the five key figures; each opens its page (D77) */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-[minmax(0,1.25fr)_repeat(4,minmax(0,1fr))]">
+        {/* money owed: the one midnight tile among the numbers */}
         <Link to="/invoices?status=open" aria-labelledby="owed-title owed-value owed-note"
-          className="group col-span-2 flex min-h-[118px] flex-col rounded-[var(--radius-panel)] bg-side px-4 py-3.5 text-side-ink ring-1 ring-side-line transition-[box-shadow,transform] duration-150 hover:ring-side-gold/60 sm:col-span-1">
+          className="group col-span-2 flex min-h-[132px] flex-col rounded-[var(--radius-panel)] bg-side p-4 text-side-ink shadow-[0_14px_30px_-22px_rgba(10,16,32,0.9)] ring-1 ring-side-line transition-[box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:ring-side-gold/60 md:col-span-1">
           <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-            <h2 id="owed-title" className="flex items-center gap-2 text-[14px] font-semibold leading-tight text-side-ink"><span aria-hidden className="grid h-6 w-6 place-items-center rounded-lg bg-side-on text-side-gold"><Wallet size={13} /></span>Money owed ({cur})</h2>
-            <span className="whitespace-nowrap rounded-full bg-side-on px-2 py-0.5 text-[10.5px] font-semibold text-side-gold">As of today</span>
+            <h2 id="owed-title" className="flex items-center gap-2.5 text-[13.5px] font-semibold leading-tight text-side-ink"><span aria-hidden className="grid h-9 w-9 place-items-center rounded-xl bg-side-on text-side-gold"><Wallet size={16} /></span>Money owed ({cur})</h2>
+            <span className="whitespace-nowrap rounded-full bg-side-on px-2 py-0.5 text-[10.5px] font-semibold text-side-gold">Today</span>
           </span>
           {data ? (
-            <p id="owed-value" className={cn("num mt-1 font-semibold tracking-tight text-side-gold [overflow-wrap:anywhere]", fitSize(owedText))}>{owedText}</p>
-          ) : errors.outstanding ? <p id="owed-value" className="mt-1 text-[20px] font-semibold text-side-gold">–</p> : <span id="owed-value" className="mt-2 block"><Skeleton className="h-6 w-32 opacity-40" /><LoadingNote /></span>}
+            <p id="owed-value" className={cn("num mt-2 font-bold tracking-tight text-side-gold [overflow-wrap:anywhere]", fitSize(owedText))}>{owedText}</p>
+          ) : errors.outstanding ? <p id="owed-value" className="mt-2 text-[20px] font-semibold text-side-gold">–</p> : <span id="owed-value" className="mt-2 block"><Skeleton className="h-6 w-32 opacity-40" /><LoadingNote /></span>}
           <p id="owed-note" className="mt-auto pt-1 text-[11.5px] text-side-muted">
             {!data ? errors.outstanding ?? "" : !hasInvoices ? "No invoices yet" : `${homeTotal > 0n ? `${Math.round(overdueShare * 100)}% overdue · ` : ""}${plural(openInvoices, "open invoice")}${approx ? ", converted" : ""}`}
           </p>
         </Link>
-        <Kpi to="#cash-in-title" icon={<CircleDollarSign size={13} />} title={`Collected, ${rangeWords}`} tone="ok" loading={!overview && !errors.overview} dim={switching}
+        <Kpi to="#cash-in-title" icon={<CircleDollarSign size={16} />} title="Collected" tone="ok" loading={!overview && !errors.overview} dim={switching}
           value={overview ? `${recApprox}${fmt(receivedTotal)}` : "–"}
           delta={overview && previousTotal !== null ? <Delta change={change} previous={previousTotal} fmtPrev={fmt(previousTotal)} days={period?.days ?? 0} /> : null}
-          note={overview ? (hasReversal ? "after bounced payments" : `in ${cur}`) : errors.overview ?? ""}
+          note={overview ? (hasReversal ? `${rangeWords}, after bounced payments` : rangeWords) : errors.overview ?? ""}
           spark={overview && receivedTotal > 0n ? spark : undefined} />
-        <Kpi to="/invoices?view=promised" icon={<Hand size={13} />} title="Promised this week" loading={!overview && !errors.overview}
+        <Kpi to="/invoices?view=promised" icon={<Hand size={16} />} title="Promised this week" loading={!overview && !errors.overview}
           value={ci ? ciMoney(ci.promised_this_week_minor) : "–"}
-          note={ci ? (ci.promised_clients ? `${plural(ci.promised_clients, "client")} promised to pay in the next 7 days` : "No promises due in the next 7 days") : errors.overview ?? ""} />
-        <Kpi to="/approvals" icon={<MailCheck size={13} />} title="Reminders sent" loading={sentCount === null && !errors.recent} dim={switching}
+          note={ci ? (ci.promised_clients ? `${plural(ci.promised_clients, "client")}, next 7 days` : "None in the next 7 days") : errors.overview ?? ""} />
+        <Kpi to="/approvals" icon={<MailCheck size={16} />} title="Reminders sent" loading={sentCount === null && !errors.recent} dim={switching}
           value={sentCount !== null ? String(sentCount) : "–"}
-          note={sentCount !== null ? (sentCount ? `${sentCount === 1 ? "reminder" : "reminders"} sent to clients, ${rangeWords}` : `No reminders sent, ${rangeWords}`) : errors.recent ?? ""} />
-        <Kpi to="/invoices?view=overdue" icon={<Clock3 size={13} />} title="Average days late" loading={!overview && !errors.overview}
+          note={sentCount !== null ? rangeWords : errors.recent ?? ""} />
+        <Kpi to="/invoices?view=overdue" icon={<Clock3 size={16} />} title="Average days late" loading={!overview && !errors.overview}
           value={overview ? (overview.avg_days_late != null && overview.overdue_invoices ? plural(overview.avg_days_late, "day") : "–") : "–"}
-          note={overview ? (overview.overdue_invoices ? `across ${plural(overview.overdue_invoices, "overdue invoice")}, today` : "Nothing is overdue, so there's no average") : errors.overview ?? ""} />
+          note={overview ? (overview.overdue_invoices ? `${plural(overview.overdue_invoices, "overdue invoice")}` : "Nothing overdue") : errors.overview ?? ""} />
       </div>
 
-      {/* Owed by age (2026-12-08): the unpaid balance of open invoices by days past the due date; each group opens its invoices */}
-      {data && hasInvoices ? (
-        <Panel className="px-4 py-3.5">
-          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-            <div className="min-w-0 max-w-2xl">
-              <h2 id="age-title" className="text-[14px] font-semibold">Owed by age <span className="text-[12px] font-normal text-dim">· as of today</span></h2>
-              <p className="mt-0.5 text-[11.5px] leading-snug text-muted">What clients still owe on issued invoices (the unpaid balance, not the invoice total), grouped by how long ago the due date passed. Choose a group to see its invoices.</p>
-            </div>
-            <p className="shrink-0 sm:text-right">
-              <span className="block text-[11px] text-dim">Total outstanding, {conv && others ? `in ${home} (converted)` : cur}</span>
-              <b className="num text-[19px] font-semibold leading-tight">{owedText}</b>
-            </p>
-          </div>
-          {homeTotal > 0n ? (
-            <div className="mt-3 flex h-3 gap-px overflow-hidden rounded-full bg-track">
-              {tiles.filter((t) => t.minor > 0n).map((t) => (
-                <Link key={t.key} to={`/invoices?age=${t.key}`} tabIndex={-1} aria-hidden title={`${t.label}: ${approx}${formatMoney(t.minor.toString(), cur, figExp)}, ${plural(t.count, "invoice")}`}
-                  className="transition-opacity hover:opacity-80" style={{ width: `${Number((t.minor * 1000n) / homeTotal) / 10}%`, background: t.color }} />
-              ))}
-            </div>
-          ) : null}
-          <ul className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4" aria-labelledby="age-title">
-            {tiles.map((t) => {
-              const money = `${approx}${formatMoney(t.minor.toString(), cur, figExp)}`;
-              return (
-                <li key={t.key}>
-                  <Link to={`/invoices?age=${t.key}`} aria-describedby={`age-tip-${t.key}`}
-                    className="group relative flex h-full flex-col rounded-xl border border-edge bg-raised px-3 py-2.5 transition-[border-color,box-shadow] duration-150 hover:border-accent/60 hover:shadow-[0_8px_20px_-16px_rgba(10,16,32,0.6)] focus-visible:border-accent">
-                    <span className="flex items-center gap-1.5 text-[12.5px] font-semibold"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color }} />{t.label}</span>
-                    <span className="num mt-1 text-[16px] font-semibold leading-tight [overflow-wrap:anywhere]">{money}</span>
-                    <span className="mt-0.5 text-[11.5px] text-muted">{plural(t.count, "invoice")} · {share(t.minor)} of the total</span>
-                    <span className="mt-1 text-[11px] leading-snug text-dim">{t.meaning}</span>
-                    <span id={`age-tip-${t.key}`} role="tooltip"
-                      className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 hidden w-60 -translate-x-1/2 rounded-lg bg-ink px-3 py-2 text-[11.5px] leading-snug text-panel shadow-lg group-hover:block group-focus-visible:block">
-                      <b className="font-semibold">{t.label}:</b> {money} on {plural(t.count, "invoice")} ({share(t.minor)} of what's owed). {t.meaning}. Opens these invoices.
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-          {/* which currency the amounts are in, and how other currencies were treated */}
-          <div className="mt-2.5 text-[11px] text-dim">
-            {conv && others ? (
-              <>
-                <p>
-                  ≈ Amounts are in {home}. Invoices in other currencies are converted at Exchange Rate API rates of {long(conv.rates_as_of)}, for an overview only; each invoice is still owed in its own currency.
-                  {(() => { const left = [...new Set([...conv.not_converted, ...(recConv?.not_converted ?? [])])].sort(); return left.length ? ` Not converted (no rate), so not in these totals: ${left.join(", ")}.` : ""; })()}{" "}
-                  {/^https:\/\//.test(conv.source_url) ? <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">About the rates</a> : null}
-                </p>
-                <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Outstanding in each currency">
-                  {ownTotals.map((t) => <li key={t.currency} className="num rounded-md bg-card px-2 py-0.5 text-ink">{t.text}{t.converted ? "" : " (not converted)"}</li>)}
-                </ul>
-              </>
-            ) : !conv && (data?.currencies.length ?? 0) > 1 ? (
-              <p>Amounts are in {cur} only: other currencies are never added in without usable exchange rates. Choose another currency above to see its figures.</p>
-            ) : <p>Amounts are in {cur}.</p>}
-          </div>
-        </Panel>
-      ) : data && !hasInvoices ? null
-        : errors.outstanding ? <Panel className="px-4 py-3"><ErrorState message={`Couldn't load what's owed: ${errors.outstanding}`} onRetry={loadToday} /></Panel>
-        : <Panel className="px-4 py-3"><Skeleton className="h-3 w-40" /><Skeleton className="mt-3 h-3 w-full rounded-full" /><div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">{[0, 1, 2, 3].map((k) => <Skeleton key={k} className="h-[92px] rounded-xl" />)}</div></Panel>}
-
-      {/* what to do: each list keeps its own height */}
-      <div className="grid items-start gap-2.5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+      {/* today: what needs a person, beside what's owed by age */}
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         {/* To do today (D76): jobs only a person can do; reminders are in "Who to remind next" */}
-        <section aria-labelledby="needs-title" className="flex flex-col rounded-[var(--radius-panel)] bg-need p-4 shadow-[inset_0_0_0_1.5px_var(--color-need-line)]">
-          <div className="flex items-baseline justify-between gap-2">
-            <h2 id="needs-title" className="flex items-center gap-2 text-[14px] font-semibold"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />To do today</h2>
-            {needs ? <span className="num rounded-full bg-accent px-2 py-0.5 text-[11.5px] font-bold text-on-accent">{todo.length}</span> : null}
+        <section aria-labelledby="needs-title" className="flex flex-col self-start rounded-[var(--radius-panel)] bg-need p-5 shadow-[inset_0_0_0_1.5px_var(--color-need-line)]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="needs-title" className="flex items-center gap-2.5 text-[18px] font-bold tracking-tight">
+              <span aria-hidden className="grid h-9 w-9 place-items-center rounded-xl bg-accent text-on-accent"><Clock3 size={17} /></span>To do today
+            </h2>
+            {needs ? <span className="num rounded-full bg-accent px-2.5 py-0.5 text-[12px] font-bold text-on-accent">{todo.length}</span> : null}
           </div>
-          <p className="mt-0.5 text-[11.5px] text-muted">Jobs only you can do: check a payment, record a reply, make a call, decide on a missed promise.</p>
-          {errors.needs ? <div className="mt-2"><ErrorState message={`Couldn't load this list: ${errors.needs}`} onRetry={loadToday} /></div>
-            : !needs ? <div className="mt-2"><SkeletonRows rows={3} label="Loading what needs you today…" /></div>
+          {errors.needs ? <div className="mt-3"><ErrorState message={`Couldn't load this list: ${errors.needs}`} onRetry={loadToday} /></div>
+            : !needs ? <div className="mt-3"><SkeletonRows rows={3} label="Loading what needs you today…" /></div>
             : todo.length === 0 ? (
-              <p className="mt-2 flex items-center gap-2 rounded-lg bg-panel/60 px-3 py-2.5 text-[12.5px] text-muted"><CheckCircle2 size={16} className="shrink-0 text-ok" aria-hidden />{hasInvoices ? "Nothing unusual today." : "No invoices yet."}</p>
+              <p className="mt-3 flex items-center gap-2.5 rounded-xl bg-panel/70 px-3.5 py-3 text-[14px] font-semibold"><CheckCircle2 size={20} className="shrink-0 text-ok" aria-hidden />{hasInvoices ? "You're all caught up." : "No invoices yet."}</p>
             ) : (
-              <ul id="needs-list" className="mt-2 text-[12.5px]">
+              <ul id="needs-list" className="mt-3 text-[12.5px]">
                 {(allNeeds ? todo : todo.slice(0, 5)).map((i) => (
                   <li key={i.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-need-line py-2 first:border-t-0">
                     <span className="min-w-[150px] flex-1"><span className="block truncate font-semibold">{i.customer_name}</span><span className="block truncate text-[11.5px] text-muted">{i.invoice_number} · {i.status.label}</span></span>
@@ -405,21 +342,81 @@ export function Dashboard() {
             </button>
           ) : null}
           {readyClients ? (
-            <p className="mt-2 rounded-lg bg-panel px-3 py-2 text-[12px] text-muted">
-              <b className="text-ink">{readyClients} client{readyClients === 1 ? " is" : "s are"} ready for a reminder</b>: see <a href="#remind-title" className="text-accent2 underline">Who to remind next</a>.
-            </p>
+            <a href="#remind-title" className="mt-3 inline-flex items-center gap-1.5 self-start rounded-xl bg-ink px-3.5 py-2 text-[12.5px] font-semibold text-panel transition-opacity hover:opacity-90">
+              {readyClients} client{readyClients === 1 ? "" : "s"} ready to remind<ArrowRight size={13} aria-hidden />
+            </a>
           ) : null}
           {/* tasks for a person: escalations and client questions (FR-19, FR-17) */}
           <TaskList />
         </section>
+
+        {/* Owed by age (2026-12-08): the unpaid balance of open invoices by days past the due date; each group opens its invoices */}
+        {data && hasInvoices ? (
+          <Panel>
+            <div className="flex items-start justify-between gap-3">
+              <h2 id="age-title" className="text-[15px] font-semibold">Owed by age</h2>
+              <p className="text-right">
+                <b className="num block text-[19px] font-bold leading-tight">{owedText}</b>
+                <span className="block text-[11px] text-dim">Total outstanding, {conv && others ? `in ${home} (converted)` : cur}</span>
+              </p>
+            </div>
+            {homeTotal > 0n ? (
+              <div className="mt-3 flex h-3 gap-px overflow-hidden rounded-full bg-track">
+                {tiles.filter((t) => t.minor > 0n).map((t) => (
+                  <Link key={t.key} to={`/invoices?age=${t.key}`} tabIndex={-1} aria-hidden title={`${t.label}: ${approx}${formatMoney(t.minor.toString(), cur, figExp)}, ${plural(t.count, "invoice")}`}
+                    className="transition-opacity hover:opacity-80" style={{ width: `${Number((t.minor * 1000n) / homeTotal) / 10}%`, background: t.color }} />
+                ))}
+              </div>
+            ) : null}
+            <ul className="mt-3 flex flex-col gap-1" aria-labelledby="age-title">
+              {tiles.map((t) => {
+                const money = `${approx}${formatMoney(t.minor.toString(), cur, figExp)}`;
+                return (
+                  <li key={t.key}>
+                    <Link to={`/invoices?age=${t.key}`} aria-describedby={`age-tip-${t.key}`}
+                      className="group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-card">
+                      <span className="flex items-center gap-2 text-[12.5px] font-semibold"><span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color }} />{t.label}</span>
+                      <span className="num text-right text-[13px] font-semibold">{money}</span>
+                      <span className="col-span-2 pl-[18px] text-[11px] text-muted">{plural(t.count, "invoice")} · {share(t.minor)} of the total</span>
+                      <span id={`age-tip-${t.key}`} role="tooltip"
+                        className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 hidden w-60 -translate-x-1/2 rounded-lg bg-ink px-3 py-2 text-[11.5px] leading-snug text-panel shadow-lg group-hover:block group-focus-visible:block">
+                        {t.meaning}. Opens these invoices.
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+            {/* which currency the amounts are in, and how other currencies were treated */}
+            {conv && others ? (
+              <div className="mt-2 text-[11px] text-dim">
+                <p>
+                  ≈ Invoices in other currencies are converted at Exchange Rate API rates of {long(conv.rates_as_of)}.
+                  {(() => { const left = [...new Set([...conv.not_converted, ...(recConv?.not_converted ?? [])])].sort(); return left.length ? ` Not converted (no rate), so not in these totals: ${left.join(", ")}.` : ""; })()}{" "}
+                  {/^https:\/\//.test(conv.source_url) ? <a href={conv.source_url} target="_blank" rel="noreferrer" className="underline">About the rates</a> : null}
+                </p>
+                <ul className="mt-1.5 flex flex-wrap gap-1.5" aria-label="Outstanding in each currency">
+                  {ownTotals.map((t) => <li key={t.currency} className="num rounded-md bg-card px-2 py-0.5 text-ink">{t.text}{t.converted ? "" : " (not converted)"}</li>)}
+                </ul>
+              </div>
+            ) : !conv && (data?.currencies.length ?? 0) > 1 ? (
+              <p className="mt-2 text-[11px] text-dim">{cur} only. Pick another currency above to see its figures.</p>
+            ) : null}
+          </Panel>
+        ) : data && !hasInvoices ? null
+          : errors.outstanding ? <Panel><ErrorState message={`Couldn't load what's owed: ${errors.outstanding}`} onRetry={loadToday} /></Panel>
+          : <Panel><Skeleton className="h-3 w-40" /><Skeleton className="mt-3 h-3 w-full rounded-full" /><div className="mt-3 flex flex-col gap-2">{[0, 1, 2, 3].map((k) => <Skeleton key={k} className="h-9 rounded-xl" />)}</div></Panel>}
+      </div>
+
+      {/* who to remind, beside the drafts waiting for approval */}
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
         {/* Who to remind next (D76): clients in order; NoChase drafts the email, you approve it */}
         <Panel>
           <PanelTitle id="remind-title" aside={<Link to="/priority" className="text-accent2 underline">See all</Link>}>Who to remind next</PanelTitle>
-          <p className="-mt-1 mb-1 text-[11.5px] text-muted">Biggest and oldest first. Remind drafts the email; you approve it before it's sent.</p>
           {errors.priority ? <ErrorState message={`Couldn't load the list: ${errors.priority}`} onRetry={loadToday} /> : null}
           {remindError ? <p role="alert" className="text-[12px] font-semibold text-accent2">{remindError}</p> : null}
           {!priority && !errors.priority ? <SkeletonRows rows={4} label="Loading who to remind next…" /> : null}
-          {priority && !priority.length ? <EmptyState icon={<CheckCircle2 size={18} />} title="Nobody needs a reminder right now">Clients appear here when an invoice is overdue and ready to chase.</EmptyState> : null}
+          {priority && !priority.length ? <EmptyState icon={<CheckCircle2 size={18} />} title="Nobody needs a reminder right now" /> : null}
           <ol className="flex flex-col">
             {priority?.slice(0, 5).map((c) => {
               const late = Math.max(0, ...c.invoices.map((i) => i.days_late));
@@ -428,38 +425,64 @@ export function Dashboard() {
                 return formatMoney(sumMinor(inv.map((i) => i.balance_minor)).toString(), cu, inv[0]!.exponent);
               });
               return (
-                <li key={c.customer_id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line py-2.5 first:border-t-0">
-                  <span className="num grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-bold" style={{ background: lateColor(late), color: lateText(late) }}>{c.rank}</span>
+                <li key={c.customer_id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border-t border-line px-1 py-2.5 transition-colors first:border-t-0 hover:bg-raised">
+                  <span className="num grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11.5px] font-bold" style={{ background: lateColor(late), color: lateText(late) }}>{c.rank}</span>
                   <Link to={`/clients/${c.customer_id}`} className="min-w-[120px] flex-1 rounded-md hover:text-accent2">
-                    <span className="block truncate text-[12.5px] font-semibold">{c.customer_name}</span>
-                    <span className="block truncate text-[11.5px] text-muted"><span className="num font-semibold text-due">{totals.join(" + ")}</span> · {late} day{late === 1 ? "" : "s"} late</span>
+                    <span className="block truncate text-[13px] font-semibold">{c.customer_name}</span>
+                    <span className="block truncate text-[11.5px] text-muted">{late} day{late === 1 ? "" : "s"} late</span>
                   </Link>
+                  <span className="num shrink-0 text-[13px] font-semibold text-due">{totals.join(" + ")}</span>
                   {c.draft_id ? (
-                    <Link to={`/approvals/${c.draft_id}`} className="rounded-lg border border-edge px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors hover:bg-card">Review reminder</Link>
+                    <Link to={`/approvals/${c.draft_id}`} className="min-w-[84px] rounded-lg border border-edge px-3 py-1.5 text-center text-[12px] font-semibold transition-colors hover:bg-card">Review</Link>
                   ) : canRemind ? (
                     <button type="button" disabled={reminding !== null} onClick={() => void remind(c.customer_id)}
-                      className="rounded-lg bg-ink px-2.5 py-1.5 text-[11.5px] font-semibold text-panel transition-opacity hover:opacity-90 disabled:opacity-60">{reminding === c.customer_id ? "Drafting…" : "Remind"}</button>
+                      className="min-w-[84px] rounded-lg bg-ink px-3 py-1.5 text-[12px] font-semibold text-panel transition-opacity hover:opacity-90 disabled:opacity-60">{reminding === c.customer_id ? "Drafting…" : "Remind"}</button>
                   ) : null}
                 </li>
               );
             })}
           </ol>
         </Panel>
+        <Panel>
+          <PanelTitle aside={<Link to="/approvals" className="text-accent2 underline">Approvals</Link>}>Approvals waiting</PanelTitle>
+          {errors.drafts ? <ErrorState message={`Couldn't load drafts: ${errors.drafts}`} onRetry={loadToday} />
+            : !waiting ? <SkeletonRows rows={3} label="Loading drafts…" />
+            : waiting.length === 0 ? <EmptyState icon={<MailCheck size={18} />} title="Nothing waiting for approval" />
+            : (
+              <>
+                <p className="-mt-1 mb-1 text-[11.5px] text-muted">
+                  <b className="num text-ink">{waiting.filter((d) => d.status === "draft").length}</b> ready
+                  {waiting.some((d) => d.status === "blocked") ? <> · <b className="num text-accent2">{waiting.filter((d) => d.status === "blocked").length}</b> need fixing</> : null}
+                </p>
+                <ul className="flex flex-col">
+                  {waiting.slice(0, 4).map((d) => (
+                    <li key={d.id} className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
+                      <span aria-hidden className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-full", d.status === "blocked" ? "bg-accent/15 text-accent2" : "bg-card2 text-ink")}>
+                        {d.status === "blocked" ? <ShieldAlert size={14} /> : <MailCheck size={14} />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[12.5px] font-semibold">{d.customer_name}</span>
+                        <span className="block truncate text-[11.5px] text-muted">{d.status === "blocked" ? `Needs fixing: ${d.block_reason ?? "a check failed"}` : d.template_label}</span>
+                      </span>
+                      <Link to={`/approvals/${d.id}`} className="shrink-0 rounded-lg border border-edge px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors hover:bg-card">
+                        {d.status === "blocked" ? "Fix" : "Review"}<span className="sr-only"> the reminder to {d.customer_name}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                {waiting.length > 4 ? <Link to="/approvals" className="mt-1 inline-block text-[12px] font-semibold text-accent2 underline">{waiting.length - 4} more</Link> : null}
+              </>
+            )}
+        </Panel>
       </div>
 
       {/* cash in: collected in the chosen period, and expected in the next 4 weeks */}
-      <div className="grid items-start gap-2.5 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <Panel className={cn("transition-opacity", switching && "opacity-60")}>
-          <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <PanelTitle id="cash-in-title" aside={period ? <Link to={`/payments?from=${period.from}&to=${period.to}`} className="text-accent2 underline">See these payments</Link> : undefined}>Cash in</PanelTitle>
-              <p className="-mt-2 text-[11.5px] text-muted">
-                {overview ? <>Collected, {rangeWords}: <b className="num font-semibold text-ok">{recApprox}{fmt(receivedTotal)}</b>{hasReversal ? " (after bounced payments)" : ""}</> : "Collected in the chosen period, and what's expected next."}
-              </p>
-            </div>
-            {/* the same period as the page (one setting): changing it here changes every figure that covers time */}
-            <RangeSwitch value={range} onChange={setRange} label="Cash in period" compact />
-          </div>
+          <PanelTitle id="cash-in-title" aside={period ? <Link to={`/payments?from=${period.from}&to=${period.to}`} className="text-accent2 underline">See payments</Link> : undefined}>Cash in</PanelTitle>
+          {overview ? (
+            <p className="-mt-2 mb-2 text-[12px] text-muted"><b className="num text-[15px] font-bold text-ok">{recApprox}{fmt(receivedTotal)}</b> {rangeWords}{hasReversal ? ", after bounced payments" : ""}</p>
+          ) : null}
           {errors.overview ? <ErrorState message={`Couldn't load payments: ${errors.overview}`} onRetry={() => loadRange(range)} /> : null}
           {!overview && !errors.overview ? <><LoadingNote>Loading payments…</LoadingNote><SkeletonChart height={190} /></> : null}
           {overview ? (
@@ -467,7 +490,7 @@ export function Dashboard() {
               <>
                 <Wave points={points} label={`${cur} collected, ${rangeWords}: ${fmt(receivedTotal)} in total`} />
                 <details className="mt-1 text-[12px] text-muted">
-                  <summary className="cursor-pointer select-none text-[11px] underline">Payment days as a list</summary>
+                  <summary className="cursor-pointer select-none text-[11px] underline">As a list</summary>
                   <div className="overflow-x-auto">
                     <table className="num mt-1 w-full max-w-md text-left">
                       <caption className="sr-only">{cur} payments by day, {rangeWords}</caption>
@@ -481,7 +504,7 @@ export function Dashboard() {
                   </div>
                 </details>
               </>
-            ) : <div className="grid h-[190px] place-items-center"><EmptyState icon={<CircleDollarSign size={18} />} title={`No payments, ${rangeWords}`}>Payments you record or import show up here day by day.</EmptyState></div>
+            ) : <div className="grid h-[190px] place-items-center"><EmptyState icon={<CircleDollarSign size={18} />} title={`No payments, ${rangeWords}`} /></div>
           ) : null}
         </Panel>
         <Panel>
@@ -503,10 +526,10 @@ export function Dashboard() {
                       <li key={w.from} className="min-w-0">
                         {/* each week opens the promises and invoices it's made of (2026-12-08) */}
                         <button type="button" aria-pressed={week === k} aria-controls="expected-items" title={tip} onClick={() => setWeek(week === k ? null : k)}
-                          className={cn("flex w-full min-w-0 flex-col items-center gap-1 rounded-lg p-1 transition-colors hover:bg-card", week === k && "bg-card ring-1 ring-accent/60")}>
-                          <span className="flex h-[88px] w-full max-w-[52px] flex-col justify-end gap-0.5 rounded-md bg-track/50 p-0.5" aria-hidden>
-                            <span className="block w-full rounded-sm bg-accent transition-[height] duration-300" style={{ height: h(pr) }} />
-                            <span className="block w-full rounded-sm bg-grey transition-[height] duration-300" style={{ height: h(du) }} />
+                          className={cn("flex w-full min-w-0 flex-col items-center gap-1 rounded-xl p-1 transition-colors hover:bg-card", week === k && "bg-card ring-1 ring-accent/60")}>
+                          <span className="flex h-[88px] w-full max-w-[52px] flex-col justify-end gap-0.5 rounded-lg bg-track/50 p-0.5" aria-hidden>
+                            <span className="block w-full rounded-md bg-accent transition-[height] duration-300" style={{ height: h(pr) }} />
+                            <span className="block w-full rounded-md bg-grey transition-[height] duration-300" style={{ height: h(du) }} />
                           </span>
                           <span className="num w-full truncate text-center text-[11px] font-semibold">{tot > 0n ? ciMoney(tot) : "–"}</span>
                           <span className="text-[10.5px] text-dim">{words}</span>
@@ -517,13 +540,13 @@ export function Dashboard() {
                   })}
                 </ul>
                 <div id="expected-items" className="mt-2 border-t border-line pt-2 text-[12px]">
-                  {week === null ? <p className="text-[11px] text-dim">Choose a week to see the promises and invoices in it.</p> : (() => {
+                  {week === null ? <p className="text-[11px] text-dim">Pick a week to see what's in it.</p> : (() => {
                     const w = ci.weeks[week]!;
                     const list = w.items ?? [];
                     return (
                       <>
                         <h3 className="mb-1 text-[12px] font-semibold">{week === 0 ? "This week" : `Week from ${short(w.from)}`} <span className="font-normal text-dim">({plural(list.length, "item")})</span></h3>
-                        {list.length === 0 ? <p className="text-muted">Nothing promised or falling due that week.</p> : (
+                        {list.length === 0 ? <p className="text-muted">Nothing that week.</p> : (
                           <ul>
                             {list.map((i) => (
                               <li key={`${i.kind}${i.invoice_id}${i.on}`} className="flex items-center gap-2 border-t border-line py-1.5 first:border-t-0">
@@ -546,8 +569,8 @@ export function Dashboard() {
         </Panel>
       </div>
 
-      {/* where the invoices stand and approvals waiting, then recent activity (D77; Insights removed 2026-12-08) */}
-      <div className="grid items-start gap-2.5 md:grid-cols-2">
+      {/* where the invoices stand, beside recent activity (D77; Insights removed 2026-12-08) */}
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
         <Panel>
           <PanelTitle aside={<Link to="/invoices" className="text-accent2 underline">All invoices</Link>}>Invoice status</PanelTitle>
           {errors.overview ? <ErrorState message={`Couldn't load this: ${errors.overview}`} onRetry={() => loadRange(range)} />
@@ -556,46 +579,12 @@ export function Dashboard() {
               <>
                 <Donut label="Invoices by status, today" unit="invoices" selected={group} onSelect={(g) => setGroup(group === g ? null : (g as StatusGroup))}
                   slices={GROUPS.map(([key, label, color]) => ({ key, label, color, value: overview.status_counts[key] ?? 0 }))} />
-                {group ? <StatusList group={group} items={overview.status_items[group] ?? []} count={overview.status_counts[group] ?? 0} /> : (
-                  <p className="mt-2 text-[11px] text-dim">Choose a status to see its invoices. Counts are as of today.</p>
-                )}
+                {group ? <StatusList group={group} items={overview.status_items[group] ?? []} count={overview.status_counts[group] ?? 0} /> : null}
               </>
             )}
         </Panel>
-        <Panel>
-          <PanelTitle aside={<Link to="/approvals" className="text-accent2 underline">Approvals</Link>}>Approvals waiting</PanelTitle>
-          {errors.drafts ? <ErrorState message={`Couldn't load drafts: ${errors.drafts}`} onRetry={loadToday} />
-            : !waiting ? <SkeletonRows rows={3} label="Loading drafts…" />
-            : waiting.length === 0 ? <EmptyState icon={<MailCheck size={18} />} title="Nothing waiting for approval">Reminder drafts appear here; nothing is sent until someone approves it.</EmptyState>
-            : (
-              <>
-                <p className="-mt-1 mb-1 text-[11.5px] text-muted">
-                  <b className="num text-ink">{waiting.filter((d) => d.status === "draft").length}</b> ready to approve
-                  {waiting.some((d) => d.status === "blocked") ? <> · <b className="num text-accent2">{waiting.filter((d) => d.status === "blocked").length}</b> need fixing</> : null}
-                </p>
-                <ul className="flex flex-col">
-                  {waiting.slice(0, 4).map((d) => (
-                    <li key={d.id} className="flex items-center gap-3 border-t border-line py-2.5 first:border-t-0">
-                      <span aria-hidden className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-full", d.status === "blocked" ? "bg-accent/15 text-accent2" : "bg-card2 text-ink")}>
-                        {d.status === "blocked" ? <ShieldAlert size={14} /> : <MailCheck size={14} />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[12.5px] font-semibold">{d.customer_name}</span>
-                        <span className="block truncate text-[11.5px] text-muted">{d.status === "blocked" ? `Needs fixing: ${d.block_reason ?? "a check failed"}` : d.template_label}</span>
-                      </span>
-                      <Link to={`/approvals/${d.id}`} className="shrink-0 rounded-lg border border-edge px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors hover:bg-card">
-                        {d.status === "blocked" ? "Fix" : "Review"}<span className="sr-only"> the reminder to {d.customer_name}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                {waiting.length > 4 ? <Link to="/approvals" className="mt-1 inline-block text-[12px] font-semibold text-accent2 underline">{waiting.length - 4} more</Link> : null}
-              </>
-            )}
-        </Panel>
+        <RecentActivity recent={recent} error={errors.recent} today={today} rangeWords={rangeWords} dim={switching} onRetry={() => loadRange(range)} />
       </div>
-
-      <RecentActivity recent={recent} error={errors.recent} today={today} rangeWords={rangeWords} dim={switching} onRetry={() => loadRange(range)} />
 
       <DailyCheckLine activity={activity} />
     </div>
@@ -603,8 +592,8 @@ export function Dashboard() {
 }
 
 /** Amounts are never cut off: long ones get a smaller size (Nasreen, 2026-12-01). */
-const fitSize = (v: string) => (v.length > 16 ? "text-[14px] xl:text-[16px] leading-tight" : v.length > 12 ? "text-[16px] xl:text-[19px] leading-tight"
-  : v.length > 9 ? "text-[18px] xl:text-[22px] leading-tight" : "text-[22px] xl:text-[26px] leading-tight");
+const fitSize = (v: string) => (v.length > 16 ? "text-[15px] xl:text-[17px] leading-tight" : v.length > 12 ? "text-[17px] xl:text-[20px] leading-tight"
+  : v.length > 9 ? "text-[20px] xl:text-[23px] leading-tight" : "text-[24px] xl:text-[28px] leading-tight");
 
 /** One key figure (dashboard v2), as a link to its page (D77). Keeps its height while loading. */
 function Kpi({ to, icon, title, value, note, tone, loading, dim, delta, spark }: { to: string; icon: ReactNode; title: string; value: string; note: string; tone?: "ok"; loading?: boolean; dim?: boolean; delta?: ReactNode; spark?: number[] }) {
@@ -618,16 +607,16 @@ function Kpi({ to, icon, title, value, note, tone, loading, dim, delta, spark }:
     el.focus({ preventScroll: true });
   } : undefined;
   return (
-    <Link to={to} onClick={jump} className={cn("group flex min-h-[118px] flex-col rounded-[var(--radius-panel)] border border-edge bg-panel px-4 py-3.5 transition-[border-color,box-shadow,opacity] duration-150 hover:border-accent/60 hover:shadow-[0_8px_20px_-16px_rgba(10,16,32,0.6)]", dim && "opacity-60")}>
+    <Link to={to} onClick={jump} className={cn("group flex min-h-[132px] flex-col rounded-[var(--radius-panel)] border border-edge bg-panel p-4 transition-[border-color,box-shadow,opacity,transform] duration-150 hover:-translate-y-0.5 hover:border-accent/60 hover:shadow-[0_12px_24px_-18px_rgba(10,16,32,0.6)]", dim && "opacity-60")}>
       <span className="flex items-start justify-between gap-2">
-        <span className="flex min-w-0 flex-col items-start gap-1.5 text-[14px] font-semibold leading-tight text-ink sm:flex-row sm:items-center sm:gap-2"><span aria-hidden className={cn("grid h-6 w-6 shrink-0 place-items-center rounded-lg", tone === "ok" ? "bg-ok/12 text-ok" : "bg-card2 text-accent2")}>{icon}</span>{title}</span>
+        <span className="flex min-w-0 items-center gap-2.5 text-[13.5px] font-semibold leading-tight text-ink"><span aria-hidden className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl", tone === "ok" ? "bg-ok/12 text-ok" : "bg-need text-accent2")}>{icon}</span>{title}</span>
         <ArrowUpRight size={14} aria-hidden className="mt-0.5 shrink-0 text-dim opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
       </span>
       {loading ? (
         <span className="mt-2 flex flex-col gap-2"><LoadingNote>{`Loading ${title.toLowerCase()}…`}</LoadingNote><Skeleton className="h-6 w-28" /><Skeleton className="h-2.5 w-20" /></span>
       ) : (
         <>
-          <span className={cn("num mt-1 font-semibold tracking-tight [overflow-wrap:anywhere]", fitSize(value), tone === "ok" && "text-ok")}>{value}</span>
+          <span className={cn("num mt-2 font-bold tracking-tight [overflow-wrap:anywhere]", fitSize(value), tone === "ok" && "text-ok")}>{value}</span>
           {delta}
           <span className="mt-auto flex items-end justify-between gap-2 pt-0.5">
             <span className="text-[11.5px] leading-snug text-muted">{note}</span>
@@ -639,13 +628,13 @@ function Kpi({ to, icon, title, value, note, tone, loading, dim, delta, spark }:
   );
 }
 
-/** The period buttons (on the page and in Cash in): one setting, so both always agree. */
-function RangeSwitch({ value, onChange, label, compact }: { value: RangeKey; onChange: (k: RangeKey) => void; label: string; compact?: boolean }) {
+/** The period buttons: one setting for every figure that covers time. */
+function RangeSwitch({ value, onChange, label }: { value: RangeKey; onChange: (k: RangeKey) => void; label: string }) {
   return (
-    <div role="group" aria-label={label} className={cn("grid shrink-0 grid-cols-5 rounded-xl border border-edge p-0.5 max-sm:w-full sm:flex", compact ? "bg-card text-[11.5px]" : "bg-panel text-[12px]")}>
+    <div role="group" aria-label={label} className="grid shrink-0 grid-cols-5 gap-0.5 rounded-xl border border-edge bg-panel p-1 text-[12px] max-sm:w-full sm:flex">
       {RANGES.map(([k, words]) => (
         <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}
-          className={cn("min-h-8 rounded-[10px] px-1 py-1 leading-tight transition-colors", compact ? "sm:px-2" : "sm:px-3", value === k ? "bg-ink font-semibold text-panel" : "text-muted hover:bg-card2 hover:text-ink")}>{words}</button>
+          className={cn("min-h-8 rounded-[10px] px-1 py-1 leading-tight transition-colors sm:px-3", value === k ? "bg-ink font-semibold text-panel" : "text-muted hover:bg-card2 hover:text-ink")}>{words}</button>
       ))}
     </div>
   );
@@ -721,7 +710,7 @@ function RecentActivity({ recent, error, today, rangeWords, dim, onRetry }: { re
       <PanelTitle aside={<Link to="/settings/activity" className="text-accent2 underline">Activity log</Link>}>Recent activity</PanelTitle>
       {error ? <ErrorState message={`Couldn't load recent activity: ${error}`} onRetry={onRetry} />
         : !feed ? <SkeletonRows rows={4} label="Loading recent activity…" />
-        : feed.length === 0 ? <EmptyState icon={<Clock3 size={18} />} title={`Nothing happened, ${rangeWords}`}>Payments, holds, promises and approvals show up here as they happen.</EmptyState>
+        : feed.length === 0 ? <EmptyState icon={<Clock3 size={18} />} title={`Nothing happened, ${rangeWords}`} />
         : (
           <ul className="grid gap-x-6 md:grid-cols-2">
             {feed.map((f) => (

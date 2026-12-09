@@ -13,7 +13,7 @@ import { useRefresh } from "./Activity";
 import { chime, newSinceLastCheck, unlockOnFirstGesture } from "../lib/sound";
 
 /** Closes a small menu on a click outside, on Esc and when the page changes. */
-function usePopover() {
+export function usePopover() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
@@ -124,13 +124,13 @@ export function CommandSearch() {
   return (
     <>
       <button type="button" onClick={show} aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
-        className="flex h-[34px] min-w-[34px] items-center justify-center gap-2 rounded-xl border border-edge bg-card px-2 lg:justify-start lg:px-2.5 text-[12.5px] text-muted transition-colors hover:border-muted hover:text-ink lg:w-[240px] xl:w-[300px]">
+        className="flex h-9 min-w-9 items-center justify-center gap-2 rounded-xl border border-side-line bg-side2 px-2 text-[12.5px] text-side-muted transition-colors hover:border-side-muted hover:text-side-ink xl:w-[240px] xl:justify-start xl:px-2.5 2xl:w-[280px]">
         <Search size={15} aria-hidden className="shrink-0" />
-        <span className="hidden truncate lg:inline">Search invoices, clients…</span><span className="sr-only lg:hidden">Search invoices and clients</span>
-        <kbd className="ml-auto hidden shrink-0 whitespace-nowrap rounded-md border border-edge bg-panel px-1.5 py-px font-sans text-[10.5px] text-dim lg:inline">{mac ? "⌘" : "Ctrl"} K</kbd>
+        <span className="hidden truncate xl:inline">Search…</span><span className="sr-only">Search invoices and clients</span>
+        <kbd className="ml-auto hidden shrink-0 whitespace-nowrap rounded-md border border-side-line px-1.5 py-px font-sans text-[10.5px] text-side-muted xl:inline">{mac ? "⌘" : "Ctrl"} K</kbd>
       </button>
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-3 pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+        <div className="nc-pop fixed inset-0 z-50 flex items-start justify-center bg-black/45 px-3 pt-[12vh] text-ink" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
           <div role="dialog" aria-modal="true" aria-label="Search invoices, clients and pages" className="w-full max-w-[560px] overflow-hidden rounded-[var(--radius-panel)] border border-edge bg-panel shadow-2xl">
             <div className="nc-search-row flex items-center gap-2.5 border-b-2 border-line px-3.5">
               <Search size={16} aria-hidden className="shrink-0 text-dim" />
@@ -267,12 +267,12 @@ export function Notifications() {
     <div ref={box} className="sm:relative">
       <button type="button" onClick={() => setOpen(!open)} aria-haspopup="dialog" aria-expanded={open}
         aria-label={loading ? "Things waiting for you" : `${n} thing${n === 1 ? "" : "s"} waiting for you`}
-        className="relative grid h-[34px] w-[34px] place-items-center rounded-xl border border-edge text-muted transition-colors hover:border-muted hover:text-ink">
+        className="relative grid h-9 w-9 place-items-center rounded-xl border border-side-line text-side-muted transition-colors hover:border-side-muted hover:bg-side2 hover:text-side-ink">
         <Bell size={16} aria-hidden />
-        {n > 0 ? <span aria-hidden className="num absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[10.5px] font-bold text-on-accent ring-2 ring-panel">{n > 99 ? "99+" : n}</span> : null}
+        {n > 0 ? <span aria-hidden className="num absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[10.5px] font-bold text-on-accent ring-2 ring-side">{n > 99 ? "99+" : n}</span> : null}
       </button>
       {open ? (
-        <div role="dialog" aria-label="Waiting for you" className="absolute inset-x-0 top-full z-30 mt-1.5 sm:inset-x-auto sm:right-0 sm:top-[42px] sm:mt-0 sm:w-[340px] rounded-[var(--radius-panel)] border border-edge bg-panel shadow-xl">
+        <div role="dialog" aria-label="Waiting for you" className="nc-pop absolute inset-x-2 top-full z-40 mt-1.5 rounded-[var(--radius-panel)] border border-edge bg-panel text-ink shadow-xl sm:inset-x-auto sm:right-0 sm:top-[46px] sm:mt-0 sm:w-[340px]">
           <p className="border-b border-line px-3.5 py-2.5 text-[13px] font-semibold">Waiting for you</p>
           {failed ? <p className="px-3.5 pt-2 text-[12px] text-accent2">Some of this couldn't load. <button type="button" className="underline" onClick={quiet}>Try again</button></p> : null}
           <div className="max-h-[min(460px,70vh)] overflow-y-auto">
@@ -318,15 +318,15 @@ export function CreateMenu() {
   const menuId = useId();
   return (
     <div ref={box} className="relative flex">
-      <Link to="/invoices/new" className="inline-flex items-center gap-1.5 rounded-l-xl bg-accent px-3 py-2 text-[12.5px] font-semibold text-on-accent transition-[filter] duration-150 hover:brightness-105">
-        <FilePlus2 size={15} aria-hidden /><span className="hidden sm:inline">New invoice</span><span className="sr-only sm:hidden">New invoice</span>
+      <Link to="/invoices/new" className="inline-flex h-9 items-center gap-1.5 rounded-l-xl bg-accent px-2.5 text-[12.5px] font-semibold sm:px-3 text-on-accent transition-[filter] duration-150 hover:brightness-105">
+        <FilePlus2 size={15} aria-hidden /><span className="hidden md:inline">New invoice</span><span className="sr-only md:hidden">New invoice</span>
       </Link>
       <button type="button" aria-haspopup="menu" aria-expanded={open} aria-controls={menuId} aria-label="More ways to add invoices and payments" onClick={() => setOpen(!open)}
         className="grid w-8 place-items-center rounded-r-xl border-l border-on-accent/20 bg-accent text-on-accent transition-[filter] duration-150 hover:brightness-105">
         <ChevronDown size={15} aria-hidden />
       </button>
       {open ? (
-        <ul id={menuId} role="menu" className="absolute right-0 top-[42px] z-30 w-56 rounded-[var(--radius-panel)] border border-edge bg-panel p-1.5 shadow-xl">
+        <ul id={menuId} role="menu" className="nc-pop absolute right-0 top-[46px] z-40 w-56 rounded-[var(--radius-panel)] border border-edge bg-panel p-1.5 text-ink shadow-xl">
           {[["/invoices/new", "New invoice", <FilePlus2 size={15} />], ["/import", "Import invoices (CSV)", <Upload size={15} />], ["/payments/import", "Import payments (CSV)", <CreditCard size={15} />]].map(([to, label, icon]) => (
             <li key={to as string} role="none"><Link role="menuitem" to={to as string} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[12.5px] hover:bg-card2">{icon}{label}</Link></li>
           ))}

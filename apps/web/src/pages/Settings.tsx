@@ -7,7 +7,6 @@ import { supabase } from "../lib/supabase";
 import { api, ApiError, type Settings as S } from "../lib/api";
 import { useAuth } from "../auth/AuthProvider";
 import { currencies, timeZones } from "../lib/locale";
-import { NAV_EVENT, navFolded, setNavFolded } from "../lib/nav";
 import { previewSound, setSoundOn, SOUND_EVENT, soundOn } from "../lib/sound";
 import { cn } from "../lib/cn";
 import { Team } from "./Team";
@@ -167,7 +166,6 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
         {/* D74 (Nasreen, 2026-12-01): one form for the business using NoChase: you, the company, its contact number,
             and the services it sells. Clients' details are on their own pages. */}
         <PanelTitle aside={roleNote}>Business profile</PanelTitle>
-        <p className="-mt-1 mb-4 max-w-2xl text-[12.5px] text-muted">Your own business, the one sending the invoices. Your clients' details are on each client's page.</p>
         <form onSubmit={(e) => void submit(e)} className="grid gap-4 lg:grid-cols-2">
           <Field label="Your name" htmlFor="pname" hint="Used in the greeting and the account menu. Only you can change it.">
             <Input id="pname" maxLength={80} autoComplete="name" value={personNameDraft} onChange={(e) => { setPersonNameDraft(e.target.value); setSaved(false); }} />
@@ -247,7 +245,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
     return (
       <Panel>
         <PanelTitle aside={roleNote}>Reminder rules</PanelTitle>
-        <p className="mb-4 text-[12px] text-muted">These numbers decide when NoChase may prepare a reminder. Every reminder still needs a person's approval.</p>
+        <p className="mb-4 text-[12px] text-muted">Every reminder still needs approval.</p>
         <form onSubmit={submit} className="grid gap-4 lg:grid-cols-2">
           {NUMBERS.map((n) => (
             <Field key={n.key} label={n.label} htmlFor={n.key} hint={`${n.hint} (${n.min}–${n.max})`}>
@@ -300,25 +298,13 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
 }
 
 /** Your own name (shown on the account card). Saved on your sign-in account, not on the business. */
-/** Theme and menu: remembered in this browser only. */
+/** Theme and sound: remembered in this browser only. */
 function Appearance() {
-  const [folded, setFolded] = useState(() => navFolded());
-  useEffect(() => {
-    const on = (e: Event) => setFolded(Boolean((e as CustomEvent<boolean>).detail));
-    window.addEventListener(NAV_EVENT, on);
-    return () => window.removeEventListener(NAV_EVENT, on);
-  }, []);
   return (
     <Panel>
       <PanelTitle aside="This browser only">Appearance</PanelTitle>
       <div className="flex flex-col gap-5">
-        <Row title="Theme" text="Light or dark. Both use the midnight blue and gold colours."><ThemeSwitch /></Row>
-        <Row title="Side menu" text="Fold the menu to icons for more room; hover an icon to see its name. On phones the menu opens from the menu button at the top.">
-          <label className="flex min-h-11 items-center gap-2.5 text-[13px]">
-            <input type="checkbox" className="h-6 w-6 accent-accent" checked={folded} onChange={(e) => setNavFolded(e.target.checked)} />
-            Show icons only
-          </label>
-        </Row>
+        <Row title="Theme" text="Light or dark."><ThemeSwitch /></Row>
         <SoundRow />
       </div>
     </Panel>
@@ -348,7 +334,7 @@ function SoundRow() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-md">
           <p className="text-[13px] font-semibold">Notification sound</p>
-          <p className="text-[12px] text-muted">A short, quiet chime when something new reaches the bell: a client email, a reminder draft to approve, a To do item, or a failed accounting sync. Once per new item, never for your own actions, and only after you've clicked or typed on the page.</p>
+          <p className="text-[12px] text-muted">A short chime when something new reaches the bell.</p>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2.5">
           <label className="flex min-h-11 items-center gap-2.5 text-[13px]">
@@ -381,7 +367,7 @@ function Integrations() {
   return (
     <Panel>
       <PanelTitle>Integrations</PanelTitle>
-      <p className="-mt-1 mb-3 max-w-3xl text-[12.5px] text-muted">The mailbox and accounting connections only read: NoChase never sends from your mailbox or changes your books. The accounting tool has its own page (Xero in the menu) for syncing and sync activity.</p>
+      <p className="-mt-1 mb-3 max-w-3xl text-[12.5px] text-muted">Read only: NoChase never sends from your mailbox or changes your books.</p>
       {/* Phase B: one card per integration (the cards keep their own content and actions) */}
       <ul className="grid gap-2.5 lg:grid-cols-2 [&>li]:!rounded-xl [&>li]:!border [&>li]:!border-edge [&>li]:!bg-raised [&>li]:!px-4 [&>li]:!py-3.5">
         <MailboxCard />
