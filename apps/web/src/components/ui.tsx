@@ -51,12 +51,19 @@ export function PanelTitle({ children, aside, id }: { children: ReactNode; aside
   );
 }
 
-export function Field({ label, hint, children, htmlFor }: { label: string; hint?: string; children: ReactNode; htmlFor: string }) {
+/**
+ * A labelled field. `need` marks it required (a *, shown only: the control's own `required` tells screen readers) or optional; `error` shows a message under it, with the id
+ * `${htmlFor}-err` (point the control's aria-describedby at it).
+ */
+export function Field({ label, hint, children, htmlFor, need, error }: { label: string; hint?: string; children: ReactNode; htmlFor: string; need?: "required" | "optional"; error?: string | null }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={htmlFor} className="text-xs font-medium text-muted">{label}</label>
+      <label htmlFor={htmlFor} className={cn("text-xs font-medium text-muted", need === "required" && "after:ml-0.5 after:text-due after:content-['*']")}>
+        {label}
+        {need === "optional" ? <span className="font-normal text-dim"> (optional)</span> : null}
+      </label>
       {children}
-      {hint ? <p className="text-[11px] text-dim">{hint}</p> : null}
+      {error ? <p id={`${htmlFor}-err`} className="text-[11.5px] font-semibold text-due">{error}</p> : hint ? <p className="text-[11px] text-dim">{hint}</p> : null}
     </div>
   );
 }
