@@ -8,7 +8,7 @@ folder: the plan (`milestone.md`) and Razeen's one-page review (`d79-decision-re
 ### P0: unblocks everything, start now
 | # | Who | Task | Done when |
 |---|---|---|---|
-| 1 | **Nasreen** | Question C (§2): what access the current Xero connection grants. If it includes any write scope, switch to a read-only auth config (security review 2026-12, "Xero (read only)") | ✅ **Done 2026-12-10:** Nasreen checked; "no scope is of write". The current connection is read-only. Scope names not yet copied here |
+| 1 | **Nasreen** | Question C (§2): what access the current Xero connection grants. If it includes any write scope, switch to a read-only auth config (security review 2026-12, "Xero (read only)") | ✅ **Done 2026-12-10 for the existing Xero auth config:** Nasreen checked; "no scope is of write". That config isn't in the test Composio project (`NOCHASE_TEST` has no Xero auth config yet), so it belongs to another project. The new test config is created read-only (§1 A.2) |
 | 2 | **Nasreen** | M11-T11 set-up (§1 A): Xero app, Composio auth config, function secrets on the **test** project, Demo Company | Settings listed by name; sign-in works |
 | 3 | **Razeen** | D79 #1 (write at all) and #2 (manual approval, never automatic). `d79-decision-review.md` | ✅ **Done 2026-12-10:** approved by Razeen (relayed by Nasreen); recorded in `decisions.md` |
 | 4 | **Claude** | Keep the write-back lock (§5): `m12-readonly-guard.test.ts` in every test run | Passing on `main` |
@@ -83,7 +83,7 @@ Data rule: the Demo Company is Xero's own sample data, so it is synthetic. Nasre
 ---
 
 **Answers so far:**
-- **C (2026-12-10):** the current Xero connection has no write scope (Nasreen: "no scope is of write"). Nothing to change. The write-enabled config for push stays a **separate** auth config, created only for M12-L01 on the test project.
+- **C (2026-12-10):** the existing Xero auth config has no write scope (Nasreen: "no scope is of write"). It isn't in the test Composio project, which has no Xero auth config yet (Nasreen, same day). The test one is created read-only, as §1 A.2 says. The write-enabled config for push stays a **separate** auth config, created only for M12-L01 on the test project.
 - **A (2026-12-10):** the NoChase Xero app is on the **free** developer plan (Nasreen), with 1,000 API calls per organisation per day. The push's daily cap (100 sends, each up to about 4 calls) and the daily pull fit inside that. A paid plan is Razeen's call and isn't needed for the tests.
 - **B (2026-12-10, part 1):** Composio is on the **free** plan (Nasreen).
   - **Answered (Nasreen's dashboard screenshot, 2026-12-10).** The test project (Composio project `NOCHASE_TEST`) uses a **scoped** key, "NoChase test server", created 2026-11-30, with 12 scopes.
