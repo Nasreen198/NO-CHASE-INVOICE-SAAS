@@ -216,7 +216,7 @@ The audit (`validation-report.md`, 🟡) changed the build. Issue ids are V12-nn
 - Only an excess equal to a pushed amount is listed as a possible duplicate. A real later payment entered in Xero is recorded.
 - Pushes still on their way cover a shortfall, so an earlier sync payment isn't taken back.
 
-**Web (V12-W01–W14).**
+**Web (V12-W01–W15).**
 - Focus returns after the confirmation, and moves to the error on failure.
 - The list refreshes while a push is under way.
 - Wording follows both switches (`pushLive`).
@@ -226,6 +226,7 @@ The audit (`validation-report.md`, 🟡) changed the build. Issue ids are V12-nn
 - The imported invoices are a stacked list.
 - Account choice has an explicit save, and push access can be removed.
 - Smaller fixes: the address bar is cleaned, and so on.
+- **V12-W15:** while push is live, a Xero invoice offers "Record payment" again, saying it goes to Xero after an Admin approves it. Before, the button was hidden, so no payment could be recorded to push.
 
 **New tests.**
 - `m12.test.ts`: "audit fixes (V12)", 8 tests.

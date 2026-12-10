@@ -832,6 +832,31 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(await violations(container)).toEqual([]);
   });
 
+  it("V12-W15: a Xero invoice offers Record payment only while push to Xero is on", async () => {
+    const det = detail as Record<string, unknown>;
+    const conn = booksConn as Record<string, unknown>;
+    det.external_provider = "xero";
+    const page = () => render(
+      <MemoryRouter initialEntries={["/invoices/11111111-1111-1111-1111-111111111111"]}>
+        <Routes><Route element={<AppShell />}><Route path="invoices/:id" element={<InvoiceDetail />} /></Route></Routes>
+      </MemoryRouter>,
+    );
+    try {
+      const off = page();
+      await off.findByText("Why it's unpaid");
+      expect(off.container.textContent).toMatch(/payments follow your books\. Record payments and changes there/);
+      expect(within(off.container).queryByRole("button", { name: "Record payment" })).toBeNull();
+      off.unmount();
+      conn.push = { available: true, enabled: true, status: "connected", account_name: "Business Bank Account", account_currency: null };
+      const on = page();
+      await within(on.container).findByRole("button", { name: "Record payment" });
+      expect(on.container.textContent).toMatch(/A payment you record here goes to Xero once an Admin approves it/);
+      expect(within(on.container).getByRole("link", { name: "Xero page" }).getAttribute("href")).toBe("/integrations/xero");
+      expect(await violations(on.container)).toEqual([]);
+      on.unmount();
+    } finally { delete det.external_provider; delete conn.push; }
+  });
+
   it("priority page has no violations", async () => {
     const { container, findByText } = render(inShell(<Priority />));
     await findByText("Kite Studio");
