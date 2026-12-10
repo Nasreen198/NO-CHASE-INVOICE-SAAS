@@ -84,7 +84,8 @@ Data rule: the Demo Company is Xero's own sample data, so it is synthetic. Nasre
 
 **Answers so far:**
 - **C (2026-12-10):** the current Xero connection has no write scope (Nasreen: "no scope is of write"). Nothing to change. The write-enabled config for push stays a **separate** auth config, created only for M12-L01 on the test project.
-- **A, B:** still open.
+- **A (2026-12-10):** the NoChase Xero app is on the **free** developer plan (Nasreen), with 1,000 API calls per organisation per day. The push's daily cap (100 sends, each up to about 4 calls) and the daily pull fit inside that. A paid plan is Razeen's call and isn't needed for the tests.
+- **B:** still open.
 
 ---
 
