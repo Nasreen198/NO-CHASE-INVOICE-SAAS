@@ -183,6 +183,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }),
   });
 
+  // The Supabase Edge Runtime hands a DELETE without a body to this server as a chunked request with no content type,
+  // which Fastify refuses (415, "The request could not be read"). No DELETE route here reads a body, so such a request
+  // is treated as having none. Found on the TEST project when "Disconnect" (Xero) failed, 2026-12-10 (V12-A20).
+  app.addHook("onRequest", async (req) => {
+    if (req.method === "DELETE" && req.headers["content-type"] === undefined && req.raw.headers["transfer-encoding"] !== undefined) {
+      delete req.raw.headers["transfer-encoding"];
+    }
+  });
+
   // CPU time spent on each request, as a standard Server-Timing header (M4b-T05: Supabase Edge allows 2 s CPU
   // per request). An upper bound when one worker serves requests in parallel. No data, only a number.
   const cpuAt = new WeakMap<object, NodeJS.CpuUsage>();
