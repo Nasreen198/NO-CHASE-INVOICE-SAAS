@@ -95,5 +95,5 @@ The second audit pass found a race that is older than M12 (M2 code) and is now f
 
 ## Deploy notes
 - No migration.
-- API: Nasreen deploys `api` to test (`mpdnixnagdmbesrpcbcn`), then demo (`ikaavqmrfbjlokujauag`), after the Green Gate.
+- API: deployed on 2026-12-10, after the Green Gate: test (`mpdnixnagdmbesrpcbcn`, version 36), then demo (`ikaavqmrfbjlokujauag`, version 25), from the branch merged with `main` (`44894c8`). Verified read-only on demo (health, auth refused, CORS, `/payments` present) and with a signed-in smoke test on test (9/9). First attempt, from the unmerged branch, removed `GET /payments` on demo for about 5 minutes; restored from `main`, then redeployed merged.
 - Web: published by Cloudflare when main is pushed, **after** the API deploy.

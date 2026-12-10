@@ -16,7 +16,7 @@ Claude (Prompt 2). An independent reviewer read the whole diff without the build
 - Two points wait for Razeen (V12-08, V12-12). Neither blocks the next milestone.
 - The second pass found **V12-22** (P1, from the M2 import code, not caused by M12): an import could void an invoice at the same moment a payment was recorded. Fixed in `imports.ts`, with a test that forces the race.
 - Regression: all 36 API test files pass on the final code (682 tests: 681 passed, 1 todo), with clean type-checks, web tests, production build, edge bundle and the five Python reference checks.
-- Not yet deployed or checked in a browser: the local website talks to the deployed API, which doesn't have these changes. Nasreen deploys the API.
+- Deployed on 2026-12-10: the API to test and demo (with `main` merged in) and the web from `main`. Not yet checked in a browser by a person: Nasreen signs in and checks the screens.
 
 ## Requirements Coverage
 | Item | Requirement | Where | Test | Status |
@@ -85,6 +85,8 @@ Run on 2026-12-10 against the TEST project with the final code (after the V12-22
 - **One real defect:** `m2` `V2-01` failed once with no connection errors. An import had voided an invoice that had just received a payment. This is V12-22 (below). It is fixed, and `V2-01` and the new `V2-01b` pass.
 
 How to run it: one file per process, computer awake and plugged in, for example `npx vitest run test/m2.test.ts`.
+
+**After merging `main` (2026-12-10 evening).** `main` had 17 newer commits (top-menu redesign, payments list, dashboard, a database-connection fix) that this branch lacked. They were merged with 4 small web conflicts; the Promises page is in the Follow-up menu (D80). Web: type-check clean, 66/66 tests, build OK. API: all 38 test files (two new: `db-reset`, `payments`) pass in their own processes. `m7` and `task07` first failed only because repeated runs had pushed the test project's daily AI counter (cap 45) to 46; they passed after those synthetic rows were deleted with Nasreen's yes. `m2`'s 1,000-row timing test took 11.0 s once on a slow connection and passes alone (3/3). Smoke test of the deployed test function: 9/9, including `GET /payments`.
 
 ## Database Validation
 - No schema change. The fixes use values that already exist: `promise_status 'broken'`, `customer_responses.ai_suggestion`, `holds`, `audit_events`.
@@ -197,7 +199,7 @@ Not checked in a browser (see Executive Result). The new pieces are a notice lin
 - **V12-08 (P3, Razeen):** should a bounced payment be recordable in NoChase while Xero or QuickBooks is connected? Built: no. It is recorded in the tool and comes in at the next sync.
 - **V12-12 (P4, Razeen):** is the browser's copy of the AI suggestion good enough for the record, or should the API keep the suggestion it returned? Built: the browser's copy, cut to known fields. It is a record only and changes nothing.
 - **Browser check** after the deploy to test.
-- **Deploy:** the API and web are not deployed yet. Nasreen deploys after this gate (test first, then demo).
+- **Deploy (done 2026-12-10):** API on test (function version 36) and demo (version 25); web published from `main` at `44894c8`. A first deploy from the branch before merging `main` removed `GET /payments` and the connection fix from demo for about 5 minutes; it was fixed by redeploying `main`'s code, then merging. Lesson: before any deploy, check the branch contains `main` (`git merge-base --is-ancestor origin/main HEAD`).
 - **Timing-sensitive tests on the remote test project (P4):** the 1,000-row import (limit 10 s) missed by 8 ms once on a slow connection and passes on a normal one; the "Escalate after" test used 46 s of its 90 s budget. Nothing changed. Watch them if the suite grows.
 - **Running the suite on a laptop:** sleep makes tests look hung or failed. Use one file per process and keep the computer awake.
 - **Not tested:** a test that a saved broken promise ranks *first* in Priority. The ranking code is unchanged and still reads `broken_promise_date`, which is tested.
@@ -213,7 +215,7 @@ Complete for A1–A9: gap report → item → this milestone → code → `m12.t
 ## Final Green-Gate Status
 **🟡 MILESTONE CONDITIONALLY VERIFIED**
 
-Only non-blocking items remain: V12-08 and V12-12 (Razeen's answers; both built the safer way), the browser check after the deploy to test, and the deploy itself. None of them affects the next milestone (WhatsApp, M13).
+Only non-blocking items remain: V12-08 and V12-12 (Razeen's answers; both built the safer way), and the browser check on the live site by Nasreen (the deploy is done). None of them affects the next milestone (WhatsApp, M13).
 
 ## Permission to Proceed
 **YES** (🟡: with the non-blocking items above). The next milestone may start on its own branch. The M12 deploy and browser check can run alongside it.
