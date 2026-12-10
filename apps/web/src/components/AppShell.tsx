@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { useEffect, useId, useRef, useState } from "react";
-import { Moon, Sun, CheckSquare, ChevronDown, CreditCard, ListOrdered, FileText, LayoutGrid, LogOut, Menu, MessageSquare, PlugZap, Settings, Users, X } from "lucide-react";
+import { Moon, Sun, CheckSquare, ChevronDown, CreditCard, ListOrdered, FileText, Handshake, LayoutGrid, LogOut, Menu, MessageSquare, PlugZap, Settings, Users, X } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
@@ -153,6 +153,7 @@ export const NAV_GROUPS: Array<{ id: string; label: string; items: NavItem[] }> 
     { to: "/priority", label: "Priority Queue", icon: ListOrdered },
     { to: "/approvals", label: "Approvals", icon: CheckSquare },
     { to: "/replies", label: "Replies", icon: MessageSquare },
+    { to: "/promises", label: "Promises", icon: Handshake }, // Task 8: every promise to pay; in the menu at Nasreen's word, 2026-12-10
   ] },
   { id: "financial", label: "Financial", items: [
     { to: "/payments", label: "Payments", icon: CreditCard },
