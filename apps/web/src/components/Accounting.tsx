@@ -9,6 +9,8 @@ import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime } from "../lib/api";
 import { refreshAll } from "./Activity";
 
+// Zoho Books can no longer be chosen (D78, gap report A9: the API offers QuickBooks and Xero only). Its name stays so an
+// older Zoho connection or sync run still reads correctly.
 type Provider = "quickbooks" | "xero" | "zoho_books";
 const NAMES: Record<Provider, string> = { quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" };
 interface Connection { provider: Provider; org_name: string | null; status: "pending" | "connected" | "failed" | "disconnected"; connected_at: string | null }

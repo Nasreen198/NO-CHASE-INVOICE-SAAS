@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Navigate, NavLink, useParams } from "react-router-dom";
+import { Link, Navigate, NavLink, useParams } from "react-router-dom";
 import { Activity, Briefcase, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
 import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { personName, ThemeSwitch } from "../components/AppShell";
@@ -90,6 +90,8 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
   const [s, setS] = useState<S | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // approved reminders sent back for review after the accounts email changed (gap report A1)
+  const [paused, setPaused] = useState(0);
   const [busy, setBusy] = useState(false);
   const [confirmKill, setConfirmKill] = useState(false);
   const { session } = useAuth();
@@ -105,14 +107,17 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
   useEffect(() => {
     api<S>("/settings").then(setS).catch((e) => setError(e instanceof Error ? e.message : "Could not load settings"));
   }, []);
-  useEffect(() => { setSaved(false); setError(null); setConfirmKill(false); }, [section]);
+  useEffect(() => { setSaved(false); setError(null); setConfirmKill(false); setPaused(0); }, [section]);
 
   async function save(changes: Partial<S>) {
     setBusy(true);
     setError(null);
     setSaved(false);
+    setPaused(0);
     try {
-      setS(await api<S>("/settings", { method: "PATCH", body: changes }));
+      const r = await api<S & { paused_reminders?: number }>("/settings", { method: "PATCH", body: changes });
+      setPaused(r.paused_reminders ?? 0);
+      setS(r);
       setSaved(true);
       await refreshMe();
     } catch (e) {
@@ -219,6 +224,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
           <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
             <Button type="submit" disabled={busy}>{busy ? "Saving…" : isAdmin ? "Save changes" : "Save my name"}</Button>
             {saved ? <span className="text-[12px] text-ok" role="status">Saved.</span> : null}
+            {paused ? <PausedNote count={paused} why="the accounts email changed" /> : null}
             {error ? <div className="w-full"><ErrorNote>{error}</ErrorNote></div> : null}
           </div>
         </form>
@@ -328,7 +334,8 @@ function Row({ title, text, children }: { title: string; text: string; children:
 /** What can be connected (D60): the mailbox (M10), the accounting tool (M11), and what is on hold. */
 function Integrations() {
   const items: Array<{ name: string; what: string; state: ReactNode }> = [
-    { name: "WhatsApp", what: "Send reminders and receive replies on WhatsApp.", state: <Pill tone="warn">On hold</Pill> },
+    // gap report A9: not built yet, so nothing here can be connected
+    { name: "WhatsApp", what: "Reminders and replies on WhatsApp. Not available yet: reminders go by email only.", state: <Pill>Coming soon</Pill> },
     { name: "Exchange rates", what: "Daily rates for the dashboard's totals in your home currency. Rates by Exchange Rate API.", state: <Pill tone="ok">On</Pill> },
   ];
   return (
@@ -347,5 +354,15 @@ function Integrations() {
         ))}
       </ul>
     </Panel>
+  );
+}
+
+/** Approved reminders went back to Approvals (gap report A1): they need a person's check before they can be sent. */
+export function PausedNote({ count, why }: { count: number; why: string }) {
+  return (
+    <p role="status" className="w-full text-[12px] font-semibold text-accent2">
+      {count === 1 ? "1 approved reminder was" : `${count} approved reminders were`} paused because {why}.{" "}
+      <Link to="/approvals" className="underline">Check {count === 1 ? "it" : "them"} in Approvals</Link> and approve again; nothing is sent until you do.
+    </p>
   );
 }

@@ -13,6 +13,7 @@ import { Login } from "./pages/Login";
 import { Onboarding } from "./pages/Onboarding";
 import { SettingsArea } from "./pages/Settings";
 import { Replies } from "./pages/Replies";
+import { Promises } from "./pages/Promises";
 import { Ops } from "./pages/Ops";
 import { ClientDetail, Clients } from "./pages/Clients";
 
@@ -62,6 +63,7 @@ function Gate() {
         <Route path="clients" element={<Clients />} />
         <Route path="clients/:id" element={<ClientDetail />} />
         <Route path="replies" element={<Replies />} />
+        <Route path="promises" element={<Promises />} />
         {/* Team, Audit log and NoChase health moved into Settings (D59); old links still work, filters kept. */}
         <Route path="audit" element={<MovedTo path="/settings/audit" />} />
         <Route path="team" element={<MovedTo path="/settings/team" />} />

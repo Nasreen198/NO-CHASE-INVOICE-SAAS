@@ -131,7 +131,7 @@ export interface InvoiceDetail extends InvoiceRow {
   customer_name: string;
   holds: Array<{ id: string; type: string; reason: string | null; until: string | null; created_at: string }>;
   dispute: { id: string; reason: string; note: string | null; created_at: string } | null;
-  promise: { id: string; date: string; amount_minor: string | null; channel: string | null } | null;
+  promise: { id: string; date: string; amount_minor: string | null; channel: string | null; status?: "open" | "broken" } | null;
   contact: { id: string; name: string | null; email: string | null; opted_out: boolean; opted_out_at: string | null } | null;
   timeline: Array<{ at: string; text: string; by: string | null; reason: string | null }>;
   // M9: invoices made in NoChase

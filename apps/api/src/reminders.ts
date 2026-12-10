@@ -33,7 +33,8 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
   const { rows: invs } = await tx.query<InvRow>(
     `select i.id, i.invoice_number, i.currency::text, i.currency_exponent, b.total_minor::text, b.paid_minor::text, b.reversed_minor::text,
             b.credit_minor::text, b.credit_reversed_minor::text, b.balance_minor::text, i.issue_date::text, i.due_date::text, i.reminder_count,
-            (select p.promised_date::text from public.promises p where p.invoice_id = i.id and p.status = 'open') as promise_date
+            (select p.promised_date::text from (select q.promised_date, q.status from public.promises q where q.invoice_id = i.id
+                   order by (q.status = 'open') desc, q.created_at desc limit 1) p where p.status in ('open', 'broken')) as promise_date
        from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
       where i.business_id = $1 and i.customer_id = $2 and i.lifecycle = 'open'
       order by i.due_date, i.invoice_number`, [businessId, customerId]);
@@ -238,7 +239,10 @@ function whatChanged(old: FactsSnapshot, now: FactsSnapshot): string {
  * Nothing left to chase: cancelled with the reason.
  */
 export async function recheckDrafts(tx: Tx, businessId: string, actor: string, opts: { invoiceIds?: string[]; customerIds?: string[] }) {
+  // A reminder whose earlier send has an unknown outcome is left for the person (check the inbox, then discard it):
+  // a rebuilt draft gets new text and a new key, and could go out as a second email (M12 review).
   const where = `r.business_id = $1 and r.status in ('draft', 'blocked')
+        and not exists (select 1 from public.deliveries dl where dl.reminder_id = r.id and dl.result::text = 'unknown')
         and (r.customer_id = any($2::uuid[])
              or r.customer_id in (select i.customer_id from public.invoices i where i.business_id = $1 and i.id = any($3::uuid[]))
              or r.id in (select ri.reminder_id from public.reminder_invoices ri where ri.business_id = $1 and ri.invoice_id = any($3::uuid[])))`;

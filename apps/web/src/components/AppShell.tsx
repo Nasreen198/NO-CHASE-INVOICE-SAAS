@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
 import { useEffect, useRef, useState } from "react";
-import { Moon, Sun, CheckSquare, ListOrdered, CreditCard, FileText, LayoutGrid, LogOut, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Upload, Users } from "lucide-react";
+import { Moon, Sun, CheckSquare, ListOrdered, CreditCard, FileText, Handshake, LayoutGrid, LogOut, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Upload, Users } from "lucide-react";
 import type { ComponentType } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
@@ -172,6 +172,7 @@ const NAV: NavItem[] = [
   { to: "/approvals", label: "Approvals", icon: CheckSquare, ready: true },
   { to: "/clients", label: "Clients", icon: Users, ready: true },
   { to: "/replies", label: "Replies", icon: MessageSquare, ready: true },
+  { to: "/promises", label: "Promises", icon: Handshake, ready: true }, // Task 8: every promise to pay
 ];
 // Team, Audit log and NoChase health live inside Settings (D59).
 

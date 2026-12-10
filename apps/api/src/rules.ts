@@ -143,6 +143,7 @@ export function evaluate(f: InvoiceFacts, today: string, s: RuleSettings = DEFAU
   const endedManual = f.holds.find((h) => h.type === "manual" && h.until && today > h.until);
   const claim = f.holds.find((h) => h.type === "claimed_paid");
   const reasonHolds = f.holds.filter((h) => HOLD_BLOCK[h.type]);
+  // A promise saved as broken (A8) follows the same date rule: raising the grace days reopens it (reopenPromisesForGrace).
   const promiseActive = f.promise && !f.promise.kept && today <= addDays(f.promise.date, s.graceDays) ? f.promise : null;
   const promiseBroken = f.promise && !f.promise.kept && today > addDays(f.promise.date, s.graceDays) ? f.promise : null;
   const optedOut = !!f.contact?.optedOut;

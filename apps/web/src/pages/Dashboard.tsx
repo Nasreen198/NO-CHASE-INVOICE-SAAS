@@ -654,6 +654,7 @@ const EVENT_WORDS: Record<string, [string, ReactNode]> = {
   hold_released: ["Hold released", <PlayCircle size={14} />],
   promise_recorded: ["Promise to pay recorded", <Hand size={14} />],
   promise_kept: ["Promise kept", <CheckCircle2 size={14} />],
+  promise_broken: ["Promise broken", <AlertTriangle size={14} />],
   dispute_opened: ["Dispute opened", <AlertTriangle size={14} />],
   dispute_resolved: ["Dispute resolved", <Scale size={14} />],
   reminder_approved: ["Reminder approved", <MailCheck size={14} />],

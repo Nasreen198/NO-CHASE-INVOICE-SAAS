@@ -71,7 +71,7 @@ export const RECENT_MAX = 8;
 /** Invoice events shown as recent activity. */
 export const RECENT_ACTIONS = [
   "invoice_created", "invoice_issued", "invoice_voided", "hold_added", "hold_released", "promise_recorded", "promise_kept",
-  "dispute_opened", "dispute_resolved", "reminder_approved", "send_blocked",
+  "dispute_opened", "dispute_resolved", "reminder_approved", "send_blocked", "promise_broken",
 ];
 
 export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
