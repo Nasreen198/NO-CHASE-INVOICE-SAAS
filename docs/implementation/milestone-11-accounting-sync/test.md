@@ -12,10 +12,24 @@
 | M11-T08 | security | Tenant isolation (another business 404, logged); tool error or timeout → plain error, no database connection held; no tokens stored | As described | PASS |
 | M11-T09 | UI | Accounting card, runs and problems list, invoice source badge, synced invoices not editable: accessibility checks; 375 px | Pass | PASS |
 | M11-T10 | live | QuickBooks sandbox on the test project: connect, first sync, payment recorded there → settled here, void → void | As described | NOT RUN |
-| M11-T11 | live | Xero Demo Company: the same | As described | NOT RUN |
+| M11-T11 | live | Xero Demo Company: the same | As described | IN PROGRESS: steps 1–5 PASS (2026-12-10; see the run notes below) |
 | M11-T12 | live | Zoho Books test organisation: the same | As described | NOT NEEDED (Nasreen 2026-12-04: Xero only) |
 | M11-T13 | regression | Full API, web, browser and Python checks | All pass | PASS |
 | M11-T14 | REQ-ACC-002, REQ-ACC-004 | Xero reader hardening (`m11-readers.test.ts`, no database, Composio stand-in): answers as JSON text and nested `data.data`, lower-case list names, organisations under any list name; `/Date(…)/` at the organisation's offset; missing optional fields (email, due date, amounts as text) and missing amounts listed plainly; paging by Xero's page count and page size, a repeated page and the cap listed as unfinished; an unreadable deletion look-up fails the sync instead of voiding; every call names the organisation; a tool refusal is a plain error | As described | PASS (8/8) |
+
+## M11-T11 run notes (TEST project, 2026-12-10)
+Steps as in `milestone-12-xero-two-way-sync/next-steps.md` §1 B. Data: Xero's own Demo Company (Global), synthetic.
+
+| Step | Result |
+|---|---|
+| Set-up | TEST function runs branch `milestone-12-xero-two-way` (c8e8a37). Read-only Composio Xero auth config in project NOCHASE_TEST. Business "SVT Logistics", one synthetic Admin. Push off |
+| Found on the way | V12-A20: "Disconnect" failed on the Edge server ("The request could not be read"). Fixed in c8e8a37 and confirmed by Nasreen's click (audit `books_disconnected` 15:39:24 UTC). The business was first connected to Nasreen's empty test organisation "Nochase" (first sync ok, 0 added); then reconnected to the Demo Company |
+| 1 Baseline | Before the Demo Company sync: 4 invoices, 4 clients, 1 payment (none from Xero) |
+| 3 Connect | `books_connected` 15:39:57 UTC; organisation "Demo Company (Global)" |
+| 4 Sync now | Run `manual`, status **ok**, 15:40 UTC: 6 clients, 9 invoices and 1 payment added, 0 problems |
+| 5 Compare | **PASS.** The 9 invoices (INV-0006, 0012, 0016, 0017, 0024, 0025, 0026, 0027, 0028; all USD, all open) checked by Nasreen against Xero's Awaiting Payment list: number, client, total, amount due and due date match to the cent. INV-0016 part-paid: total 838.94, due 270.63 (the 1 payment). No drafts. No voided invoices created (D71: a void NoChase never had is skipped). No paid invoices came in, so the Demo Company had none paid in the last 90 days |
+| 6–11 | Not run yet |
+| 12 | This note; final PASS/FAIL after steps 6–11 |
 
 ## Forecasted tests
 - An invoice renumbered in the books (same tool id, new number) → updated by id, not duplicated.
