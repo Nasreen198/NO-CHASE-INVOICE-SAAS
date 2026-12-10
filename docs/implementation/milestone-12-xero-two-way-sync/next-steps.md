@@ -8,9 +8,9 @@ folder: the plan (`milestone.md`) and Razeen's one-page review (`d79-decision-re
 ### P0: unblocks everything, start now
 | # | Who | Task | Done when |
 |---|---|---|---|
-| 1 | **Nasreen** | Question C (§2): what access the current Xero connection grants. If it includes any write scope, switch to a read-only auth config (security review 2026-12, "Xero (read only)") | Scope names noted in this file; read-only confirmed |
+| 1 | **Nasreen** | Question C (§2): what access the current Xero connection grants. If it includes any write scope, switch to a read-only auth config (security review 2026-12, "Xero (read only)") | ✅ **Done 2026-12-10:** Nasreen checked; "no scope is of write". The current connection is read-only. Scope names not yet copied here |
 | 2 | **Nasreen** | M11-T11 set-up (§1 A): Xero app, Composio auth config, function secrets on the **test** project, Demo Company | Settings listed by name; sign-in works |
-| 3 | **Razeen** | D79 #1 (write at all) and #2 (manual approval, never automatic). `d79-decision-review.md` | Recorded in `decisions.md` with his name and date |
+| 3 | **Razeen** | D79 #1 (write at all) and #2 (manual approval, never automatic). `d79-decision-review.md` | ✅ **Done 2026-12-10:** approved by Razeen (relayed by Nasreen); recorded in `decisions.md` |
 | 4 | **Claude** | Keep the write-back lock (§5): `m12-readonly-guard.test.ts` in every test run | Passing on `main` |
 
 ### P1: after P0
@@ -79,6 +79,12 @@ Data rule: the Demo Company is Xero's own sample data, so it is synthetic. Nasre
 | A | **Which Xero developer plan is the NoChase app on?** | Free plans allow **1,000 API calls per organisation per day**; paid plans 5,000. This sets the daily push cap and how often the pull may run | developer.xero.com → My Apps → the NoChase app → its plan or billing page. Note the plan name only | Don't change or upgrade the plan (a paid plan is Razeen's call) |
 | B | **Which Composio plan, and may our API key use the raw-request route?** | Writes need Xero's `Idempotency-Key` header and Xero's rate-limit headers. Only the raw-request ("proxy") route carries them. Composio's limits also depend on the plan (Hobby 2,000 requests a minute, Pro 10,000) | Composio dashboard → Settings → billing: the plan name. API keys: whether the key NoChase uses is a full key or a scoped one, and if scoped, whether it lists "Proxy execute" or "Session tool execution". Note the names only | Never paste, screenshot or rotate the key in chat or docs. Don't create a broader key until the route is approved (§3) |
 | C | **What access does the current Xero connection grant?** | If the connection already has write scopes (`accounting.transactions`, `accounting.payments`, `accounting.invoices` without `.read`), then anyone holding the Composio key could write to the connected books through Composio. NoChase's code can't (§5), but the scopes are the lock Xero itself enforces | 1. Composio → Auth Configs → the Xero config → Scopes: copy the scope names. 2. developer.xero.com → My Apps → the app: the scopes assigned. 3. In the Demo Company: Settings → Connected apps shows the app | Don't change scopes on a live connection without planning a reconnect. A narrower config means a new auth config, a new secret on test, then signing in again |
+
+---
+
+**Answers so far:**
+- **C (2026-12-10):** the current Xero connection has no write scope (Nasreen: "no scope is of write"). Nothing to change. The write-enabled config for push stays a **separate** auth config, created only for M12-L01 on the test project.
+- **A, B:** still open.
 
 ---
 
