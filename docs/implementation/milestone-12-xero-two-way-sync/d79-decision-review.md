@@ -1,7 +1,8 @@
 # D79 decision review: should NoChase write to Xero?
 
 **For:** Razeen Shaheed (founder approval). **Prepared:** 2026-12-09 by the developer session for Nasreen.
-**Full plan:** `milestone.md` in this folder. **Register entry:** `decisions.md` D79 (Open: needs Razeen).
+**Full plan:** `milestone.md` in this folder. **Register entry:** `decisions.md` D79.
+**Outcome (2026-12-10):** approved by Razeen, as relayed by Nasreen in chat ("approved by razeen"); items 1–14 as recommended.
 
 ## The question in one paragraph
 Today NoChase only **reads** Xero (D69 #1, decided by Nasreen on 2026-11-30; D78 repeats it). Invoices, clients and payments come in every morning and on "Sync now". Nothing goes back. When a person records a payment in NoChase that Xero doesn't have, the Xero page lists the gap and someone types it into Xero by hand. D79 asks whether NoChase may **send approved payments to Xero**. A person would approve each one, and nothing would be sent automatically. **D69 stays in force until you decide.** If you approve, D69 is marked "replaced by D79 #1" with your name and the date. Nothing is changed silently.

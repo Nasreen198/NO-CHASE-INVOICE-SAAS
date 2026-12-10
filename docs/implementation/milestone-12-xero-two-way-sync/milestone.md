@@ -2,9 +2,10 @@
 
 Branch `xero-two-way-plan`. Written 2026-12-09. Builds on M11 (`milestone-11-accounting-sync/`).
 
-> **Status (2026-12-10): built on branch `milestone-12-xero-two-way`, switched off, tested on the TEST project with stand-ins.**
-> D79 items 1–14 were approved as recommended by Nasreen (developer) on 2026-12-10, who asked for the build; **Razeen's
-> approval is not yet recorded** (D79: "Decided by Nasreen; Razeen to confirm"). Both switches stay off: the server flag
+> **Status (2026-12-10): built on branch `milestone-12-xero-two-way`, switched off, tested on the TEST project with stand-ins.
+> Audited (Prompt 2): 🟡 conditionally verified; see `validation-report.md`.**
+> D79 items 1–14 were approved as recommended by Nasreen (developer) on 2026-12-10, who asked for the build; Razeen approved, as relayed by Nasreen in chat on 2026-12-10: "approved by razeen"
+> (D79: "approved by Razeen 2026-12-10"). Both switches stay off: the server flag
 > `ACCOUNTING_PUSH_ENABLED` is unset everywhere and no business has push switched on. Nothing is deployed to the demo
 > project; the live test (M12-L01) waits for M11-T11 and the write-enabled auth config. What was built and what differs
 > from this plan: `implementation-report.md`.

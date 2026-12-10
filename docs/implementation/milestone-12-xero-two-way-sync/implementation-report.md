@@ -3,8 +3,7 @@
 Branch `milestone-12-xero-two-way`. Built 2026-12-10. Plan: `milestone.md`. Checklist: `next-steps.md`.
 
 **Decision.** D79 items 1–14 were approved as recommended by Nasreen (developer) on 2026-12-10: "i approve it. build it
-tho. ill change if he tells me anything to change". **Razeen's approval is not yet recorded.** D79 reads "Decided by
-Nasreen; Razeen to confirm", and D69 #1 is marked as replaced by D79 on the same terms.
+tho. ill change if he tells me anything to change". **Razeen approved, as relayed by Nasreen in chat on 2026-12-10: "approved by razeen"** (after the build and audit; no changes asked). D79 and D69 #1 record it.
 
 **State.**
 - Built and switched off: the server flag `ACCOUNTING_PUSH_ENABLED` is unset everywhere, and no business has push switched on.
@@ -178,7 +177,7 @@ Also covered: set-up (wrong organisation refused and removed), disconnect, and t
 - axe-core finds no violations.
 - M11-T09 (push off: no buttons) still passes.
 
-**Results:** see "Results" below.
+**Results:** see "Results" below. The audit added tests; see "Audit fixes".
 
 ## What differs from the plan, and why
 
@@ -190,9 +189,54 @@ Also covered: set-up (wrong organisation refused and removed), disconnect, and t
 - **The job's actor.** The job acts as the business's job Admin, not as the approver, so a push doesn't fail if the approver leaves. The audit's `after.approved_by` names the approver.
 - **Viewports.** The 375, 1100 and 1440 px checks were not run in a browser. Signing in to the app needs Nasreen's credentials. The layout uses the existing responsive patterns (single column under `sm`/`lg`, wrapping action rows).
 
+## Audit fixes (Prompt 2, 2026-12-10)
+
+The audit (`validation-report.md`, 🟡) changed the build. Issue ids are V12-nn.
+
+**Migration `20261210000200_m12_audit_fixes.sql`** (a new file; applied to TEST only):
+- `claim_token`: a job owns the row it claimed;
+- `approved_account_id`: the approval is tied to the bank account;
+- a rewritten guard trigger;
+- column grants: the browser can't read idempotency keys;
+- the attempts policy fixed;
+- one delayed push job per business.
+
+**Job and routes.**
+- **V12-A02:** the switches are re-read in the claim and again just before each send.
+- **V12-A03:** NoChase's side is checked at prepare, approve, claim and send (not reversed, not void, still linked).
+- **V12-A05:** the sibling refresh moves a snapshot only when the change is exactly NoChase's push.
+- **V12-A06:** a changed bank account blocks the send.
+- **V12-A07:** Retry checks Xero's payments; when no payment has the marker, the next approval sends afresh.
+- **V12-A08:** no re-queue while push can't send.
+- **V12-A11:** a missing last-changed time blocks.
+- **V12-A17:** the daily cap is checked per send.
+- **V12-A14:** audits for the stale sweep and the organisation mismatch, with `invoice_number`.
+
+**Pull (V12-A01).**
+- Only an excess equal to a pushed amount is listed as a possible duplicate. A real later payment entered in Xero is recorded.
+- Pushes still on their way cover a shortfall, so an earlier sync payment isn't taken back.
+
+**Web (V12-W01–W14).**
+- Focus returns after the confirmation, and moves to the error on failure.
+- The list refreshes while a push is under way.
+- Wording follows both switches (`pushLive`).
+- Row buttons have their own names.
+- The confirmation shows NoChase and Xero side by side.
+- Each push shows its "Calls to Xero", with a link to the Activity log.
+- The imported invoices are a stacked list.
+- Account choice has an explicit save, and push access can be removed.
+- Smaller fixes: the address bar is cleaned, and so on.
+
+**New tests.**
+- `m12.test.ts`: "audit fixes (V12)", 8 tests.
+- `m12-writer.test.ts`: the real writer against a stand-in `fetch`, 7 tests.
+- Web M12-W01: the side-by-side facts, focus after Escape, row names, and a Viewer sees no actions.
+
+**Corrected claim.** "Pushes keep their own list … with each call to Xero" was not true at build time: the calls weren't shown. They are now (V12-W06).
+
 ## What needs Nasreen and Razeen
 
-- **Razeen:** confirm D79 items 1–14 or say what to change (`d79-decision-review.md`).
+- **Razeen:** D79 approved on 2026-12-10 (relayed by Nasreen). Nothing more needed for M12.
 - **Nasreen, in this order:**
   1. M11-T11, the live pull on the Xero Demo Company.
   2. Questions A–C in `next-steps.md`.

@@ -14,7 +14,7 @@ import { Link } from "react-router-dom";
 import { ArrowDownToLine, CalendarClock, CircleCheck, CreditCard, FileText, History, Lock, PlugZap, ReceiptText, RefreshCw, TriangleAlert, Users } from "lucide-react";
 import { Button, EmptyState, ErrorNote, ErrorState, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { changesIn, NAMES, plural, runSummary, useBooks, when, type Run } from "../components/Accounting";
-import { ImportedPanel, XeroPushPanel } from "../components/XeroPush";
+import { ImportedPanel, pushLive, XeroPushPanel } from "../components/XeroPush";
 import { cn } from "../lib/cn";
 
 const RESULT: Record<Run["status"], { label: string; tone: "ok" | "warn" | "neutral" | "accent" }> = {
@@ -65,7 +65,7 @@ export function XeroPage() {
             <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent2"><PlugZap size={20} /></span>
             <div className="min-w-0">
               <h2 className="text-[17px] font-semibold tracking-tight text-ink">{name}</h2>
-              <p className="max-w-2xl text-[12.5px] text-muted">{info.push?.enabled && connected ? "Reads your books. Pushes only payments an Admin approves; never anything else." : "Read only. NoChase never changes your books."}</p>
+              <p className="max-w-2xl text-[12.5px] text-muted">{pushLive(info.push) && connected ? "Reads your books. Pushes only payments an Admin approves; never anything else." : "Read only. NoChase never changes your books."}</p>
             </div>
           </div>
           {!setUp ? <Pill>Not set up yet</Pill> : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>

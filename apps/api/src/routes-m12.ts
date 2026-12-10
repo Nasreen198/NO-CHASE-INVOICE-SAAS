@@ -26,7 +26,7 @@ import { toDecimal } from "./money.js";
 import { minorOf } from "./accounting-sync.js";
 import { BooksServiceError } from "./accounting.js";
 import {
-  checkAgainstXero, newCode, pushConnection, pushOff, ROW_SELECT, xeroTrouble,
+  checkAgainstXero, newCode, nochaseCheck, pushConnection, pushOff, ROW_SELECT, xeroTrouble,
   type ConfigWithPush, type PushRow, type XeroResult,
 } from "./accounting-push.js";
 
@@ -118,6 +118,9 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
           where p.business_id = $1 and p.kind = 'payment' and p.source in ('manual', 'csv')
             and i.external_provider = 'xero' and left(i.external_id, length($2)) = $2 and i.lifecycle <> 'void'
             and not exists (select 1 from public.accounting_push_items x where x.business_id = $1 and x.payment_id = p.id and x.status <> 'cancelled')
+            and (select coalesce(sum(case q.kind when 'payment' then q.amount_minor when 'reversal' then -q.amount_minor else 0 end), 0)
+                   from public.payments q where q.invoice_id = i.id and q.source in ('manual', 'csv'))
+                >= p.amount_minor + (select coalesce(sum(x.amount_minor), 0) from public.accounting_push_items x where x.invoice_id = i.id and x.status <> 'cancelled')
           order by p.paid_on desc, p.created_at desc limit 200`, [mm.businessId, `${c.org_id}:`]);
       return {
         candidates: rows.map((r: Record<string, string | number>) => ({
@@ -178,6 +181,8 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
           [mm.businessId, conn.org_id, newCode(), p.id, p.invoice_id, p.external_id.slice(conn.org_id!.length + 1), p.amount_minor, p.currency, p.currency_exponent,
            p.paid_on, p.reference?.slice(0, 200) ?? null, s.due.toString(), s.paid.toString(), s.updated, user.id]);
         if (rows[0]) {
+          const why = await nochaseCheck(tx, { id: rows[0].id, invoice_id: p.invoice_id, org_id: conn.org_id!, external_invoice_id: p.external_id.slice(conn.org_id!.length + 1) });
+          if (why) throw conflict("not_pushable", `The payment on ${p.invoice_number} can't be pushed: ${why}.`);
           made.push(rows[0].id);
           await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "accounting_push", entityId: rows[0].id, action: "push_prepared",
             after: { invoice_id: p.invoice_id, invoice_number: p.invoice_number, payment_id: p.id, amount: toDecimal(p.amount_minor, p.currency_exponent), currency: p.currency } });
@@ -208,24 +213,28 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
     const v = await checkAgainstXero(cfg.writer, conn.push_connected_account_id!, mm.businessId, row, conn, (step, r) => calls.push({ step, r }));
     if (!v.ok && v.status === "wait") throw new ApiError(v.retryAfter ? 429 : 502, "accounting_unavailable", `${v.reason}. Nothing was approved; try again.`);
     const out = await asUser(req, async (tx, user) => {
+      const now = await pushConnection(tx, mm.businessId, true);
+      const nochase = await nochaseCheck(tx, row);
       for (const c of calls) {
         const r = c.r;
         await tx.query(`insert into public.accounting_push_attempts (business_id, item_id, step, http_status, outcome, detail) values ($1, $2, $3, $4, $5, $6)`,
           [mm.businessId, row.id, c.step, "status" in r ? r.status : null, r.kind, r.kind === "refused" || r.kind === "no_answer" ? r.message.slice(0, 300) : null]);
       }
-      if (!v.ok) {
+      if (!now?.push_account_id || now.push_account_id !== conn.push_account_id) throw conflict("account_changed", "The bank account for pushes changed meanwhile. Reload and approve again.");
+      if (!v.ok || nochase) {
         // "adopt" at approval would mean the marker is already in Xero: never send, a person looks
-        const reason = v.status === "blocked" ? v.reason : "Xero already has a payment with this push's marker";
+        const reason = nochase ?? (v.ok ? "" : v.status === "blocked" ? v.reason : "Xero already has a payment with this push's marker");
         const { rowCount } = await tx.query(`update public.accounting_push_items set status = 'blocked', last_error = $2, match_external_id = $3
-                                              where id = $1 and status = 'waiting_approval'`, [row.id, reason.slice(0, 300), v.status === "blocked" ? v.match ?? null : v.paymentId]);
+                                              where id = $1 and status = 'waiting_approval'`, [row.id, reason.slice(0, 300), nochase ? null : !v.ok && v.status === "blocked" ? v.match ?? null : !v.ok && v.status === "adopt" ? v.paymentId : null]);
         if (!rowCount) throw conflict("not_waiting", "This push changed meanwhile. Reload.");
         await audit(tx, mm.businessId, user.id, "push_blocked", row, { reason });
         return { blocked: reason }; // saved first: an error thrown here would undo the record
       }
-      const { rowCount } = await tx.query(`update public.accounting_push_items set status = 'approved', approved_by = $2, approved_at = now(), next_attempt_at = null, last_error = null
-                                            where id = $1 and status = 'waiting_approval'`, [row.id, user.id]);
+      const { rowCount } = await tx.query(`update public.accounting_push_items set status = 'approved', approved_by = $2, approved_at = now(), approved_account_id = $3,
+                                                   next_attempt_at = null, last_error = null
+                                            where id = $1 and status = 'waiting_approval'`, [row.id, user.id, now.push_account_id]);
       if (!rowCount) throw conflict("not_waiting", "This push was approved or changed meanwhile. Reload.");
-      await audit(tx, mm.businessId, user.id, "push_approved", row, { xero_amount_due: v.invoice.amountDue, account: conn.push_account_name });
+      await audit(tx, mm.businessId, user.id, "push_approved", row, { xero_amount_due: v.ok ? v.invoice.amountDue : null, account: now.push_account_name });
       await enqueueJob(tx, "accounting_push");
       return { item: view(await rowById(tx, mm.businessId, row.id)) };
     });
@@ -257,17 +266,27 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
       if (!["failed", "blocked"].includes(row.status)) throw conflict("not_retryable", "Only a failed or blocked push can be retried.");
       return { mm, conn, row };
     });
+    let fresh = false;
+    if (row.sends > 0) {
+      const since = row.last_send_at ? Date.now() - Date.parse(row.last_send_at) : Infinity;
+      if (since < cfg.timing.waitOutMs) throw conflict("too_soon", "NoChase sent this a few minutes ago. Wait until Xero's retry window has passed (about 7 minutes), then retry.");
+      const pays = await cfg.writer.paymentsForInvoice(conn.push_connected_account_id!, mm.businessId, row.org_id, row.external_invoice_id);
+      if (pays.kind !== "ok") throw xeroTrouble(pays, "read the invoice's payments");
+      fresh = !pays.value.some((x) => x.reference.includes(`NoChase P-${row.code}`) && x.status !== "DELETED");
+    }
     const r = await cfg.writer.readInvoice(conn.push_connected_account_id!, mm.businessId, row.org_id, row.external_invoice_id);
     if (r.kind !== "ok") throw xeroTrouble(r, "read the invoice");
     const due = minorOf(r.value.amountDue, row.currency_exponent as 0 | 2 | 3);
     const paid = minorOf(r.value.amountPaid || "0", row.currency_exponent as 0 | 2 | 3);
     return asUser(req, async (tx, user) => {
       const { rowCount } = await tx.query(
-        `update public.accounting_push_items set status = 'waiting_approval', approved_by = null, approved_at = null, last_error = null, match_external_id = null,
-                next_attempt_at = null, seen_amount_due_minor = $2, seen_amount_paid_minor = $3, seen_updated_utc = $4
-          where id = $1 and status in ('failed', 'blocked')`, [row.id, due?.toString() ?? null, paid?.toString() ?? null, r.value.updatedUtc]);
+        `update public.accounting_push_items set status = 'waiting_approval', approved_by = null, approved_at = null, approved_account_id = null, last_error = null,
+                match_external_id = null, next_attempt_at = null, seen_amount_due_minor = $2, seen_amount_paid_minor = $3, seen_updated_utc = $4,
+                sends = case when $5 then 0 else sends end, idempotency_key = case when $5 then null else idempotency_key end,
+                key_first_used_at = case when $5 then null else key_first_used_at end
+          where id = $1 and status in ('failed', 'blocked') and sends = $6`, [row.id, due?.toString() ?? null, paid?.toString() ?? null, r.value.updatedUtc, fresh, row.sends]);
       if (!rowCount) throw conflict("not_retryable", "This push changed meanwhile. Reload.");
-      await audit(tx, mm.businessId, user.id, "push_retried", row, { was: row.status, sends_so_far: row.sends });
+      await audit(tx, mm.businessId, user.id, "push_retried", row, { was: row.status, sends_so_far: row.sends, ...(fresh ? { checked_xero: "no payment with this push's marker; it can be sent afresh" } : {}) });
       return view(await rowById(tx, mm.businessId, row.id));
     });
   });

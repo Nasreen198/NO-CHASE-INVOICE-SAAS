@@ -219,11 +219,11 @@ export interface PushRow {
   id: string; business_id: string; org_id: string; code: string; payment_id: string; invoice_id: string; external_invoice_id: string;
   amount_minor: string; currency: string; currency_exponent: number; paid_on: string; reference: string | null;
   seen_amount_due_minor: string | null; seen_amount_paid_minor: string | null; seen_updated_utc: string | null;
-  status: string; prepared_by: string; approved_by: string | null; sends: number; last_send_at: string | null; next_attempt_at: string | null;
+  status: string; prepared_by: string; approved_by: string | null; approved_account_id: string | null; sends: number; last_send_at: string | null; next_attempt_at: string | null;
   idempotency_key: string | null; key_first_used_at: string | null; external_id: string | null; match_external_id: string | null; last_error: string | null;
 }
 const ROW_COLS = `id, business_id, org_id, code, payment_id, invoice_id, external_invoice_id, amount_minor::text, currency, currency_exponent, paid_on::text,
-  reference, seen_amount_due_minor::text, seen_amount_paid_minor::text, seen_updated_utc, status, prepared_by, approved_by, sends,
+  reference, seen_amount_due_minor::text, seen_amount_paid_minor::text, seen_updated_utc, status, prepared_by, approved_by, approved_account_id, sends,
   to_char(last_send_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as last_send_at, to_char(next_attempt_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as next_attempt_at, idempotency_key,
   to_char(key_first_used_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as key_first_used_at, external_id, match_external_id, last_error`;
 export interface PushConn {
@@ -276,7 +276,8 @@ export async function checkAgainstXero(w: BooksWriter, cid: string, bid: string,
   if (conn.push_account_currency && conn.push_account_currency !== row.currency) {
     return { ok: false, status: "blocked", reason: `The chosen bank account is in ${conn.push_account_currency}; this invoice is in ${row.currency}` };
   }
-  if (row.seen_updated_utc && x.updatedUtc && x.updatedUtc !== row.seen_updated_utc) {
+  if (!row.seen_updated_utc || !x.updatedUtc) return { ok: false, status: "blocked", reason: "Xero's last-changed time couldn't be read, so a change there can't be ruled out" };
+  if (x.updatedUtc !== row.seen_updated_utc) {
     return { ok: false, status: "blocked", reason: "Changed in Xero since this was prepared. Sync, then retry to check it again" };
   }
   const due = minor(x.amountDue, row.currency_exponent);
@@ -317,10 +318,34 @@ async function saveAttempts(tx: Tx, row: PushRow, attempts: Attempt[]) {
                     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [row.business_id, row.id, x.step, x.key, x.status, x.outcome, x.detail, x.min, x.day]);
   }
 }
-const auditAfter = (row: PushRow, extra: Record<string, unknown> = {}) => ({
-  invoice_id: row.invoice_id, payment_id: row.payment_id, amount: toDecimal(row.amount_minor, row.currency_exponent), currency: row.currency,
-  code: row.code, ...extra,
-});
+
+/**
+ * NoChase's side, before Approve and again just before every send (plan 4.4; audit V12-A03): the invoice isn't void, is
+ * still linked to the same Xero invoice, and the payments people recorded on it (less their reversals) still cover every
+ * push on it. A payment reversed (bounced) after it was prepared or approved is never sent.
+ */
+export async function nochaseCheck(tx: Tx, row: Pick<PushRow, "id" | "invoice_id" | "org_id" | "external_invoice_id">): Promise<string | null> {
+  const { rows } = await tx.query<{ lifecycle: string; external_provider: string | null; external_id: string | null; person_net: string; pushed: string }>(
+    `select i.lifecycle::text, i.external_provider, i.external_id,
+            coalesce((select sum(case p.kind when 'payment' then p.amount_minor when 'reversal' then -p.amount_minor else 0 end)
+                        from public.payments p where p.invoice_id = i.id and p.source in ('manual', 'csv')), 0)::text as person_net,
+            coalesce((select sum(x.amount_minor) from public.accounting_push_items x where x.invoice_id = i.id and x.status <> 'cancelled'), 0)::text as pushed
+       from public.invoices i where i.id = $1`, [row.invoice_id]);
+  const i = rows[0];
+  if (!i) return "The invoice isn't in NoChase any more";
+  if (i.lifecycle === "void") return "The invoice was voided in NoChase";
+  if (i.external_provider !== "xero" || i.external_id !== `${row.org_id}:${row.external_invoice_id}`) return "The invoice isn't linked to this Xero invoice any more";
+  if (BigInt(i.person_net) < BigInt(i.pushed)) return "A payment on this invoice was reversed in NoChase, so less is paid than is being pushed; check it first";
+  return null;
+}
+/** The connection is ready to send for this row: both switches on, write access working, same organisation. */
+const connReady = (c: PushConn | null, orgId?: string): c is PushConn => Boolean(c && c.status === "connected" && c.provider === "xero" && c.push_enabled
+  && c.push_status === "connected" && c.push_connected_account_id && c.push_account_id && c.org_id && (orgId === undefined || c.org_id === orgId));
+async function auditAfter(tx: Tx, row: PushRow, extra: Record<string, unknown> = {}) {
+  const { rows } = await tx.query<{ n: string }>("select invoice_number as n from public.invoices where id = $1", [row.invoice_id]);
+  return { invoice_id: row.invoice_id, invoice_number: rows[0]?.n ?? null, payment_id: row.payment_id, amount: toDecimal(row.amount_minor, row.currency_exponent),
+    currency: row.currency, code: row.code, ...extra };
+}
 
 export interface PushRunSummary { processed: number; sent: number; waiting: number; failed: number; blocked: number }
 
@@ -332,56 +357,65 @@ export async function runPushJob(cfg: ConfigWithPush, db: Db, businessId: string
   const { rows: a } = await db.query<{ actor: string | null }>("select private.daily_job_actor($1) as actor", [businessId]);
   const admin = a[0]?.actor;
   if (!admin) throw new Error("push job: the business has no Admin");
+  const asAdmin = <T>(fn: (tx: Tx) => Promise<T>) => withUser(db, { sub: admin, role: "authenticated" }, fn);
   const t = push.timing;
-  const scan = await withUser(db, { sub: admin, role: "authenticated" }, async (tx) => {
+  const scan = await asAdmin(async (tx) => {
     const conn = await pushConnection(tx, businessId);
-    // a stopped worker left a row "sending": its call may have reached Xero
-    await tx.query(`update public.accounting_push_items set status = 'unknown', next_attempt_at = now(), last_error = 'The sending stopped part-way; checking Xero before anything else'
-                     where business_id = $1 and status = 'sending' and updated_at < now() - make_interval(secs => $2)`, [businessId, t.staleSendingMs / 1000]);
-    const ready = conn && conn.status === "connected" && conn.provider === "xero" && conn.push_enabled && conn.push_status === "connected" && conn.push_connected_account_id && conn.push_account_id && conn.org_id;
-    if (!ready) {
+    // a stopped worker left a row "sending": its call may have reached Xero (its claim ends here)
+    const { rows: stale } = await tx.query<PushRow>(
+      `update public.accounting_push_items set status = 'unknown', claim_token = null, next_attempt_at = now(), last_error = 'The sending stopped part-way; checking Xero before anything else'
+        where business_id = $1 and status = 'sending' and updated_at < now() - make_interval(secs => $2) returning ${ROW_COLS}`, [businessId, t.staleSendingMs / 1000]);
+    for (const r of stale) await writeAudit(tx, { businessId, actor: admin, entity: "accounting_push", entityId: r.id, action: "push_unknown", after: await auditAfter(tx, r, { reason: "the sending stopped part-way", by: "push job" }) });
+    if (!connReady(conn)) {
       await tx.query(`update public.accounting_push_items set last_error = 'Push to Xero is switched off or not set up; it waits'
                        where business_id = $1 and status = 'approved'`, [businessId]);
-      return { conn, due: [] as PushRow[], syncing: false, capped: false };
+      return { conn, due: [] as PushRow[], syncing: false, sentToday: 0 };
     }
     const { rowCount: syncing } = await tx.query("select 1 from public.sync_runs where business_id = $1 and status = 'running' and started_at > now() - interval '30 minutes'", [businessId]);
-    const { rows: sent } = await tx.query<{ n: number }>("select count(*)::int as n from public.accounting_push_attempts where business_id = $1 and step = 'send' and at > now() - interval '24 hours'", [businessId]);
+    // calls Xero answered "slow down" or "not signed in" made nothing and don't count
+    const { rows: sent } = await tx.query<{ n: number }>(`select count(*)::int as n from public.accounting_push_attempts where business_id = $1 and step = 'send'
+                                                            and outcome not in ('rate_limited', 'auth') and at > now() - interval '24 hours'`, [businessId]);
     const { rows: due } = await tx.query<PushRow>(
       `select ${ROW_COLS} from public.accounting_push_items where business_id = $1 and status in ('approved', 'unknown')
           and (next_attempt_at is null or next_attempt_at <= now()) order by approved_at nulls last, prepared_at limit 5`, [businessId]);
-    return { conn, due, syncing: Boolean(syncing), capped: (sent[0]?.n ?? 0) >= push.dailyCap };
+    return { conn, due, syncing: Boolean(syncing), sentToday: sent[0]?.n ?? 0 };
   });
+  const conn0 = scan.conn;
+  if (!connReady(conn0)) return out; // waits; a switch turned on or a reconnect queues the job again
   if (scan.syncing) { await later(db, admin, 60); return out; } // never alongside a pull (plan 4.1)
-  if (scan.capped) {
-    await withUser(db, { sub: admin, role: "authenticated" }, (tx) => tx.query(
-      `update public.accounting_push_items set last_error = $2 where business_id = $1 and status in ('approved', 'unknown')`,
-      [businessId, `The daily limit of ${push.dailyCap} pushes is reached; it continues later`]));
-    await later(db, admin, 3600);
-    return out;
-  }
+  let sentToday = scan.sentToday;
   for (const row of scan.due) {
-    out.processed += 1;
-    if (row.org_id !== scan.conn!.org_id) { // Xero was reconnected to another organisation: never send there
-      await withUser(db, { sub: admin, role: "authenticated" }, (tx) => tx.query(
-        `update public.accounting_push_items set status = 'blocked', last_error = 'Prepared for another Xero organisation than the one connected now'
-          where id = $1 and status in ('approved', 'unknown')`, [row.id]));
-      out.blocked += 1;
-      continue;
+    if (sentToday >= push.dailyCap) {
+      await asAdmin((tx) => tx.query(`update public.accounting_push_items set last_error = $2 where business_id = $1 and status in ('approved', 'unknown')`,
+        [businessId, `The daily limit of ${push.dailyCap} pushes is reached; it continues later`]));
+      await later(db, admin, 3600);
+      return out;
     }
-    const r = await processRow(push, db, scan.conn!, row, admin, now);
-    out[r] += 1;
-    if (r === "sent") await refreshSiblings(push, db, scan.conn!, row, admin);
+    const r = await processRow(push, db, row, admin, now);
+    if (r === "stop") break; // switched off or disconnected meanwhile: nothing more is sent in this run
+    if (r === "skipped") continue;
+    out.processed += 1;
+    out[r.outcome] += 1;
+    if (r.sentCall) sentToday += 1;
+    if (r.outcome === "sent") await refreshSiblings(push, db, conn0, row, admin);
   }
-  // the next try, if any row waits for a time
-  const next = await withUser(db, { sub: admin, role: "authenticated" }, async (tx) => (await tx.query<{ secs: number | null }>(
-    `select extract(epoch from (min(coalesce(next_attempt_at, now())) - now()))::int as secs from public.accounting_push_items
-      where business_id = $1 and status in ('approved', 'unknown')`, [businessId])).rows[0]?.secs ?? null);
-  if (next !== null && scan.conn?.push_enabled) await later(db, admin, Math.max(30, next));
+  // the next run: soon if rows are still due, else when the next row waits until; nothing when push can't send
+  const next = await asAdmin(async (tx) => {
+    if (!connReady(await pushConnection(tx, businessId))) return null;
+    const { rows } = await tx.query<{ due_now: number; secs: number | null }>(
+      `select count(*) filter (where next_attempt_at is null or next_attempt_at <= now())::int as due_now,
+              extract(epoch from (min(next_attempt_at) filter (where next_attempt_at > now()) - now()))::int as secs
+         from public.accounting_push_items where business_id = $1 and status in ('approved', 'unknown')`, [businessId]);
+    const x = rows[0];
+    return x?.due_now ? 30 : x?.secs ?? null;
+  });
+  if (next !== null) await later(db, admin, Math.max(30, next));
   return out;
 }
 /**
  * Our own push changes the invoice in Xero. Other pushes on the same invoice that wait for approval or sending take the
- * new picture, so they aren't blocked as "changed in Xero" by NoChase's own payment. One extra read, only when they exist.
+ * new picture only when the only change in Xero is this payment (amount paid up and amount due down by exactly it); any
+ * other change stays visible, and the check blocks them for a person (audit V12-A05).
  */
 async function refreshSiblings(push: PushConfig, db: Db, conn: PushConn, row: PushRow, actor: string) {
   const asActor = <T>(fn: (tx: Tx) => Promise<T>) => withUser(db, { sub: actor, role: "authenticated" }, fn);
@@ -390,13 +424,15 @@ async function refreshSiblings(push: PushConfig, db: Db, conn: PushConn, row: Pu
     [row.business_id, row.invoice_id, row.id]));
   if (!rowCount) return;
   const r = await push.writer.readInvoice(conn.push_connected_account_id!, row.business_id, row.org_id, row.external_invoice_id);
-  if (r.kind !== "ok") return; // they stay as they were: the check blocks them and a person retries
+  if (r.kind !== "ok" || !r.value.updatedUtc) return; // they stay as they were: the check blocks them and a person retries
   const due = minor(r.value.amountDue, row.currency_exponent);
   const paid = minor(r.value.amountPaid, row.currency_exponent);
+  if (due === null || paid === null) return;
   await asActor((tx) => tx.query(
     `update public.accounting_push_items set seen_amount_due_minor = $4, seen_amount_paid_minor = $5, seen_updated_utc = $6
-      where business_id = $1 and invoice_id = $2 and id <> $3 and status in ('waiting_approval', 'approved') and sends = 0`,
-    [row.business_id, row.invoice_id, row.id, due?.toString() ?? null, paid?.toString() ?? null, r.value.updatedUtc]));
+      where business_id = $1 and invoice_id = $2 and id <> $3 and status in ('waiting_approval', 'approved') and sends = 0
+        and seen_amount_paid_minor = $5::bigint - $7::bigint and seen_amount_due_minor = $4::bigint + $7::bigint`,
+    [row.business_id, row.invoice_id, row.id, due.toString(), paid.toString(), r.value.updatedUtc, row.amount_minor]));
 }
 
 async function later(db: Db, actor: string, seconds: number) {
@@ -404,44 +440,73 @@ async function later(db: Db, actor: string, seconds: number) {
 }
 
 type Outcome = "sent" | "waiting" | "failed" | "blocked";
-/** One row: claim it, decide (same key / wait / reconcile / check), send at most once, record everything. */
-async function processRow(push: PushConfig, db: Db, conn: PushConn, row0: PushRow, actor: string, now: () => number): Promise<Outcome> {
+type RowResult = { outcome: Outcome; sentCall: boolean } | "stop" | "skipped";
+/**
+ * One row: claim it (with a token only this run holds), check NoChase's side and the switches, decide (same key / wait /
+ * reconcile / check), send at most once, record everything. Every later write needs the token, so a run that stalled
+ * and lost its claim can't send or record (audit V12-A09).
+ */
+async function processRow(push: PushConfig, db: Db, row0: PushRow, actor: string, now: () => number): Promise<RowResult> {
   // the job acts as the business's job Admin (as the daily check); the audit names who approved it
   const asActor = <T>(fn: (tx: Tx) => Promise<T>) => withUser(db, { sub: actor, role: "authenticated" }, fn);
   const t = push.timing;
   const w = push.writer;
-  const cid = conn.push_connected_account_id!;
   const before = row0.status as "approved" | "unknown";
-  // 1. claim (one send at a time per row: a repeated or overlapping job finds nothing)
-  const claimed = await asActor(async (tx) => (await tx.query<PushRow>(
-    `update public.accounting_push_items set status = 'sending', last_error = null where id = $1 and status in ('approved', 'unknown')
-       and (next_attempt_at is null or next_attempt_at <= now()) returning ${ROW_COLS}`, [row0.id])).rows[0]);
-  if (!claimed) return "waiting";
-  const row = claimed;
+  // 1. claim, with the switches and NoChase's side checked in the same transaction
+  type Claim = { stop: true } | { blocked: boolean } | { row: PushRow & { claim_token: string }; conn: PushConn } | { none: true };
+  const claim: Claim = await asActor(async (tx): Promise<Claim> => {
+    const conn = await pushConnection(tx, row0.business_id, true);
+    if (!connReady(conn)) return { stop: true };
+    const blockFor = async (reason: string) => {
+      const { rowCount } = await tx.query(`update public.accounting_push_items set status = 'blocked', next_attempt_at = null, last_error = $2
+          where id = $1 and status in ('approved', 'unknown')`, [row0.id, reason]);
+      if (rowCount) await writeAudit(tx, { businessId: row0.business_id, actor, entity: "accounting_push", entityId: row0.id, action: "push_blocked", after: await auditAfter(tx, row0, { reason, by: "push job" }) });
+      return { blocked: Boolean(rowCount) };
+    };
+    // Xero was reconnected to another organisation: never send there
+    if (conn.org_id !== row0.org_id) return blockFor("Prepared for another Xero organisation than the one connected now");
+    const reason = await nochaseCheck(tx, row0);
+    if (reason) return blockFor(reason);
+    const { rows } = await tx.query<PushRow & { claim_token: string }>(
+      `update public.accounting_push_items set status = 'sending', claim_token = gen_random_uuid(), last_error = null where id = $1 and status in ('approved', 'unknown')
+         and (next_attempt_at is null or next_attempt_at <= now()) returning ${ROW_COLS}, claim_token::text`, [row0.id]);
+    return rows[0] ? { row: rows[0], conn } : { none: true };
+  });
+  if ("stop" in claim) return "stop";
+  if ("blocked" in claim) return claim.blocked ? { outcome: "blocked", sentCall: false } : "skipped";
+  if ("none" in claim) return "skipped"; // another run has it
+  const row = claim.row;
+  const conn = claim.conn;
+  const token = row.claim_token;
+  const cid = conn.push_connected_account_id!;
+  let sentCall = false;
   const attempts: Attempt[] = [];
   const log = (step: "check" | "lookup", r: XeroResult<unknown>, detail?: string) => attempts.push({ step, r, detail });
-  const finish = async (status: string, set: Record<string, unknown>, audit?: { action: string; extra?: Record<string, unknown> }, conn?: { pushFailed?: boolean }) => {
-    await asActor(async (tx) => {
+  /** the row's next state, only while this run still holds the claim */
+  const finish = async (status: string, set: Record<string, unknown>, audit?: { action: string; extra?: Record<string, unknown> }, c?: { pushFailed?: boolean }) =>
+    asActor(async (tx) => {
       const cols = Object.keys(set);
-      await tx.query(`update public.accounting_push_items set status = $2${cols.map((c, k) => `, ${c} = $${k + 3}`).join("")} where id = $1`,
-        [row.id, status, ...cols.map((c) => set[c])]);
+      const { rowCount } = await tx.query(`update public.accounting_push_items set status = $2, claim_token = null${cols.map((c2, k) => `, ${c2} = $${k + 4}`).join("")}
+                                            where id = $1 and status = 'sending' and claim_token = $3::uuid`, [row.id, status, token, ...cols.map((c2) => set[c2])]);
+      if (!rowCount) return false; // the claim was lost (the run stalled): another run decides
       await saveAttempts(tx, row, attempts);
-      if (conn?.pushFailed) await tx.query("update public.accounting_connections set push_status = 'failed' where business_id = $1 and push_status = 'connected'", [row.business_id]);
-      if (audit) await writeAudit(tx, { businessId: row.business_id, actor, entity: "accounting_push", entityId: row.id, action: audit.action, after: auditAfter(row, { approved_by: row.approved_by, by: "push job", ...audit.extra }) });
+      if (c?.pushFailed) await tx.query("update public.accounting_connections set push_status = 'failed' where business_id = $1 and push_status = 'connected'", [row.business_id]);
+      if (audit) await writeAudit(tx, { businessId: row.business_id, actor, entity: "accounting_push", entityId: row.id, action: audit.action, after: await auditAfter(tx, row, { approved_by: row.approved_by, by: "push job", ...audit.extra }) });
+      return true;
     });
-  };
+  const done = (o: Outcome) => (ok: boolean): RowResult => (ok ? { outcome: o, sentCall } : "skipped");
   const waitAgain = (reason: string, ms: number, auth = false) =>
-    finish(row.sends > 0 ? "unknown" : "approved", { next_attempt_at: new Date(now() + ms).toISOString(), last_error: reason.slice(0, 300) }, undefined, { pushFailed: auth }).then(() => "waiting" as const);
+    finish(row.sends > 0 ? "unknown" : "approved", { next_attempt_at: new Date(now() + ms).toISOString(), last_error: reason.slice(0, 300) }, undefined, { pushFailed: auth }).then(done("waiting"));
   const nowMs = now();
   const lastSend = row.last_send_at ? Date.parse(row.last_send_at) : null;
   const keyFirst = row.key_first_used_at ? Date.parse(row.key_first_used_at) : null;
+  const adopt = (paymentId: string) => finish("sent", { external_id: paymentId, finished_at: new Date(now()).toISOString(), last_error: null, next_attempt_at: null },
+    { action: "push_sent", extra: { xero_payment_id: paymentId, found_by: "marker" } }).then(done("sent"));
 
   // 2. decide
-  let key: string;
   if (row.sends > 0) {
     if (before === "unknown" && row.idempotency_key && keyFirst !== null && nowMs - keyFirst < t.sameKeyWindowMs) {
-      key = row.idempotency_key; // step 1: the same key; Xero replays its answer or makes the payment once
-      return send(key, false);
+      return send(row.idempotency_key, false); // step 1: the same key; Xero replays its answer or makes the payment once
     }
     if (lastSend !== null && nowMs - lastSend < t.waitOutMs) {
       return waitAgain("Waiting until Xero's retry window has passed, then checking Xero", lastSend + t.waitOutMs - nowMs); // step 2
@@ -455,11 +520,9 @@ async function processRow(push: PushConfig, db: Db, conn: PushConn, row0: PushRo
     }
     const marked = pays.value.filter((p) => hasMarker(p.reference, row.code));
     const live = marked.filter((p) => p.status !== "DELETED");
-    if (live.length === 1) {
-      return finish("sent", { external_id: live[0]!.id, finished_at: new Date(nowMs).toISOString(), last_error: null }, { action: "push_sent", extra: { xero_payment_id: live[0]!.id, found_by: "marker" } }).then(() => "sent" as const);
-    }
+    if (live.length === 1) return adopt(live[0]!.id);
     if (live.length > 1) return failNow("More than one payment in Xero carries this push's marker; check Xero");
-    if (marked.length) return failNow("Deleted in Xero after NoChase recorded it; decide before sending again");
+    if (marked.length) return failNow("Deleted in Xero after NoChase recorded it. An Admin's Retry checks Xero and asks for a new approval before sending again");
     // not found: is there a payment of exactly this amount without our marker since we looked? (ambiguous: a person decides)
     const inv = await w.readInvoice(cid, row.business_id, row.org_id, row.external_invoice_id);
     log("check", inv);
@@ -468,65 +531,77 @@ async function processRow(push: PushConfig, db: Db, conn: PushConn, row0: PushRo
     if (paidNow !== null && row.seen_amount_paid_minor !== null && paidNow - BigInt(row.seen_amount_paid_minor) === BigInt(row.amount_minor)) {
       return blockNow("Xero shows this amount paid, but not with NoChase's marker; check Xero, then mark it or retry");
     }
-    if (row.sends >= t.maxSends) return failNow("Xero didn't answer; check Xero, then retry");
+    if (row.sends >= t.maxSends) return failNow("Xero didn't answer clearly several times. An Admin's Retry checks Xero and asks for a new approval");
   }
   // 4. checks before a new send
   const v = await checkAgainstXero(w, cid, row.business_id, row, conn, log);
   if (!v.ok) {
-    if (v.status === "adopt") {
-      return finish("sent", { external_id: v.paymentId, finished_at: new Date(nowMs).toISOString(), last_error: null }, { action: "push_sent", extra: { xero_payment_id: v.paymentId, found_by: "marker" } }).then(() => "sent" as const);
-    }
+    if (v.status === "adopt") return adopt(v.paymentId);
     if (v.status === "blocked") return blockNow(v.reason, v.match);
     return waitAgain(v.reason, (v.retryAfter ?? 120) * 1000, v.auth);
   }
-  key = newIdempotencyKey();
-  return send(key, true);
+  return send(newIdempotencyKey(), true);
 
-  async function send(k: string, fresh: boolean): Promise<Outcome> {
-    // the key and the attempt are saved BEFORE the call: a crash mid-call still shows "may exist in Xero"
+  async function send(k: string, fresh: boolean): Promise<RowResult> {
+    // Just before the call, in one transaction: this run still holds the row, both switches are still on, the bank
+    // account is the one approved, and NoChase's side still holds (audit V12-A02, A03, A06). The key and the attempt are
+    // saved BEFORE the call, so a crash mid-call still shows "may exist in Xero".
     const prevSends = row.sends;
     const sends = prevSends + 1;
     const at = new Date(now()).toISOString();
-    await asActor((tx) => tx.query(
-      `update public.accounting_push_items set idempotency_key = $2, key_first_used_at = case when $3 then $4::timestamptz else key_first_used_at end,
-              sends = $5, last_send_at = $4::timestamptz where id = $1 and status = 'sending'`, [row.id, k, fresh, at, sends]));
+    type Go = { lost: true } | { stop: string } | { block: string } | { account: string };
+    const go: Go = await asActor(async (tx): Promise<Go> => {
+      const c = await pushConnection(tx, row.business_id, true);
+      if (!connReady(c, row.org_id)) return { stop: "Push to Xero was switched off or disconnected; it waits" };
+      if (row.approved_account_id && c.push_account_id !== row.approved_account_id) return { block: "The bank account changed after this was approved. Retry to approve it again" };
+      const reason = await nochaseCheck(tx, row);
+      if (reason) return { block: reason };
+      const { rowCount } = await tx.query(
+        `update public.accounting_push_items set idempotency_key = $3, key_first_used_at = case when $4 then $5::timestamptz else key_first_used_at end,
+                sends = $6, last_send_at = $5::timestamptz where id = $1 and status = 'sending' and claim_token = $2::uuid`, [row.id, token, k, fresh, at, sends]);
+      return rowCount ? { account: c.push_account_id! } : { lost: true };
+    });
+    if ("lost" in go) return "skipped";
+    if ("stop" in go) { await finish(prevSends > 0 ? "unknown" : "approved", { last_error: go.stop }); return "stop"; }
+    if ("block" in go) return blockNow(go.block);
     row.sends = sends;
+    sentCall = true;
     const r = await w.createPayment(cid, row.business_id, row.org_id, {
-      invoiceId: row.external_invoice_id, accountId: conn.push_account_id!, date: row.paid_on,
+      invoiceId: row.external_invoice_id, accountId: go.account, date: row.paid_on,
       amount: toDecimal(row.amount_minor, row.currency_exponent), reference: referenceFor(row.code, row.reference),
     }, k);
     attempts.push({ step: "send", key: k, r });
     if (r.kind === "ok") {
       return finish("sent", { external_id: r.value.paymentId, finished_at: new Date(now()).toISOString(), last_error: null, next_attempt_at: null },
-        { action: "push_sent", extra: { xero_payment_id: r.value.paymentId } }).then(() => "sent" as const);
+        { action: "push_sent", extra: { xero_payment_id: r.value.paymentId } }).then(done("sent"));
     }
     if (r.kind === "refused") {
-      const msg = /idempotency key/i.test(r.message) ? `NoChase sent a retry that didn't match the first request (a bug; report it): ${r.message}` : `Xero refused it: ${r.message}`;
+      const mismatch = /idempotency key/i.test(r.message);
+      const msg = mismatch ? `NoChase sent a retry that didn't match the first request (a bug; report it): ${r.message}` : `Xero refused it: ${r.message}`;
       // a clear refusal made nothing in Xero: this call doesn't count as one that may have (an earlier unclear one still does)
-      return failNow(msg, /idempotency key/i.test(msg) ? undefined : prevSends);
+      return failNow(msg, mismatch ? undefined : prevSends);
     }
     if (r.kind === "not_found") return failNow("Xero couldn't find the invoice", prevSends);
     // not processed by Xero (rate limits and sign-in are checked before anything else): the state before this send stands,
     // and this call doesn't count as one that may have made a payment
     if (r.kind === "rate_limited") {
-      await finish(prevSends > 0 ? "unknown" : "approved", { sends: prevSends, next_attempt_at: new Date(now() + r.retryAfter * 1000).toISOString(), last_error: r.problem === "day" ? "Xero's daily limit is reached; it continues later" : "Xero asked NoChase to slow down" });
-      return "waiting";
+      return finish(prevSends > 0 ? "unknown" : "approved", { sends: prevSends, next_attempt_at: new Date(now() + r.retryAfter * 1000).toISOString(), last_error: r.problem === "day" ? "Xero's daily limit is reached; it continues later" : "Xero asked NoChase to slow down" })
+        .then(done("waiting"));
     }
     if (r.kind === "auth") {
-      await finish(prevSends > 0 ? "unknown" : "approved", { sends: prevSends, next_attempt_at: null, last_error: "Xero refused the push connection: an Admin reconnects it" }, undefined, { pushFailed: true });
-      return "waiting";
+      return finish(prevSends > 0 ? "unknown" : "approved", { sends: prevSends, next_attempt_at: null, last_error: "Xero refused the push connection: an Admin reconnects it" }, undefined, { pushFailed: true })
+        .then(done("waiting"));
     }
     // no answer: it may exist in Xero -> unknown; the same key soon, then wait out the key and look up
     const wait = t.backoffMs[Math.min(sends - 1, t.backoffMs.length - 1)] ?? 60_000;
-    await finish("unknown", { next_attempt_at: new Date(now() + wait).toISOString(), last_error: `No clear answer from Xero (${r.message}); checking before anything else` });
-    return "waiting";
+    return finish("unknown", { next_attempt_at: new Date(now() + wait).toISOString(), last_error: `No clear answer from Xero (${r.message}); checking before anything else` }).then(done("waiting"));
   }
   function failNow(reason: string, sends?: number) {
     return finish("failed", { last_error: reason.slice(0, 300), next_attempt_at: null, finished_at: new Date(now()).toISOString(), ...(sends === undefined ? {} : { sends }) },
-      { action: "push_failed", extra: { reason } }).then(() => "failed" as const);
+      { action: "push_failed", extra: { reason } }).then(done("failed"));
   }
   function blockNow(reason: string, match?: string) {
-    return finish("blocked", { last_error: reason.slice(0, 300), next_attempt_at: null, match_external_id: match ?? null }, { action: "push_blocked", extra: { reason } }).then(() => "blocked" as const);
+    return finish("blocked", { last_error: reason.slice(0, 300), next_attempt_at: null, match_external_id: match ?? null }, { action: "push_blocked", extra: { reason } }).then(done("blocked"));
   }
 }
 
@@ -562,7 +637,9 @@ export class FakeXeroWriter implements BooksWriter {
   calls: Array<{ op: string; key?: string }> = [];
   /** what the next createPayment calls do: "ok" | "lost" (made in Xero, answer lost) | "timeout" (not made) | "429" | "429day" | "401" | "500" */
   sendPlan: string[] = [];
-  readPlan: string[] = [];   // for readInvoice: "ok" | "429" | "401" | "500"
+  readPlan: string[] = [];   // for readInvoice: "ok" | "429" | "401" | "500" | "nodate" (no last-changed time)
+  /** runs inside the next createPayment calls, before Xero "answers" (a person acting meanwhile) */
+  duringSend: Array<() => Promise<void>> = [];
   lookupPlan: string[] = []; // for paymentsForInvoice: "ok" | "unreadable"
   addInvoice(id: string, total: number, opts: Partial<{ status: string; currency: string; paid: number }> = {}) {
     const paid = opts.paid ?? 0;
@@ -593,7 +670,7 @@ export class FakeXeroWriter implements BooksWriter {
     if (plan === "500") return { kind: "no_answer", status: 500, message: "Xero answered 500" };
     const i = this.invoices.get(id);
     if (!i) return { kind: "not_found", status: 404, limits: this.lim };
-    return { kind: "ok", status: 200, limits: this.lim, value: { id, status: i.status, currency: i.currency, amountDue: i.due.toFixed(2), amountPaid: i.paid.toFixed(2), total: i.total.toFixed(2), updatedUtc: `/Date(${1765000000000 + i.updated})/` } };
+    return { kind: "ok", status: 200, limits: this.lim, value: { id, status: i.status, currency: i.currency, amountDue: i.due.toFixed(2), amountPaid: i.paid.toFixed(2), total: i.total.toFixed(2), updatedUtc: plan === "nodate" ? null : `/Date(${1765000000000 + i.updated})/` } };
   }
   async paymentsForInvoice(_c: string, _b: string, _t: string, id: string): Promise<XeroResult<XeroPaymentSeen[]>> {
     this.calls.push({ op: "lookup" });
@@ -606,6 +683,8 @@ export class FakeXeroWriter implements BooksWriter {
   }
   async createPayment(_c: string, _b: string, _t: string, p: NewPayment, key: string): Promise<XeroResult<{ paymentId: string }>> {
     this.calls.push({ op: "create", key });
+    const during = this.duringSend.shift();
+    if (during) await during();
     const plan = this.sendPlan.shift() ?? "ok";
     if (plan === "429") return { kind: "rate_limited", status: 429, retryAfter: 30, problem: "minute", limits: this.lim };
     if (plan === "429day") return { kind: "rate_limited", status: 429, retryAfter: 3600, problem: "day", limits: this.lim };

@@ -84,8 +84,10 @@ beforeAll(async () => {
   expect((await call(admin, "POST", "/accounting/connection/confirm")).json()).toMatchObject({ status: "connected", provider: "xero" });
   books.invoices = Array.from({ length: N }, (_, k) => bookInv(k + 1));
   books.invoices.push({ ...bookInv(90, "600") }); // 400 already paid in Xero: the pull records it as a sync payment
-  expect((await call(admin, "POST", "/accounting/sync")).json()).toMatchObject({ invoices_added: N + 1 });
+  for (let k = 40; k <= 49; k++) books.invoices.push(bookInv(k)); // for the audit-fix tests (V12)
+  expect((await call(admin, "POST", "/accounting/sync")).json()).toMatchObject({ invoices_added: N + 11 });
   for (let k = 1; k <= N; k++) w.addInvoice(X(k), 1000);
+  for (let k = 40; k <= 49; k++) w.addInvoice(X(k), 1000);
   w.addInvoice(X(90), 1000, { paid: 400 });
 });
 afterAll(async () => {
@@ -399,7 +401,8 @@ describe("refusals, limits and changes in Xero", () => {
     expect(a.json().message).toMatch(/Changed in Xero since this was prepared/);
     expect((await call(admin, "POST", `/accounting/push/${id}/retry`)).statusCode).toBe(200);
     expect((await approve(id)).statusCode).toBe(200);
-    expect(await job()).toMatchObject({ sent: 1 });
+    await job(); // (a row an earlier test left waiting may be due too: only this row is checked)
+    expect((await row(id)).status).toBe("sent");
     // voided in Xero: blocked, then cancelled (nothing was ever sent)
     const v = await prepared(await pay(14, "40.00"));
     w.invoices.get(X(14))!.status = "VOIDED";
@@ -451,6 +454,134 @@ describe("refusals, limits and changes in Xero", () => {
   });
 });
 
+describe("audit fixes (V12)", () => {
+  const sync = async () => (await call(admin, "POST", "/accounting/sync")).json();
+  const asAdmin = (sql: string, params: unknown[]) => withUser(db, { sub: admin.id, role: "authenticated" }, (tx) => tx.query(sql, params));
+  const asMember = (sql: string, params: unknown[]) => withUser(db, { sub: member.id, role: "authenticated" }, (tx) => tx.query(sql, params));
+  const queued = async () => Number((await owner.query("select count(*) from pgmq.q_nochase_jobs where message->>'name' = 'accounting_push' and message->>'business_id' = $1", [biz])).rows[0].count);
+
+  it("V12-A01: a real payment entered in Xero on a pushed invoice is recorded; a push still on its way takes nothing back", async () => {
+    await approved(40, "400.00");
+    expect(await job()).toMatchObject({ sent: 1 });
+    await prepared(await pay(41, "250.00")); // waiting for approval: not in Xero yet
+    // Xero: 400 pushed + 100 the bookkeeper entered on INV-240; nothing yet on INV-241
+    books.invoices = books.invoices.map((i) => (i.id === X(40) ? { ...i, balance: "500" } : i));
+    const s = await sync();
+    expect(s.problems.filter((p: J) => p.ref === NUM(40) || p.ref === NUM(41))).toEqual([]);
+    const got = (await owner.query("select p.kind, p.amount_minor::text from payments p where p.invoice_id = $1 and p.source = 'sync'", [await invoiceId(40)])).rows;
+    expect(got).toEqual([{ kind: "payment", amount_minor: "10000" }]);
+    expect((await owner.query("select count(*)::int as n from payments where invoice_id = $1 and source = 'sync'", [await invoiceId(41)])).rows[0].n).toBe(0);
+    // exactly the pushed amount more again is still listed as a possible duplicate
+    books.invoices = books.invoices.map((i) => (i.id === X(40) ? { ...i, balance: "100" } : i));
+    expect((await sync()).problems).toEqual(expect.arrayContaining([expect.objectContaining({ ref: NUM(40), reason: expect.stringMatching(/^Possible duplicate payment/) })]));
+    books.invoices = books.invoices.map((i) => (i.id === X(40) ? { ...i, balance: "500" } : i));
+  });
+
+  it("V12-A02: switching push off while the job runs stops the next send at once", async () => {
+    const a = await approved(42, "10.00");
+    const b = await approved(43, "11.00");
+    w.duringSend = [async () => { expect((await call(admin, "PUT", "/accounting/push/settings", { enabled: false })).statusCode).toBe(200); }];
+    const n = creates();
+    await job();
+    expect(creates()).toBe(n + 1);
+    expect((await row(a)).status).toBe("sent");
+    expect((await row(b)).status).toBe("approved");
+    await call(admin, "PUT", "/accounting/push/settings", { enabled: true });
+    expect(await job()).toMatchObject({ sent: 1 });
+  });
+
+  it("V12-A03: a payment reversed, or an invoice voided, in NoChase after approval is never sent", async () => {
+    const a = await approved(44, "500.00");
+    await pay(44, "500.00", undefined, "reversal");
+    const n = creates();
+    expect(await job()).toMatchObject({ blocked: 1 });
+    expect((await row(a)).last_error).toMatch(/reversed in NoChase/);
+    const b = await approved(45, "50.00");
+    await owner.query("update invoices set lifecycle = 'void' where id = $1", [await invoiceId(45)]);
+    expect(await job()).toMatchObject({ blocked: 1 });
+    expect((await row(b)).last_error).toMatch(/voided in NoChase/);
+    expect(creates()).toBe(n);
+    // a payment already reversed isn't offered and can't be prepared
+    const p = await pay(46, "70.00");
+    await pay(46, "70.00", undefined, "reversal");
+    expect((await call(admin, "GET", "/accounting/push/candidates")).json().candidates.map((c: J) => c.payment_id)).not.toContain(p);
+    expect((await prepare(p)).json().message).toMatch(/reversed in NoChase/);
+  });
+
+  it("V12-A06: a bank account changed after approval blocks the send", async () => {
+    const id = await approved(47, "20.00");
+    w.accounts = [...w.accounts, { id: "acc-bank-2", name: "Savings", code: "092", currency: null }];
+    expect((await call(admin, "PUT", "/accounting/push/settings", { account_id: "acc-bank-2" })).statusCode).toBe(200);
+    const n = creates();
+    expect(await job()).toMatchObject({ blocked: 1 });
+    expect((await row(id)).last_error).toMatch(/bank account changed/);
+    expect(creates()).toBe(n);
+    await call(admin, "PUT", "/accounting/push/settings", { account_id: "acc-bank-1" });
+    w.accounts = w.accounts.filter((x) => x.id !== "acc-bank-2");
+  });
+
+  it("V12-A07: after 'Deleted in Xero', an Admin's Retry checks Xero and a new approval sends it once", async () => {
+    const id = await approved(48, "120.00");
+    w.sendPlan = ["lost"];
+    await job();
+    w.deletePayment(w.payments.find((x) => x.invoiceId === X(48))!.id);
+    await ago(id, 8);
+    w.expireKeys();
+    expect(await job()).toMatchObject({ failed: 1 });
+    const r = await call(admin, "POST", `/accounting/push/${id}/retry`);
+    expect(r.statusCode, r.body).toBe(200);
+    expect(await row(id)).toMatchObject({ status: "waiting_approval", sends: 0, idempotency_key: null });
+    expect((await approve(id)).statusCode).toBe(200);
+    const n = creates();
+    expect(await job()).toMatchObject({ sent: 1 });
+    expect(creates()).toBe(n + 1);
+    expect(w.payments.filter((x) => x.invoiceId === X(48) && x.status !== "DELETED")).toHaveLength(1);
+  });
+
+  it("V12-A08: the job doesn't queue itself while push can't send; one delayed job per business", async () => {
+    await approved(49, "9.00");
+    w.sendPlan = ["401"];
+    await job(); // Xero refused the push sign-in: it waits for a reconnect
+    const before = await queued();
+    expect(await job()).toMatchObject({ processed: 0 });
+    expect(await queued()).toBe(before);
+    await owner.query("delete from pgmq.q_nochase_jobs where message->>'name' = 'accounting_push' and message->>'business_id' = $1", [biz]);
+    const first = (await asAdmin("select private.job_enqueue_later('accounting_push', 600) as id", [])).rows[0].id;
+    const second = (await asAdmin("select private.job_enqueue_later('accounting_push', 900) as id", [])).rows[0].id;
+    expect(first).not.toBeNull();
+    expect(second).toBeNull();
+    await owner.query("update accounting_connections set push_status = 'connected' where business_id = $1", [biz]);
+    expect(await job()).toMatchObject({ sent: 1 });
+  });
+
+  it("V12-A10: the database refuses what the API never does", async () => {
+    const someSent = (await owner.query("select id from accounting_push_items where business_id = $1 and status = 'sent' and sends > 0 limit 1", [biz])).rows[0].id;
+    await expect(asAdmin("update accounting_push_items set sends = 0 where id = $1", [someSent])).rejects.toThrow(/sends count can't go down/);
+    await expect(asAdmin("update accounting_push_items set approved_by = $2 where id = $1", [someSent, member.id])).rejects.toThrow(/approval can't be changed/);
+    const mine = await prepared(await pay(41, "1.00"));
+    // a member cancels only their own; an Admin's preparation is the Admin's
+    const adminsP = (await call(admin, "POST", "/accounting/push", { payment_ids: [await pay(41, "2.00")] })).json().items[0].id;
+    await expect(asMember("update accounting_push_items set status = 'cancelled' where id = $1", [adminsP])).rejects.toThrow(/only an Admin changes a push/);
+    await expect(asMember("update accounting_push_items set last_error = 'x' where id = $1", [mine])).rejects.toThrow(/only an Admin changes a push/);
+    await asMember("update accounting_push_items set status = 'cancelled' where id = $1", [mine]);
+    expect((await row(mine)).status).toBe("cancelled");
+    // the browser's role can't read the idempotency key
+    const grants = (await owner.query(`select column_name from information_schema.column_privileges where table_schema = 'public' and table_name = 'accounting_push_items'
+                                        and grantee = 'authenticated' and privilege_type = 'SELECT'`)).rows.map((x: J) => x.column_name);
+    expect(grants).toContain("status");
+    expect(grants).not.toContain("idempotency_key");
+    expect(grants).not.toContain("claim_token");
+  });
+
+  it("V12-A11: Xero's last-changed time can't be read: blocked at approval", async () => {
+    const id = await prepared(await pay(41, "3.00"));
+    w.readPlan = ["nodate"];
+    const a = await approve(id);
+    expect(a.statusCode).toBe(409);
+    expect(a.json().message).toMatch(/last-changed time couldn't be read/);
+  });
+});
+
 describe("what is never pushed, and who may do what", () => {
   it("M12-T18: reversals, credit notes and payments that came from Xero aren't pushed", async () => {
     const rev = await pay(1, "10.00", undefined, "reversal");
@@ -485,7 +616,7 @@ describe("what is never pushed, and who may do what", () => {
     // an Accounts team member can't approve even directly in the database
     const p = await prepared(await pay(13, "2.00"));
     await expect(withUser(db, { sub: member.id, role: "authenticated" }, (tx) => tx.query("update accounting_push_items set status = 'approved', approved_by = $2 where id = $1", [p, member.id])))
-      .rejects.toThrow(/only an Admin approves/);
+      .rejects.toThrow(/only an Admin (approves|changes a push)/);
     // nor prepare one in someone else's name
     await expect(withUser(db, { sub: member.id, role: "authenticated" }, (tx) => tx.query(
       `insert into accounting_push_items (business_id, provider, org_id, code, payment_id, invoice_id, external_invoice_id, amount_minor, currency, currency_exponent, paid_on, prepared_by)
@@ -504,9 +635,9 @@ describe("what is never pushed, and who may do what", () => {
 describe("read only lists", () => {
   it("imported invoices and contacts", async () => {
     const inv = (await call(viewer, "GET", "/accounting/imported/invoices")).json().invoices;
-    expect(inv.length).toBe(N + 1);
+    expect(inv.length).toBe(N + 11);
     expect(inv.find((x: J) => x.invoice_number === NUM(1))).toMatchObject({ provider: "xero", currency: "USD", total: "1000.00" });
     const c = (await call(viewer, "GET", "/accounting/imported/contacts")).json().contacts;
-    expect(c).toEqual([expect.objectContaining({ name: "Ridgeway University", provider: "xero", invoices: N + 1 })]);
+    expect(c).toEqual([expect.objectContaining({ name: "Ridgeway University", provider: "xero", invoices: N + 11 })]);
   });
 });

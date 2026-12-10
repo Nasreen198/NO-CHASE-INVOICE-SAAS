@@ -153,7 +153,7 @@ export function BooksLinkCard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-xl">
           <p className="text-[13px] font-semibold">Accounting: {connected ? name : tools}</p>
-          <p className="text-[12px] text-muted">Synced every morning and on Sync now. {info?.push?.enabled ? "Pushes only payments an Admin approves." : "Read only."}</p>
+          <p className="text-[12px] text-muted">Synced every morning and on Sync now. {info?.push?.available && info.push.enabled && info.push.status === "connected" ? "Pushes only payments an Admin approves." : "Read only."}</p>
         </div>
         {!info ? <Pill>{loadError ? "Couldn't check" : "Checking…"}</Pill> : !info.available.length ? <Pill>Not set up yet</Pill>
           : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>

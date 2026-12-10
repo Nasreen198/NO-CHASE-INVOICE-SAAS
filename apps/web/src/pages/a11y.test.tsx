@@ -700,18 +700,24 @@ describe("M1-T13 accessibility (axe-core)", () => {
       expect(prep.textContent).toMatch(/\(1\)/);
       // waiting for approval: an Admin approves, after a confirm that names the amount, the invoice, the account and the marker
       const waiting = q.getByRole("heading", { name: "Waiting for approval (1)" }).closest("section")!;
-      fireEvent.click(within(waiting).getByRole("button", { name: "Approve" }));
-      const confirm = q.getByRole("group", { name: "Confirm pushing 400.00 USD to Xero" });
-      expect(confirm.textContent).toMatch(/400\.00 USD.*INV-0027.*Business Bank Account.*NoChase P-AB12CD34/);
-      expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Yes, approve" }));
+      const approveBtn = within(waiting).getByRole("button", { name: "Approve 400.00 USD on INV-0027" });
+      expect(waiting.textContent).toMatch(/Xero owing when prepared: 1000\.00 USD/);
+      fireEvent.click(approveBtn);
+      // the facts side by side: NoChase's payment and Xero as it was when prepared
+      const confirm = q.getByRole("group", { name: "Confirm recording 400.00 USD in Xero" });
+      expect(confirm.textContent).toMatch(/In NoChase400\.00 USD on INV-0027Paid 2026-12-01Prepared by a teammate/);
+      expect(confirm.textContent).toMatch(/In XeroOwing when prepared: 1000\.00 USDInto Business Bank Account, reference NoChase P-AB12CD34/);
+      expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Record 400.00 USD in Xero" }));
+      // Escape closes it and gives focus back to the row's Approve button
       fireEvent.keyDown(confirm, { key: "Escape" });
-      expect(q.queryByRole("group", { name: /Confirm pushing/ })).toBeNull();
+      expect(q.queryByRole("group", { name: /Confirm recording/ })).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(approveBtn));
       // the others: an uncertain one can't be cancelled; a blocked one can be retried or marked; a sent one has no buttons
       const rows = within(q.getByRole("list", { name: "Pushes, newest first" })).getAllByRole("listitem");
       expect(rows.map((r) => r.querySelector("b")!.textContent)).toEqual(["INV-0028", "INV-0029", "INV-0030"]);
       expect(rows[0]!.textContent).toMatch(/Checking Xero.*can't be paid twice/);
       expect(within(rows[0]!).queryAllByRole("button")).toHaveLength(0);
-      expect(within(rows[1]!).getAllByRole("button").map((b) => b.textContent)).toEqual(["Retry", "Mark as already in Xero", "Cancel"]);
+      expect(within(rows[1]!).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Retry 400.00 USD on INV-0029", "Mark 400.00 USD on INV-0029 as already in Xero", "Cancel the push of 400.00 USD on INV-0029"]);
       expect(within(rows[2]!).queryAllByRole("button")).toHaveLength(0);
       // set-up: the account and the switch
       expect(q.getByRole("button", { name: "Switch pushing off" })).toBeTruthy();
@@ -723,7 +729,16 @@ describe("M1-T13 accessibility (axe-core)", () => {
       expect(within(tabs).getByRole("tab", { name: "Contacts" }).getAttribute("aria-selected")).toBe("true");
       expect(await violations(v.container)).toEqual([]);
       v.unmount();
-    } finally { delete conn.push; }
+      // a Viewer sees the lists but can't prepare, approve, retry or cancel
+      me.membership.role = "viewer" as never;
+      const w = render(inShell(<XeroPage />, "/integrations/xero"));
+      const qv = within(w.container);
+      await qv.findByText("Payments that can be pushed");
+      await qv.findByText("INV-0031");
+      expect(qv.queryAllByRole("checkbox")).toHaveLength(0);
+      expect(qv.queryByRole("button", { name: /Prepare for approval|^Approve|^Retry|^Cancel|Set up push|Switch pushing/ })).toBeNull();
+      w.unmount();
+    } finally { delete conn.push; me.membership.role = "admin"; }
   }, 30_000);
 
   it("Settings > Integrations: the accounting card shows the status and opens the Xero page", async () => {
