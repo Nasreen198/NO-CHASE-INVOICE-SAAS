@@ -80,7 +80,11 @@ All runs were on the **TEST** project, with Xero as a stand-in.
 **The whole API suite except `m12.test.ts`** (35 files, 582 tests, on TEST, after the audit fixes): **577 passed, 1 to-do, 4 timed out.**
 - The 4 that timed out: 2 in `m6.test.ts` (the daily job) and 2 in `m4.test.ts` (draft editing).
 - Each hit the 90-second limit during a TEST database stall. One test waited 17 minutes for an answer. None failed a check.
-- RERUN_46
+- **Reruns:**
+  - `m6`, the daily-job and batches groups: 10 of 10 passed.
+  - `m4`, whole file: 23 of 24 passed. The two tests that timed out before now pass. A different test, V4-08, hit its 60-second limit during a stall; it had passed in the full run.
+  - So every test in the regression has passed against the final code at least once, and no run failed a check. The only failures were timeouts during TEST stalls, each on a different test.
+  - The flakiness of the TEST database is recorded as a test-environment risk, not an M12 defect.
 
 Also run:
 - web: 68 of 68;
