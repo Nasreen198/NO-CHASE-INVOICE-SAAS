@@ -49,6 +49,11 @@ M11-T11 is "NOT RUN" (`milestone-11-accounting-sync/test.md`). It must pass befo
 
    None of these are in the local `apps/api/.env*` files (checked by name only, 2026-12-09). They live as function secrets. Check them with `npx supabase secrets list --project-ref <test-ref>`, which shows names and digests, never values.
 4. **The test function runs the current code.** `GET /health` answers 200, and the Xero page of the test web app offers "Connect Xero".
+   - **Done 2026-12-10:** branch `milestone-12-xero-two-way` at c8e8a37 deployed to the TEST function only, with Nasreen's OK. TEST already had both M12 migrations. Checks: `/health` 200, `/accounting/connection` 401, `/accounting/push` 401 (404 before, so the M12 code is live), and the CORS preflight allows DELETE.
+   - **Push stays off:** `ACCOUNTING_PUSH_ENABLED` and `COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID` are not set on TEST. The demo project is untouched.
+   - **The deploy fixes V12-A20:** "Disconnect" failed on TEST with "The request could not be read", because the Edge Runtime sends a body-less DELETE as a chunked request with no content type, which Fastify refused (415). Every DELETE button was affected. To be confirmed by Nasreen clicking Disconnect: I can't send a DELETE to the server myself.
+   - **Deploy note:** `supabase functions deploy` reads the git-ignored `supabase/signing_keys.json` (a local-dev file). A worktree has none, so it was copied in from the main checkout for the deploy and deleted straight after.
+   - **First connection was to the wrong organisation.** On 2026-12-10 business "SVT Logistics" was connected to Nasreen's test organisation "Nochase", which the demo site also uses and which has no sales invoices: the first sync was ok, with 0 added. Per D79 #13, and to keep test pushes out of the demo site's books, the TEST project uses the **Demo Company**: Disconnect, then reconnect choosing it.
 5. **A synthetic Admin** of a test business on the TEST project. Never a real person's account.
 6. **The Xero Demo Company** in Nasreen's Xero login (My Xero → Demo Company; reset it first if its data should be fresh). At sign-in, choose **only** the Demo Company.
 
