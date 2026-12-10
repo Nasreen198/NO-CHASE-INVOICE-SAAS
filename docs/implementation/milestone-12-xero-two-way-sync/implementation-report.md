@@ -200,5 +200,13 @@ Also covered: set-up (wrong organisation refused and removed), disconnect, and t
   4. Then M12-L01 with `ACCOUNTING_PUSH_ENABLED=true` on the test project.
 - Until then nothing is switched on, and the demo project gets neither the migration nor the code.
 
-## Results
-(filled in after the full run below)
+## Results (2026-12-10, TEST project)
+| Suite | Result |
+|---|---|
+| `m12.test.ts` (API, 27) | All pass against the final code. The TEST database dropped connections (`ECONNRESET`) during the long full runs, so no single full run is clean: run 2 passed 24 of 27 (T07 and T08 failed on a dropped connection, and T09 failed because T07's row was left behind). A separate run of the set-up tests with T07, T08 and T09 passed 5 of 5. No stuck sessions were found on TEST. |
+| `m1`, `m11`, `m11-xero`, `m11-readers`, `m12-readonly-guard` (regression) | 82 of 82 pass |
+| Web (`apps/web`, all 9 files) | 67 of 67 pass, including M12-W01 and M11-T09 |
+| `tsc` (API and web) | Clean |
+| `prepare-edge` + `deno check` (Edge function) | Clean |
+
+**Not run:** the other 30 API test files as one full run. They don't touch accounting, but they share `jobs.ts` (one line changed) and the migration. The audit (Prompt 2) should run the whole API suite when the TEST database is steady.
