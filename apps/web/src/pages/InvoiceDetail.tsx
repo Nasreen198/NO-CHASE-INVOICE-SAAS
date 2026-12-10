@@ -238,7 +238,7 @@ export function InvoiceDetail() {
             <dt className="text-muted">Credit notes</dt><dd className="text-right">{m(credits)}</dd>
             <dt className="font-semibold">Balance</dt><dd className="text-right font-semibold">{m(d.balance_minor)}</dd>
             <dt className="text-muted">Issue date</dt><dd className="text-right">{d.issue_date ?? "–"}</dd>
-            <dt className="text-muted">Due</dt><dd className="text-right">{d.due_date ?? "–"}{d.days_late ? ` (${d.days_late} days late)` : ""}</dd>
+            <dt className="text-muted">Due</dt><dd className="text-right">{d.due_date ?? "–"}{owed && d.days_late ? ` (${d.days_late} days late)` : ""}</dd>{/* only while money is owed (Task 9, D9-03) */}
           </dl>
         </Panel>
         <Panel>
