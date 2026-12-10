@@ -20,7 +20,8 @@ import { registerAi } from "./routes-ai.js";
 import { registerM9 } from "./routes-m9.js";
 import { registerM10 } from "./routes-m10.js";
 import { registerM11 } from "./routes-m11.js";
-import type { AccountingConfig } from "./accounting.js";
+import { registerM12 } from "./routes-m12.js";
+import { makeAccountingPushJob, type ConfigWithPush } from "./accounting-push.js";
 import { makeAccountingSyncJob } from "./accounting-sync.js";
 import type { MailConfig } from "./mail.js";
 import type { AiConfig } from "./ai.js";
@@ -63,7 +64,7 @@ export interface AppDeps {
   /** M10 (D67): the business mailbox through Composio; off without its settings. */
   mail?: MailConfig;
   /** M11 (D69): the accounting tool through Composio (read only); off without its settings. */
-  accounting?: AccountingConfig;
+  accounting?: ConfigWithPush;
   /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
   stripPrefix?: RegExp;
 }
@@ -410,6 +411,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM11(app, { asUser, requireRole, accounting });
   // the nightly sync (queued before the daily check); only an app given the accounting settings sets it
   if (deps.accounting) HANDLERS.accounting_sync = makeAccountingSyncJob(deps.accounting);
+  // M12 (D79): push approved payments to Xero; the job does nothing without the server flag ACCOUNTING_PUSH_ENABLED=true
+  registerM12(app, { asUser, requireRole, accounting });
+  if (deps.accounting) HANDLERS.accounting_push = makeAccountingPushJob(deps.accounting);
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>

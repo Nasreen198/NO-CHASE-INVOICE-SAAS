@@ -7,6 +7,7 @@ import { emailConfigFromEnv } from "./email.js";
 import { aiConfigFromEnv } from "./ai.js";
 import { mailConfigFromEnv } from "./mail.js";
 import { accountingConfigFromEnv } from "./accounting.js";
+import { withPushFromEnv } from "./accounting-push.js";
 
 const config = loadConfig();
 const db = createPool(config.databaseUrl);
@@ -23,7 +24,8 @@ const app = await buildApp({
   email: emailConfigFromEnv((k) => process.env[k]),
   ai: aiConfigFromEnv((k) => process.env[k]), // OPENROUTER_API_KEY, OPENROUTER_MODEL
   mail: mailConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_GMAIL_AUTH_CONFIG_ID, COMPOSIO_WEBHOOK_SECRET, WEB_APP_URL
-  accounting: accountingConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)
+  // M12: push to Xero only with ACCOUNTING_PUSH_ENABLED=true and COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID (both unset by default)
+  accounting: withPushFromEnv(accountingConfigFromEnv((k) => process.env[k]), (k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)
 });
 
 // D17 guard: the API's own database login must not be able to bypass row-level security.

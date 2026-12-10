@@ -1,17 +1,19 @@
 /**
- * M12 plan, write-back lock (2026-12-09). D69 #1 (read only) stays in force while D79 is open. M11-T07 checks
- * `accounting.ts` only; this test checks the whole API and web source, so a write path can't be added in another file
- * without failing a test. No database: plain file reads.
- *   - every accounting tool slug anywhere in apps/api/src is one of READ_TOOLS;
- *   - nothing calls Composio's raw-request route ("proxy") or Xero's API directly;
- *   - no push route, push job or push switch exists in the API, and the web app calls no push endpoint.
- * When D79 is approved, this test is changed in the same commit as the push code, on purpose and visibly.
+ * M12 write scope (changed on purpose with the push code, 2026-12-10: D79 decided by Nasreen, Razeen to confirm).
+ * Before M12 this test said "nothing writes". Now it says exactly what may write, so a wider write can't slip in:
+ *   - every Composio tool slug anywhere in the API is still one of READ_TOOLS (no write tool is ever called);
+ *   - Composio's raw-request route and Xero's API appear in accounting-push.ts only;
+ *   - that file asks Xero for GET /Invoices/{id}, GET /Payments?where=..., GET /Accounts and PUT /Payments, nothing else:
+ *     no POST, no DELETE, no payment deletion, no invoice or contact change;
+ *   - push routes are in routes-m12.ts only; push is off (no writer) unless ACCOUNTING_PUSH_ENABLED=true and a write auth config are set.
+ * No database: plain file reads.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { READ_TOOLS } from "../src/accounting.js";
+import { pushConfigFromEnv } from "../src/accounting-push.js";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 function files(dir: string): string[] {
@@ -22,27 +24,43 @@ function files(dir: string): string[] {
   });
 }
 const api = files(join(here, "../src")).map((p) => ({ p, s: readFileSync(p, "utf8") }));
-const web = files(join(here, "../../web/src")).map((p) => ({ p, s: readFileSync(p, "utf8") }));
+const isPush = (p: string) => /[\\/]accounting-push\.ts$/.test(p);
+const isM12 = (p: string) => /[\\/]routes-m12\.ts$/.test(p);
+const pushFile = api.find(({ p }) => isPush(p))!;
 
-describe("M12 write-back lock (D69 #1 while D79 is open)", () => {
+describe("M12 write scope (D79)", () => {
   it("every accounting tool used anywhere in the API is a read tool", () => {
     const used = api.flatMap(({ p, s }) => [...s.matchAll(/["'`]((?:QUICKBOOKS|XERO|ZOHO_BOOKS)_[A-Z_]+)["'`]/g)].map((m) => ({ p, tool: m[1]! })));
     expect(used.length).toBeGreaterThan(0);
     for (const u of used) expect(READ_TOOLS as readonly string[], `${u.tool} in ${u.p}`).toContain(u.tool);
   });
 
-  it("nothing calls Composio's raw-request route or Xero's API directly", () => {
+  it("the raw-request route and Xero's API appear in accounting-push.ts only", () => {
+    expect(pushFile).toBeTruthy();
     for (const { p, s } of api) {
+      if (isPush(p)) continue;
       expect(s, p).not.toMatch(/tools\/execute\/proxy|proxy_execute|tool_router/i);
       expect(s, p).not.toMatch(/api\.xero\.com|identity\.xero\.com/i);
     }
   });
 
-  it("no push route, job or switch in the API; no push call in the web app", () => {
-    for (const { p, s } of api) {
-      expect(s, p).not.toMatch(/["'`]\/accounting\/(push|xero\/accounts)/);
-      expect(s, p).not.toMatch(/accounting_push|ACCOUNTING_PUSH_ENABLED|push_enabled/);
-    }
-    for (const { p, s } of web) expect(s, p).not.toMatch(/\/accounting\/push/);
+  it("accounting-push.ts asks Xero for four things only, and never deletes or changes anything else", () => {
+    const s = pushFile.s;
+    const calls = [...s.matchAll(/this\.raw\([^,]+,[^,]+,[^,]+,\s*"([A-Z]+)",\s*[`"]([^`"?$]+)/g)].map((m) => `${m[1]} ${m[2]}`);
+    expect(calls.sort()).toEqual(["GET /Accounts", "GET /Invoices/", "GET /Payments", "PUT /Payments"]);
+    expect(s).toMatch(/method: "GET" \| "PUT"/);
+    expect(s).not.toMatch(/"(POST|DELETE|PATCH)"\s*,\s*[`"]\//);
+    expect(s).not.toMatch(/Status:\s*"DELETED"|"Status"\s*:\s*"DELETED"/);
+    expect(s).not.toMatch(/[`"]\/(Contacts|CreditNotes|Overpayments|Prepayments|BankTransactions|Items|ManualJournals)/);
+  });
+
+  it("push routes exist in routes-m12.ts only; push is off without the server flag and a write auth config", () => {
+    for (const { p, s } of api) if (!isM12(p)) expect(s, p).not.toMatch(/app\.(get|post|put|delete)\(\s*["'`]\/accounting\/(push|xero\/accounts)/);
+    const env = (o: Record<string, string>) => (k: string) => o[k];
+    expect(pushConfigFromEnv(env({}))).toBeUndefined();
+    expect(pushConfigFromEnv(env({ COMPOSIO_API_KEY: "k", COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID: "ac" }))).toBeUndefined();
+    expect(pushConfigFromEnv(env({ ACCOUNTING_PUSH_ENABLED: "yes", COMPOSIO_API_KEY: "k", COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID: "ac" }))).toBeUndefined();
+    expect(pushConfigFromEnv(env({ ACCOUNTING_PUSH_ENABLED: "true", COMPOSIO_API_KEY: "k" }))).toBeUndefined();
+    expect(pushConfigFromEnv(env({ ACCOUNTING_PUSH_ENABLED: "true", COMPOSIO_API_KEY: "k", COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID: "ac" }))).toBeTruthy();
   });
 });

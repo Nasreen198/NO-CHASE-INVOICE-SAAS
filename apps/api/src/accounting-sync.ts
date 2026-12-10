@@ -314,10 +314,19 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
     ...created.map((c) => ({ id: c.id, r: createdRow.get(c.external_id)!, have: null as Existing | null })),
     ...matched.filter((m) => ok(m.r) && !m.r.voided).map((m) => ({ id: m.e.id, r: m.r, have: m.e })),
   ];
+  // M12 safety net: on an invoice NoChase pushed a payment to, more received in the books than in NoChase may be a
+  // duplicate of the push; it is listed for a person and never recorded as a sync payment
+  const { rows: pushedRows } = await tx.query<{ invoice_id: string }>(
+    "select distinct invoice_id from public.accounting_push_items where business_id = $1 and (sends > 0 or status = 'sent')", [businessId]);
+  const pushed = new Set(pushedRows.map((x) => x.invoice_id));
   for (const t of target) {
     const have = t.have ? BigInt(t.have.net_minor) : 0n;
     const delta = t.r.received - have;
     if (delta === 0n) continue;
+    if (delta > 0n && pushed.has(t.id)) {
+      problems.push({ kind: "payment", ref: t.r.number, reason: `Possible duplicate payment in ${label}: it shows more received than NoChase on an invoice NoChase pushed to; check ${label}` });
+      continue;
+    }
     const paidOn = [snap.lastPaid[t.r.ext.slice(org.length + 1)] ?? today, today].sort()[0]!; // never in the future
     const base = { invoice_id: t.id, invoice_number: t.r.number, currency: t.r.currency, exponent: t.r.exponent, paid_on: paidOn, reference: `${label} sync` };
     if (delta > 0n) { planned.push({ ...base, row: ++row, kind: "payment", amount_minor: delta }); continue; }

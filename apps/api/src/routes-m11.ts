@@ -48,10 +48,18 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
         `select id, provider, trigger, status, started_at::text, finished_at::text, customers_added, invoices_added, invoices_updated,
                 invoices_voided, payments_recorded, problems, error
            from public.sync_runs where business_id = $1 order by started_at desc limit 5`, [mm.businessId]);
+      // M12 (D79): push to Xero; "available" is false unless the server flag ACCOUNTING_PUSH_ENABLED=true is set
+      const { rows: pu } = await tx.query<{ push_enabled: boolean; push_status: string; push_account_name: string | null; push_account_currency: string | null }>(
+        "select push_enabled, push_status, push_account_name, push_account_currency from public.accounting_connections where business_id = $1", [mm.businessId]);
+      const p = pu[0];
       return {
         available: PROVIDERS.filter((p) => accounting.adapters[p]),
         connection: c ? { provider: c.provider, org_name: c.org_name, status: c.status, connected_at: c.connected_at } : null,
         runs,
+        push: {
+          available: Boolean((accounting as { push?: unknown }).push), enabled: Boolean(p?.push_enabled), status: p?.push_status ?? "none",
+          account_name: p?.push_account_name ?? null, account_currency: p?.push_account_currency ?? null,
+        },
       };
     }),
   );
@@ -140,8 +148,18 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
         try { await adapter.disconnect(id); } catch { revokeFailed = true; }
       }
     }
+    // M12: disconnecting Xero also removes the push (write) access and switches push off
+    const { rows: pw } = await asUser(req, (tx) => tx.query<{ a: string | null; b: string | null }>(
+      "select push_connected_account_id as a, push_pending_account_id as b from public.accounting_connections where business_id = $1", [mm.businessId]));
+    const pushIds = [pw[0]?.a, pw[0]?.b].filter((x): x is string => Boolean(x));
+    const writer = (accounting as { push?: { connector: { disconnect(id: string): Promise<void> } } }).push?.connector;
+    for (const id of pushIds) {
+      if (!writer) { revokeFailed = true; break; }
+      try { await writer.disconnect(id); } catch { revokeFailed = true; }
+    }
     return asUser(req, async (tx, user) => {
-      await tx.query("update public.accounting_connections set status = 'disconnected', pending_account_id = null where business_id = $1", [mm.businessId]);
+      await tx.query(`update public.accounting_connections set status = 'disconnected', pending_account_id = null, push_enabled = false,
+                        push_connected_account_id = null, push_pending_account_id = null, push_status = 'none' where business_id = $1`, [mm.businessId]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "accounting", entityId: mm.businessId, action: "books_disconnected", before: { provider: c.provider, org_name: c.org_name }, after: { revoke_failed: revokeFailed } });
       return { status: "disconnected", revoke_failed: revokeFailed };
     });
