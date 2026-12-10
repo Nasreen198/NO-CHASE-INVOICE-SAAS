@@ -85,7 +85,9 @@ Data rule: the Demo Company is Xero's own sample data, so it is synthetic. Nasre
 **Answers so far:**
 - **C (2026-12-10):** the current Xero connection has no write scope (Nasreen: "no scope is of write"). Nothing to change. The write-enabled config for push stays a **separate** auth config, created only for M12-L01 on the test project.
 - **A (2026-12-10):** the NoChase Xero app is on the **free** developer plan (Nasreen), with 1,000 API calls per organisation per day. The push's daily cap (100 sends, each up to about 4 calls) and the daily pull fit inside that. A paid plan is Razeen's call and isn't needed for the tests.
-- **B:** still open.
+- **B (2026-12-10, part 1):** Composio is on the **free** plan (Nasreen).
+  - Still open: whether the test project's key is a default (full-access) project key or a scoped one.
+  - Composio's docs: a default project key keeps full access. A scoped key needs "Proxy execute (Legacy) → Write only" for the raw-request route (`POST /tools/execute/proxy`). "Session tool execution → Write only" covers only the session route. Permissions are fixed when a key is created. Source: docs.composio.dev/reference/authenticating-to-composio/project-api-key-permissions.
 
 ---
 
