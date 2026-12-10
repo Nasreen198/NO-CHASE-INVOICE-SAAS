@@ -86,7 +86,13 @@ Data rule: the Demo Company is Xero's own sample data, so it is synthetic. Nasre
 - **C (2026-12-10):** the current Xero connection has no write scope (Nasreen: "no scope is of write"). Nothing to change. The write-enabled config for push stays a **separate** auth config, created only for M12-L01 on the test project.
 - **A (2026-12-10):** the NoChase Xero app is on the **free** developer plan (Nasreen), with 1,000 API calls per organisation per day. The push's daily cap (100 sends, each up to about 4 calls) and the daily pull fit inside that. A paid plan is Razeen's call and isn't needed for the tests.
 - **B (2026-12-10, part 1):** Composio is on the **free** plan (Nasreen).
-  - Still open: whether the test project's key is a default (full-access) project key or a scoped one.
+  - **Answered (Nasreen's dashboard screenshot, 2026-12-10).** The test project (Composio project `NOCHASE_TEST`) uses a **scoped** key, "NoChase test server", created 2026-11-30, with 12 scopes.
+  - Write: Session tool execution, Tool execution (Legacy) and **Proxy execute (Legacy)**.
+  - Read & Write: Connected accounts and Triggers.
+  - Read only: Tools, Session management, Auth configs, Toolkits, Webhooks, Observability and MCP (Legacy).
+  - IP allowlist: no restriction.
+  - **So the raw-request route is allowed (E2), and no new key is needed for the push test.**
+  - Note for later: "Tool execution (Legacy): Write" lets this key run any Composio tool, so the Xero connection's own scopes are the real lock (Question C: read-only today). Once the separate write-enabled auth config exists on test, anyone holding this key could write to the Demo Company through Composio. That's acceptable on test. Before push is used on any real organisation, consider a narrower key.
   - Composio's docs: a default project key keeps full access. A scoped key needs "Proxy execute (Legacy) → Write only" for the raw-request route (`POST /tools/execute/proxy`). "Session tool execution → Write only" covers only the session route. Permissions are fixed when a key is created. Source: docs.composio.dev/reference/authenticating-to-composio/project-api-key-permissions.
 
 ---
@@ -103,7 +109,7 @@ Nasreen approves the route only after the evidence below. Reads (E1–E6) are al
 | # | Evidence | How it's gathered | Accept when |
 |---|---|---|---|
 | E1 | **Which form, and how long it lasts** | Composio docs and changelog; ask Composio support whether the legacy form has an end date | One form chosen, with no announced removal within 12 months, or the session form is used |
-| E2 | **Our key may call it** | Question B | Allowed without a broader key, or Nasreen creates a scoped key for exactly this |
+| E2 | **Our key may call it** | Question B | Allowed without a broader key, or Nasreen creates a scoped key for exactly this. ✅ **2026-12-10:** the test key has "Proxy execute (Legacy): Write" |
 | E3 | **A read works and names the organisation** | One-off script outside `apps/api/src` (the guard test keeps the app read only), TEST project, Demo Company: `GET /Invoices?page=1&pageSize=5` with header `Xero-tenant-id` | 200, and the same invoices as `XERO_LIST_INVOICES` |
 | E4 | **No silent default organisation** | The same call without `Xero-tenant-id` | Refused (4xx), not answered with "the first organisation" |
 | E5 | **Xero's headers come back** | E3's response | `X-MinLimit-Remaining` and `X-DayLimit-Remaining` present, with Xero's own status code |
