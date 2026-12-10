@@ -123,7 +123,7 @@ export function Drafts() {
     <div className="flex flex-col gap-2.5">
       <Panel>
         <PanelTitle aside={<Link to="/priority" className="text-accent2 underline">Priority list</Link>}>Reminder drafts</PanelTitle>
-        <p className="mb-3 text-[12.5px] text-muted">One draft per client, checked against your records. A person approves the exact text; just before sending, everything is checked again. Nothing is ever sent without approval.</p>
+        <p className="mb-3 text-[12.5px] text-muted">Nothing is sent without approval.</p>
         {canWrite && clean.length > 1 ? (
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => void approveAll()}>Approve all {clean.length} without warnings</Button>

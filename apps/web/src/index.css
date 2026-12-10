@@ -50,7 +50,7 @@
   --color-shimmer-hi: #fbfaf5;
   --color-blue: #4a74b4;        /* "not due yet" in the status breakdown (a fill; its count is always written beside it) */
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --radius-panel: 14px;
+  --radius-panel: 18px;
 }
 
 [data-theme="dark"] {
@@ -77,7 +77,7 @@
   --color-c5: #f2836f;
   --color-due: #f39a88;
   --color-track: #2b3752;
-  --color-need: #33301f;
+  --color-need: #2a2b2c;       /* To do today: a quiet warm grey; its gold line does the marking */
   --color-need-line: #6a5a2a;
   --color-on-rank: #ffffff;
   --color-on-c5: #000000;
@@ -110,7 +110,9 @@ body {
 }
 :focus-visible { outline: 2px solid var(--color-accent2); outline-offset: 2px; }
 /* On the midnight sidebar the gold ring is the visible one: 9.5:1 (audit V8-W2; accent2 there was 2.5:1). */
-aside :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every background (WCAG 1.4.11) */
+aside :focus-visible, .nc-bar :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every background (WCAG 1.4.11) */
+/* Menus that open from the top bar are light panels: the usual ring there */
+.nc-bar .nc-pop :focus-visible { outline-color: var(--color-accent2); }
 /* Ctrl+K search: the focus shows as the gold line under the search row (an outline there would be clipped) */
 .nc-search-row input:focus-visible { outline: none; }
 .nc-search-row:has(input:focus-visible) { border-bottom-color: var(--color-accent2); }
@@ -118,7 +120,7 @@ aside :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every
 [data-ai-check="true"] { border-color: var(--color-accent2); box-shadow: 0 0 0 1px var(--color-accent2); }
 
 /* A grid with no column setting gets one column that may shrink below its content's width, so a wide chart or long
-   word can't push the page sideways on a phone (the side menu now stays visible on phones too). Grids that set their
+   word can't push the page sideways on a phone. Grids that set their
    own columns (grid-cols-*) win, because utilities come after the base layer. */
 @layer base {
   .grid { grid-template-columns: minmax(0, 1fr); }
@@ -140,6 +142,10 @@ aside :focus-visible { outline-color: var(--color-side-gold); } /* 3:1+ on every
 @keyframes nc-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .nc-page { animation: nc-fade .22s ease-out; }
 @media (prefers-reduced-motion: reduce) { .nc-page { animation: none; } }
+/* Phones and tablets: the menu drawer slides in from the left (2026-12-08) */
+@keyframes nc-drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
+.nc-drawer { animation: nc-drawer-in .2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .nc-drawer { animation: none; } }
 /* Numbers line up in every table and card */
 .num { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 /* Sign-in and onboarding (D77): a soft gold glow at the top of the page, nothing that moves */

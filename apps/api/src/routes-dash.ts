@@ -169,35 +169,45 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
       // Dashboard v2 (Nasreen, 2026-12-01): money expected in the next 4 weeks, by week: open promises by their date
       // (the promised amount, at most the balance), and invoices not yet due by their due date (not counted twice).
       // Shown in the home currency (converted when needed; display only), plus what was promised this week.
-      const { rows: soon } = await tx.query<{ currency: string; exponent: number; on: string; amount: string; kind: string; customer_id: string }>(
+      // 2026-12-08: each week also lists what it's made of (the promise or invoice, in its own currency)
+      const { rows: soon } = await tx.query<{ currency: string; exponent: number; on: string; amount: string; kind: string; customer_id: string; invoice_id: string; invoice_number: string; customer_name: string }>(
         `select i.currency::text, i.currency_exponent as exponent, pr.promised_date::text as on,
-                least(coalesce(pr.amount_minor, b.balance_minor), b.balance_minor)::text as amount, 'promise' as kind, i.customer_id::text
+                least(coalesce(pr.amount_minor, b.balance_minor), b.balance_minor)::text as amount, 'promise' as kind, i.customer_id::text,
+                i.id::text as invoice_id, i.invoice_number, c.name as customer_name
            from public.promises pr join public.invoices i on i.id = pr.invoice_id join public.invoice_balances b on b.invoice_id = i.id
+           join public.customers c on c.id = i.customer_id
           where pr.business_id = $1 and pr.status = 'open' and i.lifecycle = 'open' and b.balance_minor > 0
             and pr.promised_date between $2::date and $3::date
          union all
-         select i.currency::text, i.currency_exponent, i.due_date::text, b.balance_minor::text, 'due', i.customer_id::text
+         select i.currency::text, i.currency_exponent, i.due_date::text, b.balance_minor::text, 'due', i.customer_id::text,
+                i.id::text, i.invoice_number, c.name
            from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+           join public.customers c on c.id = i.customer_id
           where i.business_id = $1 and i.lifecycle = 'open' and b.balance_minor > 0 and i.due_date between $2::date and $3::date
-            and not exists (select 1 from public.promises pr where pr.invoice_id = i.id and pr.status = 'open')`,
+            and not exists (select 1 from public.promises pr where pr.invoice_id = i.id and pr.status = 'open')
+          order by 3, 9, 8`,
         [mm.businessId, ctx.today, addDays(ctx.today, 27)]);
       const toHome = (amount: string, currency: string, exponent: number): bigint | null =>
         currency === home ? BigInt(amount) : conv.ok ? conv.to(BigInt(amount), currency, exponent) : null;
-      const weeks = Array.from({ length: 4 }, (_, k) => ({ from: addDays(ctx.today, k * 7), promised_minor: 0n, due_minor: 0n }));
+      type SoonItem = { kind: "promise" | "due"; on: string; invoice_id: string; invoice_number: string; customer_name: string; currency: string; exponent: number; amount_minor: string; counted: boolean };
+      const weeks = Array.from({ length: 4 }, (_, k) => ({ from: addDays(ctx.today, k * 7), promised_minor: 0n, due_minor: 0n, items: [] as SoonItem[] }));
       const promisedClients = new Set<string>();
       let promisedWeek = 0n;
       const leftOut = new Set<string>();
       for (const r of soon) {
         const v = toHome(r.amount, r.currency, r.exponent);
-        if (v === null) { leftOut.add(r.currency); continue; }
         const k = Math.min(3, Math.floor(daysBetween(ctx.today, r.on) / 7));
+        // listed in its own currency; `counted: false` when it has no rate and so isn't in the week's total
+        weeks[k]!.items.push({ kind: r.kind === "promise" ? "promise" : "due", on: r.on, invoice_id: r.invoice_id, invoice_number: r.invoice_number,
+          customer_name: r.customer_name, currency: r.currency, exponent: r.exponent, amount_minor: r.amount, counted: v !== null });
+        if (v === null) { leftOut.add(r.currency); continue; }
         if (r.kind === "promise") weeks[k]!.promised_minor += v; else weeks[k]!.due_minor += v;
         if (r.kind === "promise" && k === 0) { promisedWeek += v; promisedClients.add(r.customer_id); }
       }
       const coming_in = {
         currency: home, exponent: conv.ok ? conv.exponent : ((await tx.query<{ e: number }>("select exponent as e from public.currencies where code = $1", [home])).rows[0]?.e ?? 2), approximate: soon.some((r) => r.currency !== home),
         promised_this_week_minor: promisedWeek.toString(), promised_clients: promisedClients.size,
-        weeks: weeks.map((w) => ({ from: w.from, promised_minor: w.promised_minor.toString(), due_minor: w.due_minor.toString() })),
+        weeks: weeks.map((w) => ({ from: w.from, promised_minor: w.promised_minor.toString(), due_minor: w.due_minor.toString(), items: w.items })),
         not_converted: [...leftOut].sort(),
       };
 

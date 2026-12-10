@@ -9,7 +9,7 @@
  * it needs in one short transaction, calls the service, then writes in a second short transaction if needed.
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import type { Db, Tx } from "./db.js";
+import { withTransaction, type Db, type Tx } from "./db.js";
 import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { notFoundLogged } from "./routes-m2.js";
@@ -329,13 +329,8 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
       if (!e.from) {
         // Outlook: find the business for this connection, then read the sender from Outlook (no connection held)
         if (!mail.outlook) return { kept: false };
-        const k = await db.connect();
-        let biz: string | null = null;
-        try {
-          await k.query("begin");
-          biz = (await k.query<{ b: string | null }>("select private.mail_account_business($1) as b", [e.connectedAccountId])).rows[0]?.b ?? null;
-          await k.query("commit");
-        } catch (err) { await k.query("rollback").catch(() => undefined); throw err; } finally { k.release(); }
+        const biz = await withTransaction(db, null, async (k) =>
+          (await k.query<{ b: string | null }>("select private.mail_account_business($1) as b", [e.connectedAccountId])).rows[0]?.b ?? null);
         if (!biz) return { kept: false };
         try {
           const m = await mail.outlook.message(e.connectedAccountId, biz, e.messageId);
@@ -351,20 +346,14 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
           return { kept: false };
         }
       }
-      const c = await db.connect();
       try {
-        await c.query("begin");
-        await c.query("select set_config('statement_timeout', '10s', true)");
-        const { rows } = await c.query<{ id: string | null }>("select private.mail_event($1, $2, $3, $4, $5::timestamptz) as id",
-          [e.connectedAccountId, e.messageId, e.threadId, e.from, e.receivedAt]);
-        await c.query("commit");
-        return { kept: Boolean(rows[0]?.id) };
+        const id = await withTransaction(db, { sql: "select set_config('statement_timeout', '10s', true)" }, async (c) =>
+          (await c.query<{ id: string | null }>("select private.mail_event($1, $2, $3, $4, $5::timestamptz) as id",
+            [e.connectedAccountId, e.messageId, e.threadId, e.from, e.receivedAt])).rows[0]?.id);
+        return { kept: Boolean(id) };
       } catch (err) {
-        await c.query("rollback").catch(() => undefined);
         req.log.warn("mail webhook could not be stored");
         throw err;
-      } finally {
-        c.release();
       }
     });
   });

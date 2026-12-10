@@ -56,8 +56,8 @@ export function Priority() {
   return (
     <>
       <Panel>
-        <PanelTitle aside="why each one is where it is">Priority</PanelTitle>
-        <p className="mb-3 text-[12.5px] text-muted">Clients with invoices ready to chase, most urgent first: a broken promise, then the most days late, then the larger amount (only compared within one currency), then fewer reminders sent. Preparing a reminder makes a draft; nothing is sent until it's approved.</p>
+        <PanelTitle>Priority</PanelTitle>
+        <p className="mb-3 text-[12.5px] text-muted">Most urgent first. Nothing is sent until it's approved.</p>
         {error ? <ErrorNote>{error}</ErrorNote> : null}
         {!rows && !error ? <SkeletonRows rows={5} label="Loading the priority list…" /> : null}
         {rows && !rows.length ? <EmptyState icon={<CheckCircle2 size={18} />} title="Nothing is ready to chase right now" action={<Link to="/invoices" className="text-[12.5px] font-semibold text-accent2 underline">See all invoices</Link>} /> : null}
@@ -111,7 +111,7 @@ export function Priority() {
 
       <Panel>
         <PanelTitle aside={held ? `${held.length}` : undefined}>Overdue, not ready to chase</PanelTitle>
-        <p className="mb-3 text-[12.5px] text-muted">On hold, waiting on a promise or a reply, or too soon after the last reminder. Each one says why; open it to change that.</p>
+        <p className="mb-3 text-[12.5px] text-muted">Each one says why.</p>
         {heldError ? <ErrorNote>{heldError}</ErrorNote> : null}
         {!held && !heldError ? <SkeletonRows rows={3} label="Loading invoices on hold…" /> : null}
         {held && !held.length ? <EmptyState icon={<PauseCircle size={18} />} title="Nothing overdue is on hold">Every overdue invoice is ready to chase, or already in the list above.</EmptyState> : null}

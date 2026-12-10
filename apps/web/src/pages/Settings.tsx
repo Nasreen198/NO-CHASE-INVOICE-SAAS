@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Link, Navigate, NavLink, useParams } from "react-router-dom";
+import { Link, Navigate, NavLink, useLocation, useParams } from "react-router-dom";
 import { Activity, Briefcase, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
 import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { personName, ThemeSwitch } from "../components/AppShell";
@@ -7,13 +7,13 @@ import { supabase } from "../lib/supabase";
 import { api, ApiError, type Settings as S } from "../lib/api";
 import { useAuth } from "../auth/AuthProvider";
 import { currencies, timeZones } from "../lib/locale";
-import { NAV_EVENT, navFolded, setNavFolded } from "../lib/nav";
+import { previewSound, setSoundOn, SOUND_EVENT, soundOn } from "../lib/sound";
 import { cn } from "../lib/cn";
 import { Team } from "./Team";
 import { Audit } from "./Audit";
 import { Ops } from "./Ops";
 import { MailboxCard } from "../components/Mailbox";
-import { AccountingCard } from "../components/Accounting";
+import { BooksLinkCard } from "../components/Accounting";
 import { ServicesSettings } from "../components/Services";
 import { DIAL_CODES, defaultDialIso, toE164 } from "../lib/dialCodes";
 
@@ -27,16 +27,17 @@ const NUMBERS: Array<{ key: keyof S; label: string; min: number; max: number; hi
   { key: "escalation_after", label: "Escalate after (reminders)", min: 1, max: 10, hint: "Then a person takes over." },
 ];
 
-type SectionKey = "business" | "rules" | "sending" | "appearance" | "team" | "audit" | "integrations" | "health";
+type SectionKey = "business" | "rules" | "sending" | "appearance" | "team" | "activity" | "integrations" | "health";
 interface Section { key: SectionKey; label: string; hint: string; icon: typeof Building2; staffOnly?: boolean }
 const SECTIONS: Section[] = [
   // You, your company's details and what it sells, in one place (Nasreen, 2026-11-30)
   { key: "business", label: "Business profile", hint: "You, your company, services", icon: Building2 },
   { key: "rules", label: "Reminder rules", hint: "When NoChase may chase", icon: SlidersHorizontal },
   { key: "sending", label: "Sending", hint: "Kill switch", icon: Send },
-  { key: "appearance", label: "Appearance", hint: "Theme and menu", icon: Palette },
+  { key: "appearance", label: "Appearance", hint: "Theme, menu and sound", icon: Palette },
   { key: "team", label: "Team", hint: "People and roles", icon: UserCog },
-  { key: "audit", label: "Audit log", hint: "Every change, who and when", icon: ClipboardList },
+  // 2026-12-08: the Audit log is now the Activity log (Nasreen); /settings/audit still works
+  { key: "activity", label: "Activity log", hint: "Who did what, and when", icon: ClipboardList },
   { key: "integrations", label: "Integrations", hint: "Email, accounting, WhatsApp", icon: PlugZap },
   { key: "health", label: "NoChase health", hint: "Staff only", icon: Activity, staffOnly: true },
 ];
@@ -44,10 +45,16 @@ const SECTIONS: Section[] = [
 /** D59: one Settings area with sections (Admins edit; members and viewers see values read-only). */
 export function SettingsArea() {
   const { section } = useParams();
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
   const { me } = useAuth();
   const visible = SECTIONS.filter((s) => !s.staffOnly || me?.user.is_staff);
   // the old separate pages now live in "Business profile"
   if (section === "profile" || section === "company" || section === "services") return <Navigate to="/settings/business" replace />;
+  // the old address of the Activity log, with its filters (?customer=, ?entity_id=)
+  if (section === "audit") return <Navigate to={`/settings/activity${search}`} replace />;
+  // back from the accounting sign-in (the API sends people here): the Xero page confirms it
+  if (section === "integrations" && params.get("accounting") === "back") return <Navigate to={`/integrations/xero${search}`} replace />;
   const current = visible.find((s) => s.key === section);
   if (!current) return <Navigate to="/settings/business" replace />;
   return (
@@ -75,7 +82,7 @@ export function SettingsArea() {
         </nav>
       </Panel>
       <div className="min-w-0">
-        {current.key === "team" ? <Team /> : current.key === "audit" ? <Audit /> : current.key === "health" ? <Ops />
+        {current.key === "team" ? <Team /> : current.key === "activity" ? <Audit /> : current.key === "health" ? <Ops />
           : current.key === "appearance" ? <Appearance /> : current.key === "integrations" ? <Integrations />
           : <BusinessSettings key={current.key} section={current.key} />}
       </div>
@@ -164,7 +171,6 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
         {/* D74 (Nasreen, 2026-12-01): one form for the business using NoChase: you, the company, its contact number,
             and the services it sells. Clients' details are on their own pages. */}
         <PanelTitle aside={roleNote}>Business profile</PanelTitle>
-        <p className="-mt-1 mb-4 max-w-2xl text-[12.5px] text-muted">Your own business, the one sending the invoices. Your clients' details are on each client's page.</p>
         <form onSubmit={(e) => void submit(e)} className="grid gap-4 lg:grid-cols-2">
           <Field label="Your name" htmlFor="pname" hint="Used in the greeting and the account menu. Only you can change it.">
             <Input id="pname" maxLength={80} autoComplete="name" value={personNameDraft} onChange={(e) => { setPersonNameDraft(e.target.value); setSaved(false); }} />
@@ -245,7 +251,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
     return (
       <Panel>
         <PanelTitle aside={roleNote}>Reminder rules</PanelTitle>
-        <p className="mb-4 text-[12px] text-muted">These numbers decide when NoChase may prepare a reminder. Every reminder still needs a person's approval.</p>
+        <p className="mb-4 text-[12px] text-muted">Every reminder still needs approval.</p>
         <form onSubmit={submit} className="grid gap-4 lg:grid-cols-2">
           {NUMBERS.map((n) => (
             <Field key={n.key} label={n.label} htmlFor={n.key} hint={`${n.hint} (${n.min}–${n.max})`}>
@@ -298,27 +304,54 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
 }
 
 /** Your own name (shown on the account card). Saved on your sign-in account, not on the business. */
-/** Theme and menu: remembered in this browser only. */
+/** Theme and sound: remembered in this browser only. */
 function Appearance() {
-  const [folded, setFolded] = useState(() => navFolded());
-  useEffect(() => {
-    const on = (e: Event) => setFolded(Boolean((e as CustomEvent<boolean>).detail));
-    window.addEventListener(NAV_EVENT, on);
-    return () => window.removeEventListener(NAV_EVENT, on);
-  }, []);
   return (
     <Panel>
       <PanelTitle aside="This browser only">Appearance</PanelTitle>
       <div className="flex flex-col gap-5">
-        <Row title="Theme" text="Light or dark. Both use the midnight blue and gold colours."><ThemeSwitch /></Row>
-        <Row title="Side menu" text="Fold the menu to icons for more room; hover an icon to see its name. On phones the menu always starts folded.">
-          <label className="flex min-h-11 items-center gap-2.5 text-[13px]">
-            <input type="checkbox" className="h-6 w-6 accent-accent" checked={folded} onChange={(e) => setNavFolded(e.target.checked)} />
-            Show icons only
-          </label>
-        </Row>
+        <Row title="Theme" text="Light or dark."><ThemeSwitch /></Row>
+        <SoundRow />
       </div>
     </Panel>
+  );
+}
+
+/**
+ * Notification sound (2026-12-08): on or off in this browser, with a preview. It plays only after you've clicked or
+ * typed on the page (browsers block sound before that), for new things in the bell; the bell works the same without it.
+ */
+function SoundRow() {
+  const [on, setOn] = useState(() => soundOn());
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    const ev = (e: Event) => setOn(Boolean((e as CustomEvent<boolean>).detail));
+    window.addEventListener(SOUND_EVENT, ev);
+    return () => window.removeEventListener(SOUND_EVENT, ev);
+  }, []);
+  async function preview() {
+    const r = await previewSound();
+    setNote(r === "played" ? { ok: true, text: "Played. If you heard nothing, check your device's volume." }
+      : r === "unsupported" ? { ok: false, text: "This browser can't play sounds. The bell still shows everything new." }
+      : { ok: false, text: "Your browser blocked the sound. Allow sound for this site in the browser's site settings, then try again. The bell still shows everything new." });
+  }
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 max-w-md">
+          <p className="text-[13px] font-semibold">Notification sound</p>
+          <p className="text-[12px] text-muted">A short chime when something new reaches the bell.</p>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2.5">
+          <label className="flex min-h-11 items-center gap-2.5 text-[13px]">
+            <input type="checkbox" className="h-6 w-6 accent-accent" checked={on} onChange={(e) => { setSoundOn(e.target.checked); setNote(null); }} />
+            Play a sound
+          </label>
+          <Button type="button" variant="ghost" disabled={!on} onClick={() => void preview()}>Play a preview</Button>
+        </div>
+      </div>
+      {note ? <p role="status" className={cn("text-[12px]", note.ok ? "text-ok" : "text-accent2")}>{note.text}</p> : null}
+    </div>
   );
 }
 
@@ -341,11 +374,11 @@ function Integrations() {
   return (
     <Panel>
       <PanelTitle>Integrations</PanelTitle>
-      <p className="-mt-1 mb-3 max-w-3xl text-[12.5px] text-muted">The mailbox and accounting connections only read: NoChase never sends from your mailbox or changes your books. Status, the last sync, problems and history are on each card.</p>
+      <p className="-mt-1 mb-3 max-w-3xl text-[12.5px] text-muted">Read only: NoChase never sends from your mailbox or changes your books.</p>
       {/* Phase B: one card per integration (the cards keep their own content and actions) */}
       <ul className="grid gap-2.5 lg:grid-cols-2 [&>li]:!rounded-xl [&>li]:!border [&>li]:!border-edge [&>li]:!bg-raised [&>li]:!px-4 [&>li]:!py-3.5">
         <MailboxCard />
-        <AccountingCard />
+        <BooksLinkCard />
         {items.map((i) => (
           <li key={i.name} className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 max-w-xl"><p className="text-[13px] font-semibold">{i.name}</p><p className="text-[12px] text-muted">{i.what}</p></div>

@@ -46,7 +46,7 @@ export function ServicesSettings(_props: { embedded?: boolean } = {}) {
   return (
     <section aria-labelledby="svc-title">
       <h3 id="svc-title" className="text-[13.5px] font-semibold">Services you sell</h3>
-      <p className="mb-3 mt-0.5 max-w-2xl text-[12.5px] text-muted">These come first when you pick a service on a new invoice. The common services and "Other" are always there too.</p>
+      <p className="mb-3 mt-0.5 max-w-2xl text-[12.5px] text-muted">These come first when you pick a service.</p>
       {isAdmin ? (
         <form onSubmit={(e) => void add(e)} className="mb-3 flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1 basis-56 sm:max-w-[340px]">

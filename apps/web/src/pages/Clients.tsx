@@ -248,7 +248,7 @@ export function ClientDetail() {
               Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only"> (opens in a new tab)</span>
             </a>
           ) : null}
-          <Link to={`/settings/audit?customer=${d.client.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-accent2 underline">Audit log for this client</Link>
+          <Link to={`/settings/activity?customer=${d.client.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-accent2 underline">Activity log for this client</Link>
         </div>
         <ClientAddress id={d.client.id} address={d.client.address ?? null} canWrite={canWrite} />
         {notice ? <p role="alert" className="mt-2 text-[12.5px] font-semibold text-accent2">{notice}</p> : null}

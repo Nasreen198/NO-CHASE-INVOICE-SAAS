@@ -3,7 +3,7 @@
  * jsdom cannot measure colour contrast, so contrast is checked separately against the design tokens
  * (see milestone-01 validation report).
  */
-import { fireEvent, within, render } from "@testing-library/react";
+import { fireEvent, waitFor, within, render } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import axe from "axe-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +39,17 @@ const overview = {
   received: [{ currency: "USD", exponent: 2, total_minor: "150000", days: [{ date: "2026-11-10", amount_minor: "50000" }, { date: "2026-11-23", amount_minor: "100000" }] }],
 };
 
+// 2026-12-08: GET /payments (synthetic)
+const paymentsList = { total: 3, limit: 50, offset: 0,
+  items: [
+    { id: "p1", kind: "reversal", source: "csv", amount_minor: "3000", currency: "USD", currency_exponent: 2, paid_on: "2026-11-23", reference: "BOUNCE-4", created_at: "", invoice_id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_id: "c1", customer_name: "Harbor Logistics" },
+    { id: "p2", kind: "payment", source: "sync", amount_minor: "125000", currency: "JPY", currency_exponent: 0, paid_on: "2026-11-20", reference: null, created_at: "", invoice_id: "22222222-2222-2222-2222-222222222222", invoice_number: "INV-016", customer_id: "c2", customer_name: "Sakura Works" },
+    { id: "p3", kind: "payment", source: "manual", amount_minor: "100000", currency: "USD", currency_exponent: 2, paid_on: "2026-11-10", reference: "BANK-1", created_at: "", invoice_id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_id: "c1", customer_name: "Harbor Logistics" },
+  ],
+  totals: [
+    { currency: "JPY", currency_exponent: 0, count: 1, payments_minor: "125000", reversals_minor: "0", credit_notes_minor: "0", credit_reversals_minor: "0", received_minor: "125000", credited_minor: "0" },
+    { currency: "USD", currency_exponent: 2, count: 2, payments_minor: "100000", reversals_minor: "3000", credit_notes_minor: "0", credit_reversals_minor: "0", received_minor: "97000", credited_minor: "0" },
+  ] };
 const navCounts = { total_invoices: 2, open_invoices: 2, ready_clients: 1, drafts_open: 1, drafts_blocked: 1, payments_stale: true, payments_fresh_on: null };
 
 const invoiceList = {
@@ -68,6 +79,8 @@ const draft = {
 };
 // Phase B: POST /ai/invoice-draft answers (synthetic); `aiDraft.answer` is swapped per check
 const aiDraft: { answer: unknown } = { answer: { available: false } };
+// GET /clients (the new-invoice client list); empty unless a test fills it
+let clientsByPath: unknown = { clients: [] };
 const needsYou = {
   today: "2026-11-23", payments_fresh_on: "2026-11-23", count: 1,
   items: [{ id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", next_step: "Ready to chase: draft a reminder", status: { label: "Partially paid: overdue" } }],
@@ -108,19 +121,19 @@ const clientDetail = { client: { id: "c1", name: "Harbor Logistics" }, today: "2
 const mailConn = { available: true, connection: { provider: "gmail", mailbox_email: "billing@lumen.example.com", status: "connected", connected_at: "2026-11-30 09:00:00+00", last_event_at: null } };
 const mailNew = { emails: [{ id: "mm1", customer_id: "c1", customer_name: "Acme Studio", from_email: "ap@acme.example.com", received_at: "2026-11-30 10:00:00+00", thread_id: "t1" }] };
 const clientEmails = { state: "ok", mailbox_email: "billing@lumen.example.com", emails: [{ id: "g1", threadId: "t1", from: "AP Team <ap@acme.example.com>", to: "billing@lumen.example.com", subject: "Re: invoice NC-1003", date: "2026-11-29T10:00:00Z", preview: "We will pay on Friday." }] };
-// M11: the accounting tool (sample data; nothing reaches Composio or QuickBooks)
-const booksConn = { available: ["quickbooks"], connection: { provider: "quickbooks", org_name: "Sandbox Company_US_1", status: "connected", connected_at: "2026-11-30 09:00:00+00" },
-  runs: [{ id: "s2", provider: "quickbooks", trigger: "manual", status: "partial", started_at: "2026-11-30 10:00:00+00", finished_at: "2026-11-30 10:00:05+00", customers_added: 2, invoices_added: 3, invoices_updated: 1, invoices_voided: 0, payments_recorded: 2,
+// M11: the accounting tool (sample data; nothing reaches Composio or Xero)
+const booksConn = { available: ["xero"], connection: { provider: "xero", org_name: "Demo Company (Global)", status: "connected", connected_at: "2026-11-30 09:00:00+00" },
+  runs: [{ id: "s2", provider: "xero", trigger: "manual", status: "partial", started_at: "2026-11-30 10:00:00+00", finished_at: "2026-11-30 10:00:05+00", customers_added: 2, invoices_added: 3, invoices_updated: 1, invoices_voided: 0, payments_recorded: 2,
     problems: [{ kind: "invoice", ref: "1041", reason: "No currency" }], error: null },
-    { id: "s1", provider: "quickbooks", trigger: "daily", status: "failed", started_at: "2026-11-29 01:30:00+00", finished_at: null, customers_added: 0, invoices_added: 0, invoices_updated: 0, invoices_voided: 0, payments_recorded: 0, problems: [], error: "QuickBooks answered 500" }] };
+    { id: "s1", provider: "xero", trigger: "daily", status: "failed", started_at: "2026-11-29 01:30:00+00", finished_at: null, customers_added: 0, invoices_added: 0, invoices_updated: 0, invoices_voided: 0, payments_recorded: 0, problems: [], error: "Xero answered 500" }] };
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
-    : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/invoices") ? invoiceList
+  api: vi.fn(async (path: string) => (path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : path === "/clients" ? clientsByPath : path === "/invoices" ? { id: "new-1" } : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
+    : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/payments?") ? paymentsList : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path.startsWith("/dashboard/overview") ? overview : path.startsWith("/dashboard/recent") ? recent : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
     : path === "/reminders" ? { open: [draft], recent: [] } : path.startsWith("/reminders/") ? draft : me)),
@@ -132,6 +145,7 @@ const { Dashboard } = await import("./Dashboard");
 const { SettingsArea } = await import("./Settings");
 const { AppShell } = await import("../components/AppShell");
 const { Invoices } = await import("./Invoices");
+const { Payments } = await import("./Payments");
 const { Import } = await import("./Import");
 const { InvoiceDetail } = await import("./InvoiceDetail");
 const { Priority } = await import("./Priority");
@@ -150,9 +164,9 @@ async function violations(container: HTMLElement) {
   return r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`);
 }
 
-function inShell(page: React.ReactNode) {
+function inShell(page: React.ReactNode, at = "/") {
   return (
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[at]}>
       <Routes>
         <Route element={<AppShell />}>
           <Route path="*" element={page} />
@@ -205,6 +219,96 @@ describe("M1-T13 accessibility (axe-core)", () => {
     unmount(); // the dashboard now lists INV-007 and Kite Studio too: keep it out of the later pages' checks
   });
 
+  // 2026-12-08: Owed by age as four groups that open their invoices; reminders sent instead of "paid after a reminder"
+  it("dashboard: receivables health groups show amount, count and share, and link to Invoices by age", async () => {
+    const { container, findByRole, unmount } = render(inShell(<Dashboard />));
+    const q = within(container);
+    const groups = within(await findByRole("list", { name: /Receivables health/ })).getAllByRole("link");
+    expect(groups.map((a) => a.getAttribute("href"))).toEqual(["/invoices?age=not_due", "/invoices?age=d1_30", "/invoices?age=d31_60", "/invoices?age=d60_plus"]);
+    // USD only (no rates in this fixture): 2,000.00 not due on 2 invoices, 7,650.00 1–30 days on 4
+    expect(groups[0]!.textContent).toMatch(/Not due yet\$2,000\.002 invoices · 21% of the total/);
+    expect(groups[1]!.textContent).toMatch(/1–30 days overdue\$7,650\.004 invoices · 79% of the total/);
+    expect(groups[3]!.textContent).toMatch(/60\+ days overdue\$0\.000 invoices/);
+    // each has a tooltip with the meaning, tied to the link
+    expect(document.getElementById(groups[1]!.getAttribute("aria-describedby")!)!.textContent).toMatch(/The due date passed 1 to 30 days ago/);
+    expect(q.getByText(/USD only\. Pick another currency above/)).toBeTruthy();
+    // the key figures: reminders sent (no percentage), and where each opens
+    const reminders = q.getByRole("link", { name: /Reminders sent/ });
+    expect(reminders.getAttribute("href")).toBe("/approvals");
+    expect(reminders.textContent).toMatch(/Reminders sent4last 30 days/);
+    expect(q.queryByText(/Paid after a reminder/)).toBeNull();
+    expect(q.getByRole("link", { name: /Average days late/ }).getAttribute("href")).toBe("/invoices?view=overdue");
+    expect(q.getByRole("link", { name: /Promised this week/ }).getAttribute("href")).toBe("/invoices?view=promised");
+    expect(q.queryByText("Insights")).toBeNull();
+    // the invoice status donut is gone (D: 2026-12-09); its lists stay on the Invoices page
+    expect(q.queryByText("Invoice status")).toBeNull();
+    unmount();
+  });
+
+  it("dashboard: the follow-up workspace opens each queue, and priority follow-ups filter by draft", async () => {
+    const { container, findByRole, unmount } = render(inShell(<Dashboard />));
+    try {
+      const q = within(container);
+      const queues = await findByRole("group", { name: "Follow-up queues" });
+      const tile = (name: RegExp) => within(queues).getByRole("button", { name });
+      // the first queue with something in it opens: one draft, blocked, so "Fix" goes to the draft
+      await waitFor(() => expect(tile(/Approvals/).getAttribute("aria-pressed")).toBe("true"));
+      const list = () => within(document.getElementById("work-list")!);
+      expect((await list().findByRole("link", { name: "Fix the reminder to Kite Studio" })).getAttribute("href")).toBe("/approvals/r1");
+      expect(tile(/Approvals/).textContent).toMatch(/1 need fixing/);
+      // Replies: the new client email (opens the client) and the recorded reply
+      fireEvent.click(tile(/Replies/));
+      expect(tile(/Replies/).getAttribute("aria-pressed")).toBe("true");
+      await waitFor(() => expect(list().getByText("Acme Studio")).toBeTruthy());
+      expect(list().getByRole("link", { name: /Read and record/ }).getAttribute("href")).toBe("/clients/c1");
+      expect(list().getByText(/Recently recorded/)).toBeTruthy();
+      // To do: the item that needs a person, and the task list
+      fireEvent.click(tile(/To do/));
+      expect((await list().findByRole("link", { name: /Ready to chase: draft a reminder/ })).getAttribute("href")).toBe("/invoices/11111111-1111-1111-1111-111111111111");
+      await waitFor(() => expect(list().getByText(/3 reminders sent with no reply or payment/)).toBeTruthy());
+      // Promises: none in this fixture
+      fireEvent.click(tile(/Promises/));
+      expect(list().getByText("No promises need you.")).toBeTruthy();
+      // priority follow-ups: the API's reason without the amount and days it repeats, and Remind (drafts for approval)
+      const pr = q.getByRole("heading", { name: "Priority follow-ups" }).closest("section, div")!.parentElement!;
+      expect(within(pr).getByText("no reminder sent yet")).toBeTruthy();
+      expect(within(pr).getByRole("button", { name: /Remind Kite Studio/ })).toBeTruthy();
+      fireEvent.click(within(pr).getByRole("button", { name: /Draft waiting/ }));
+      expect(within(pr).getByText("Nothing in this view")).toBeTruthy();
+      fireEvent.click(within(pr).getByRole("button", { name: /No draft yet/ }));
+      expect(within(pr).getByText("Kite Studio")).toBeTruthy();
+      expect(await violations(container)).toEqual([]);
+    } finally {
+      unmount();
+    }
+  });
+
+  it("dashboard: Expected weeks list their promises and invoices", async () => {
+    const v = overview as Record<string, unknown>;
+    v.coming_in = { currency: "USD", exponent: 2, approximate: false, promised_this_week_minor: "50000", promised_clients: 1, not_converted: [],
+      weeks: [
+        { from: "2026-11-23", promised_minor: "50000", due_minor: "0", items: [{ kind: "promise", on: "2026-11-25", invoice_id: "11111111-1111-1111-1111-111111111111", invoice_number: "INV-007", customer_name: "Harbor Logistics", currency: "USD", exponent: 2, amount_minor: "50000", counted: true }] },
+        { from: "2026-11-30", promised_minor: "0", due_minor: "0", items: [{ kind: "due", on: "2026-12-02", invoice_id: "33333333-3333-3333-3333-333333333333", invoice_number: "CH-1", customer_name: "Alpen AG", currency: "CHF", exponent: 2, amount_minor: "70000", counted: false }] },
+        { from: "2026-12-07", promised_minor: "0", due_minor: "0", items: [] },
+        { from: "2026-12-14", promised_minor: "0", due_minor: "0", items: [] },
+      ] };
+    const { container, findByRole, unmount } = render(inShell(<Dashboard />));
+    try {
+      const q = within(container);
+      // the Promised card opens the next four weeks
+      fireEvent.click(await findByRole("button", { name: /Next 4 weeks/ }));
+      fireEvent.click(await findByRole("button", { name: /This week:/ }));
+      const box = q.getByText(/^This week/, { selector: "h3" }).parentElement!;
+      expect(within(box).getByRole("link", { name: /Harbor Logistics INV-007 · promised for/ }).getAttribute("href")).toBe("/invoices/11111111-1111-1111-1111-111111111111");
+      fireEvent.click(q.getAllByRole("button", { name: /From .*:/ })[0]!);
+      expect(q.getByText(/no rate: not in the total/)).toBeTruthy();
+      expect(await violations(container)).toEqual([]);
+    } finally {
+      unmount();
+      delete v.coming_in;
+    }
+  });
+
   // M8 (D59): the Settings area, one section at a time.
   const atSettings = (section: string) => (
     <MemoryRouter initialEntries={[`/settings/${section}`]}>
@@ -223,7 +327,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
   }, 30_000);
 
   it("settings: reminder rules, sending, appearance and integrations have no violations", async () => {
-    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Side menu"], ["integrations", "Business mailbox: Gmail"], ["business", "Business profile"]] as const) {
+    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Theme"], ["integrations", "Business mailbox: Gmail"], ["business", "Business profile"]] as const) {
       const { container, findAllByText, unmount } = render(atSettings(section));
       await findAllByText(text);
       expect(await violations(container), section).toEqual([]);
@@ -231,20 +335,104 @@ describe("M1-T13 accessibility (axe-core)", () => {
     }
   }, 30_000);
 
-  it("M8-T08: the side menu folds to icons, keeps every name for screen readers, and is remembered", async () => {
-    localStorage.removeItem("nochase-nav-folded");
-    const first = render(inShell(<p>page</p>));
-    const q = within(first.container);
-    (await q.findByRole("button", { name: "Fold the menu to icons" })).click();
-    await q.findByRole("button", { name: "Show the menu with labels" });
-    expect(localStorage.getItem("nochase-nav-folded")).toBe("1");
-    const nav = q.getByRole("complementary", { name: "Main navigation" });
-    for (const name of ["Dashboard", "Invoices", "Priority", "Approvals", "Clients", "Replies"]) expect(within(nav).getByRole("link", { name: new RegExp(`^${name}`) })).toBeTruthy();
-    first.unmount();
-    const again = render(inShell(<p>page</p>));
-    await within(again.container).findByRole("button", { name: "Show the menu with labels" });
-    again.unmount();
-    localStorage.removeItem("nochase-nav-folded");
+  it("settings: the notification sound can be turned off and previewed; a browser that can't play says so", async () => {
+    localStorage.removeItem("nochase-sound");
+    const v = render(atSettings("appearance"));
+    const q = within(v.container);
+    const box = await q.findByRole("checkbox", { name: "Play a sound" });
+    expect((box as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(q.getByRole("button", { name: "Play a preview" }));
+    expect((await q.findByRole("status")).textContent).toMatch(/This browser can't play sounds. The bell still shows everything new./); // jsdom has no Web Audio
+    fireEvent.click(box);
+    expect(localStorage.getItem("nochase-sound")).toBe("off");
+    expect((q.getByRole("button", { name: "Play a preview" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(await violations(v.container)).toEqual([]);
+    v.unmount();
+    localStorage.removeItem("nochase-sound");
+  });
+
+  // Top-menu redesign (2026-12-09): the menu is a bar across the top; Follow-up opens as a short list; Settings is in the
+  // account menu, with the theme and Log out; the Activity log is only inside Settings
+  it("top menu: links, Follow-up list, the lit entry, and the account menu", async () => {
+    const at = (path: string) => render(inShell(<p>page</p>, path));
+    const one = at("/priority");
+    const q = within(one.container);
+    const nav = q.getByRole("navigation", { name: "Main navigation" });
+    const names = () => within(nav).getAllByRole("link").map((a) => a.textContent!.replace(/\(.*\)/, "").trim());
+    expect(names()).toEqual(["Dashboard", "Invoices", "Clients", "Payments", "Xero"]);
+    expect(within(nav).queryByText(/^Import|Activity|Audit|Reports/)).toBeNull();
+    const follow = within(nav).getByRole("button", { name: /^Follow-up/ });
+    expect(follow.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(follow);
+    expect(names()).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero"]);
+    expect(within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim())).toEqual(["Priority Queue"]);
+    // the account menu: the theme, Settings and Log out
+    fireEvent.click(q.getByRole("button", { name: /^Your account/ }));
+    const card = q.getByRole("dialog", { name: "Your account" });
+    expect(within(card).getByRole("group", { name: "Colour theme" })).toBeTruthy();
+    expect(within(card).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+    // the Activity log is only inside Settings (Nasreen, 2026-12-09)
+    expect(within(card).queryByRole("link", { name: "Activity log" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Log out" })).toBeTruthy();
+    expect(await violations(one.container)).toEqual([]);
+    one.unmount();
+    for (const [path, name] of [["/integrations/xero", "Xero"], ["/invoices/abc", "Invoices"], ["/payments", "Payments"], ["/payments/import", "Payments"], ["/", "Dashboard"], ["/settings/business", null]] as const) {
+      const v = at(path);
+      const n = within(v.container).getByRole("navigation", { name: "Main navigation" });
+      expect(within(n).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim()), path).toEqual(name ? [name] : []);
+      v.unmount();
+    }
+  });
+
+  it("Activity log (was Audit log) is a Settings section; the old address keeps its filters", async () => {
+    const v = render(atSettings("audit?customer=c1"));
+    const q = within(v.container);
+    await q.findByText("Client reply recorded");
+    expect(q.getByRole("heading", { level: 2, name: /Activity log/ })).toBeTruthy();
+    expect(q.getByText(/Showing one client only/)).toBeTruthy();
+    const sections = q.getByRole("navigation", { name: "Settings sections" });
+    expect(within(sections).getByRole("link", { name: /Activity log/ }).getAttribute("aria-current")).toBe("page");
+    expect(v.container.textContent).not.toMatch(/Audit log/);
+    expect(await violations(v.container)).toEqual([]);
+    v.unmount();
+  });
+
+  it("back from the accounting sign-in (Settings > Integrations?accounting=back) opens the Xero page", async () => {
+    const v = render(
+      <MemoryRouter initialEntries={["/settings/integrations?accounting=back"]}>
+        <Routes>
+          <Route path="settings/:section" element={<SettingsArea />} />
+          <Route path="integrations/xero" element={<p>the xero page</p>} />
+        </Routes>
+      </MemoryRouter>);
+    expect(await within(v.container).findByText("the xero page")).toBeTruthy();
+    v.unmount();
+  });
+
+  it("menu on phones and tablets: hidden until the menu button opens it as a drawer; Esc closes it", async () => {
+    const mm = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q.includes("max-width: 1023px"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
+    try {
+      const v = render(inShell(<p>page</p>));
+      const q = within(v.container);
+      expect(q.queryByRole("dialog", { name: "Main navigation" })).toBeNull();
+      expect(q.queryByRole("complementary", { name: "Main navigation" })).toBeNull();
+      const button = q.getByRole("button", { name: "Open the menu" });
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(button);
+      const drawer = q.getByRole("dialog", { name: "Main navigation" });
+      expect(within(drawer).getByRole("link", { name: /Priority Queue/ })).toBeTruthy();
+      expect(within(drawer).getByRole("group", { name: "Colour theme" })).toBeTruthy();
+      expect(within(drawer).getByRole("button", { name: "Log out" })).toBeTruthy();
+      expect(within(drawer).getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
+      expect(q.queryByRole("navigation", { name: "Main navigation" })).toBeNull(); // no top bar links
+      expect(await violations(v.container)).toEqual([]);
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(q.queryByRole("dialog", { name: "Main navigation" })).toBeNull();
+      v.unmount();
+    } finally {
+      window.matchMedia = mm;
+    }
   });
 
   // M8-T10 (CHG-20): converted totals, per-currency chips, rates line; and the fallback when rates are stale.
@@ -260,7 +448,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
       const q = within(container);
       await findAllByText(/\u2248 \$20,300\.00/);
       expect(q.getByRole("list", { name: "Outstanding in each currency" }).textContent).toMatch(/\$9,650\.00.*\u20ac9,800\.00/);
-      expect(q.getByText(/Converted into USD at the rates of/).textContent).toMatch(/Not converted \(no rate\), so not in the totals: CHF/);
+      expect(q.getByText(/Invoices in other currencies are converted at Exchange Rate API rates of/).textContent).toMatch(/Not converted \(no rate\), so not in these totals: CHF/);
+      expect(q.getByText(/Total outstanding, in USD \(converted\)/)).toBeTruthy();
       expect(q.queryByRole("group", { name: /Currency for the key figures/ })).toBeNull(); // no currency switch
       expect(await violations(container)).toEqual([]);
       unmount();
@@ -288,29 +477,95 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const { container, findByLabelText, unmount } = render(
       <MemoryRouter initialEntries={["/invoices/new"]}><Routes><Route element={<AppShell />}><Route path="invoices/new" element={<InvoiceForm />} /></Route></Routes></MemoryRouter>);
     const q = within(container);
-    await findByLabelText("Item 1: service");
-    await q.findByRole("option", { name: "Website design" });
-    expect(q.getByRole("option", { name: "Logo design" })).toBeTruthy(); // the common services (D74)
-    expect(q.getByRole("option", { name: "Other (type it)" })).toBeTruthy();
+    await findByLabelText("Item 1: Description");
+    // suggestions: your services, then the common ones (D74); anything else can be typed (products too)
+    await waitFor(() => expect(container.querySelector('#inv-items option[value="Website design"]')).toBeTruthy());
+    expect(container.querySelector('#inv-items option[value="Logo design"]')).toBeTruthy();
+    expect(q.getByLabelText("Item 1: Description").getAttribute("placeholder")).toBe("Select an item or enter a description");
     expect(q.getByLabelText("Item 1: Quantity")).toBeTruthy();
-    expect(q.getByLabelText("Item 1: Price each")).toBeTruthy();
+    expect(q.getByLabelText("Item 1: Unit price")).toBeTruthy();
+    expect(q.getByRole("heading", { name: "3. Items & services" })).toBeTruthy();
     expect(q.getByText(/No bank, card or UPI details/)).toBeTruthy();
     // live totals: 2.5 x 2,000.00 + 18% (V9-W6)
     const type = (label: string, v: string) => fireEvent.change(q.getByLabelText(label), { target: { value: v } });
-    type("Item 1: service", "Support");
+    type("Item 1: Description", "Support");
     type("Item 1: Quantity", "2.5");
-    type("Item 1: Price each", "2000.00");
+    type("Item 1: Unit price", "2000.00");
     type("Tax rate (%)", "18");
     // the totals box and the live preview (Phase B) both show it
     expect((await q.findAllByText(/5,900\.00/)).length).toBe(2);
     expect(q.getByRole("complementary", { name: "Invoice preview" })).toBeTruthy();
-    expect(q.getByText(/are the rows on this invoice/)).toBeTruthy(); // Services vs Items
+    expect(q.getAllByText(/2\.5 × \$2,000\.00/).length).toBe(2); // quantity × unit price, on the line and in the preview
     expect(q.getAllByText(/900\.00/).length).toBeGreaterThan(0);
-    // a wrong price says which line and why
-    type("Item 1: Price each", "2000.123");
-    await q.findByText(/Check item 1/);
+    // a wrong price: an inline message under the line once you leave the box
+    type("Item 1: Unit price", "2000.123");
+    fireEvent.blur(q.getByLabelText("Item 1: Unit price"));
+    expect(document.getElementById(`${q.getByLabelText("Item 1: Unit price").id}-err`)!.textContent).toBe("Item 1: enter a price with up to 2 decimals for USD.");
+    expect(q.getByLabelText("Item 1: Unit price").getAttribute("aria-invalid")).toBe("true");
+    // + Add line item adds a row; the remove button takes it out again
+    fireEvent.click(q.getByRole("button", { name: /Add line item/ }));
+    expect(q.getByLabelText("Item 2: Description")).toBeTruthy();
+    fireEvent.click(q.getByRole("button", { name: "Remove item 2" }));
+    expect(q.queryByLabelText("Item 2: Description")).toBeNull();
+    expect((q.getByLabelText("Item 1: Description") as HTMLInputElement).value).toBe("Support");
+    // Before you save: each open item is a button that jumps to the field to fix; saving with problems saves nothing
+    const list = q.getByRole("list", { name: "Before you save" });
+    fireEvent.click(within(list).getByRole("button", { name: /Fix: Items/ }));
+    expect(document.activeElement).toBe(q.getByLabelText("Item 1: Unit price"));
+    fireEvent.click(q.getByRole("button", { name: /Save invoice draft/ }));
+    expect(q.getByText(/things? to fix before saving/)).toBeTruthy();
+    const { api } = await import("../lib/api");
+    expect(vi.mocked(api).mock.calls.some(([p, init]) => p === "/invoices" && init?.method === "POST")).toBe(false);
+    expect(q.getByRole("link", { name: "Cancel" }).getAttribute("href")).toBe("/invoices");
+    expect(q.queryByText(/WhatsApp/)).toBeNull();
     expect(await violations(container)).toEqual([]);
     unmount();
+  }, 30_000);
+
+  it("new invoice: the client list is searchable and shows the saved details; a complete new client saves the draft", async () => {
+    const { api } = await import("../lib/api");
+    const before = clientsByPath;
+    clientsByPath = { clients: [{ id: "c1", name: "Harbor Logistics", email: "ap@harbor.example.com" }, { id: "c2", name: "Kite Studio", email: "finance@kite.example.com" }] };
+    const view = render(
+      <MemoryRouter initialEntries={["/invoices/new"]}><Routes><Route element={<AppShell />}><Route path="invoices/new" element={<InvoiceForm />} /><Route path="invoices/:id" element={<p>saved page</p>} /></Route></Routes></MemoryRouter>);
+    try {
+      const q = within(view.container);
+      const box = await q.findByRole("combobox", { name: /Client/ });
+      fireEvent.focus(box);
+      fireEvent.change(box, { target: { value: "kite" } });
+      const options = within(q.getByRole("listbox", { name: "Clients" })).getAllByRole("option");
+      expect(options.map((o) => o.textContent)).toEqual(["Kite Studiofinance@kite.example.com"]);
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect((box as HTMLInputElement).value).toBe("Kite Studio");
+      // the saved details come from the client record (GET /clients/:id)
+      expect(await q.findByText("ap@harbor.example.com")).toBeTruthy();
+      expect(q.getByText("AP team")).toBeTruthy();
+      expect(q.getByRole("link", { name: "Edit on the client page" }).getAttribute("href")).toBe("/clients/c2");
+      // a new client: required fields say so inline after a save attempt, then the draft saves
+      fireEvent.click(q.getByRole("radio", { name: "New client" }));
+      fireEvent.change(q.getByLabelText("Item 1: Description"), { target: { value: "Website design" } });
+      fireEvent.change(q.getByLabelText("Item 1: Unit price"), { target: { value: "1500" } });
+      fireEvent.click(q.getByRole("button", { name: /Save invoice draft/ }));
+      expect(document.getElementById("nc-name-err")!.textContent).toBe("Enter the client's company.");
+      expect(q.getByLabelText("Client company").getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(q.getByLabelText("Client company"));
+      fireEvent.change(q.getByLabelText("Client company"), { target: { value: "Orbit Labs" } });
+      fireEvent.change(q.getByLabelText("Client name"), { target: { value: "Sam Lee" } });
+      fireEvent.change(q.getByLabelText("Contact number"), { target: { value: "98765 43210" } });
+      fireEvent.change(q.getByLabelText("Email"), { target: { value: "sam@orbit.example.com" } });
+      expect(document.getElementById("nc-name-err")).toBeNull();
+      expect(await violations(view.container)).toEqual([]);
+      fireEvent.click(q.getByRole("button", { name: /Save invoice draft/ }));
+      await q.findByText("saved page");
+      const call = vi.mocked(api).mock.calls.find(([p, init]) => p === "/invoices" && init?.method === "POST")!;
+      const body = call[1]!.body as Record<string, unknown>;
+      expect(body.new_client).toMatchObject({ name: "Orbit Labs", contact_name: "Sam Lee", email: "sam@orbit.example.com" });
+      expect(body.lines).toEqual([{ description: "Website design", quantity: "1", unit_price: "1500" }]);
+      expect(body.terms_days).toBe(30);
+    } finally {
+      view.unmount();
+      clientsByPath = before;
+    }
   }, 30_000);
 
   it("Phase B: the AI box fills editable fields, outlines the ones to confirm, saves nothing; says when AI isn't set up", async () => {
@@ -323,24 +578,29 @@ describe("M1-T13 accessibility (axe-core)", () => {
       needs_confirmation: ["contact_name", "email", "phone", "lines[0].quantity"], warnings: [{ field: "due_date", message: "The due date is before the invoice date" }] };
     const view = shell();
     const q = within(view.container);
-    await q.findByLabelText("Item 1: service");
-    fireEvent.click(q.getByRole("button", { name: /Fill from an email/ }));
+    await q.findByLabelText("Item 1: Description");
+    fireEvent.click(q.getByRole("button", { name: /Create with AI/ }));
     fireEvent.change(q.getByLabelText(/Paste the client's email/), { target: { value: "Invoice Acme Studio for 3 days of design at 1250 USD, PO-7781" } });
-    fireEvent.click(q.getByRole("button", { name: "Suggest the fields" }));
-    await q.findByText(/Filled in below/);
+    fireEvent.click(q.getByRole("button", { name: /Suggest invoice details/ }));
+    await q.findByText(/Suggestions filled in below/);
     expect(api).toHaveBeenCalledWith("/ai/invoice-draft", { method: "POST", body: { text: "Invoice Acme Studio for 3 days of design at 1250 USD, PO-7781" } });
     expect((q.getByLabelText("Client company") as HTMLInputElement).value).toBe("Acme Studio");
     expect((q.getByLabelText("Contact number") as HTMLInputElement).value).toBe("9876543210");
     expect((q.getByLabelText("PO number (optional)") as HTMLInputElement).value).toBe("PO-7781");
-    expect((q.getByLabelText("Item 1: Price each") as HTMLInputElement).value).toBe("1250.00");
+    expect((q.getByLabelText("Item 1: Unit price") as HTMLInputElement).value).toBe("1250.00");
     expect(q.getByLabelText("Email").getAttribute("data-ai-check")).toBe("true");
     expect(q.getByLabelText("Item 1: Quantity").getAttribute("data-ai-check")).toBe("true");
-    expect(q.getByText(/Please confirm:/).closest("p")!.textContent).toContain("Item 1: quantity");
+    // each field to confirm is a button that jumps to it
+    fireEvent.click(within(q.getByRole("list", { name: "Fields to confirm" })).getByRole("button", { name: "Item 1: quantity" }));
+    expect(document.activeElement).toBe(q.getByLabelText("Item 1: Quantity"));
     expect(q.getByText(/The due date is before the invoice date/)).toBeTruthy();
     // changing a marked field clears its outline
     fireEvent.change(q.getByLabelText("Item 1: Quantity"), { target: { value: "2" } });
     expect(q.getByLabelText("Item 1: Quantity").getAttribute("data-ai-check")).toBeNull();
-    // nothing was saved: no POST /invoices
+    // saving waits for "I've checked the details NoChase suggested"; nothing was saved
+    expect(q.getByRole("checkbox", { name: /I've checked the details NoChase suggested/ })).toBeTruthy();
+    fireEvent.click(q.getByRole("button", { name: /Save invoice draft/ }));
+    expect(document.getElementById("ai-confirm-err")!.textContent).toBe("Confirm you've checked the details NoChase suggested.");
     expect(vi.mocked(api).mock.calls.some(([p, init]) => p === "/invoices" && init?.method === "POST")).toBe(false);
     expect(await violations(view.container)).toEqual([]);
     view.unmount();
@@ -348,10 +608,10 @@ describe("M1-T13 accessibility (axe-core)", () => {
     aiDraft.answer = { available: false };
     const off = shell();
     const o = within(off.container);
-    await o.findByLabelText("Item 1: service");
-    fireEvent.click(o.getByRole("button", { name: /Fill from an email/ }));
+    await o.findByLabelText("Item 1: Description");
+    fireEvent.click(o.getByRole("button", { name: /Create with AI/ }));
     fireEvent.change(o.getByLabelText(/Paste the client's email/), { target: { value: "three days of design" } });
-    fireEvent.click(o.getByRole("button", { name: "Suggest the fields" }));
+    fireEvent.click(o.getByRole("button", { name: /Suggest invoice details/ }));
     expect(await o.findByText("AI isn't set up yet.")).toBeTruthy();
     off.unmount();
   }, 30_000);
@@ -368,19 +628,56 @@ describe("M1-T13 accessibility (axe-core)", () => {
     unmount();
   }, 30_000);
 
-  // M11-T09: the accounting card (connected, last sync, problems, recent syncs)
-  it("M11-T09: accounting card has no violations and shows the last sync and its problems", async () => {
-    const { AccountingCard, runSummary } = await import("../components/Accounting");
-    const { container, findByText, getByText, unmount } = render(<MemoryRouter><ul><AccountingCard /></ul></MemoryRouter>);
-    await findByText("Sandbox Company_US_1");
-    expect(container.textContent).toMatch(/last sync .*3 new invoices, 1 invoice updated, 2 payments recorded, 2 new clients/);
-    getByText(/1 item couldn't come in .sync of/);
-    expect(container.textContent).toMatch(/Failed: QuickBooks answered 500/);
-    getByText("Sync now");
+  // M11-T09, 2026-12-08: the Xero page (connection, pull and push, needs attention, sync activity)
+  it("M11-T09: the Xero page shows the connection, what each sync brings in, that nothing is pushed, and the syncs", async () => {
+    const { runSummary } = await import("../components/Accounting");
+    const { XeroPage } = await import("./Xero");
+    const v = render(inShell(<XeroPage />, "/integrations/xero"));
+    const q = within(v.container);
+    await q.findByText("Demo Company (Global)");
+    expect(q.getByRole("heading", { level: 2, name: "Xero" })).toBeTruthy();
+    expect(q.getByText("Connected")).toBeTruthy();
+    // at a glance: the last successful sync made 8 changes and left 1 item to check; 1 of the 2 syncs failed
+    const glance = q.getByRole("list", { name: "Sync at a glance" });
+    expect(glance.textContent).toMatch(/Changes in that sync8/);
+    expect(glance.textContent).toMatch(/Needs attention1/);
+    expect(glance.textContent).toMatch(/Failed syncs1Of the last 2 syncs/);
+    // pull: four kinds, all in every sync, with what the last sync did
+    const pull = q.getByRole("heading", { name: /Pull from Xero/ }).closest("section")!;
+    expect(within(pull).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Invoices", "Contacts", "Payments", "Credit notes"]);
+    expect(within(pull).getAllByText("In every sync")).toHaveLength(4);
+    expect(pull.textContent).toMatch(/3 new · 1 updated · 0 voided/);
+    expect(pull.textContent).toMatch(/2 payments recorded/);
+    within(pull).getByRole("button", { name: "Sync all from Xero" });
+    // push: shown as not available, with no buttons (NoChase never writes to the books, D69)
+    const push = q.getByRole("heading", { name: /Push to Xero/ }).closest("section")!;
+    expect(within(push).getAllByText("Not available")).toHaveLength(2);
+    expect(within(push).queryAllByRole("button")).toHaveLength(0);
+    // needs attention and sync activity
+    expect(q.getByText("1041").closest("li")!.textContent).toMatch(/1041: No currency/);
+    const syncs = within(q.getByRole("list", { name: "Syncs, newest first" })).getAllByRole("listitem");
+    expect(syncs).toHaveLength(2);
+    expect(syncs[0]!.textContent).toMatch(/Succeeded, items to check3 new invoices, 1 invoice updated, 2 payments recorded, 2 new clients/);
+    expect(syncs[1]!.textContent).toMatch(/FailedXero answered 500/);
+    expect(q.getByRole("link", { name: "Activity log" }).getAttribute("href")).toBe("/settings/activity?action=books_synced");
+    // Disconnect asks first
+    fireEvent.click(q.getByRole("button", { name: "Disconnect" }));
+    const confirm = q.getByRole("group", { name: "Confirm disconnecting Xero" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "No" }));
+    expect(q.queryByRole("group", { name: "Confirm disconnecting Xero" })).toBeNull();
     expect(runSummary({ ...booksConn.runs[0]!, invoices_added: 0, invoices_updated: 0, payments_recorded: 0, customers_added: 0 } as never)).toBe("No changes");
-    expect(await violations(container)).toEqual([]);
-    unmount();
+    expect(await violations(v.container)).toEqual([]);
+    v.unmount();
   }, 30_000);
+
+  it("Settings > Integrations: the accounting card shows the status and opens the Xero page", async () => {
+    const v = render(atSettings("integrations"));
+    const q = within(v.container);
+    await q.findByText(/Demo Company \(Global\)/);
+    expect(q.getByRole("link", { name: "Open the Xero page" }).getAttribute("href")).toBe("/integrations/xero");
+    expect(q.queryByRole("button", { name: "Sync now" })).toBeNull();
+    v.unmount();
+  });
 
   it("invoices page (with rows) inside the app shell has no violations", async () => {
     const { container, findByText, unmount } = render(inShell(<Invoices />));
@@ -407,6 +704,46 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(order()).toEqual(["INV-007", "INV-016"]);
     expect(await violations(view.container)).toEqual([]);
     view.unmount();
+  });
+
+  it("2026-12-08: invoices opened from the dashboard (?age=, ?view=) show only that group, and can show all again", async () => {
+    const { api } = await import("../lib/api");
+    const age = render(inShell(<Invoices />, "/invoices?age=d1_30"));
+    const q = within(age.container);
+    await q.findByText("INV-007"); // open, 23 days late, balance left
+    expect(q.queryByText("INV-016")).toBeNull(); // paid
+    expect(q.getByRole("status").textContent).toMatch(/Showing Owed, 1–30 days overdue/);
+    // the list is read with up to 500 open invoices
+    expect(vi.mocked(api).mock.calls.some(([p]) => p === "/invoices?limit=500&status=open")).toBe(true);
+    expect(await violations(age.container)).toEqual([]);
+    fireEvent.click(q.getByRole("button", { name: "Show all invoices" }));
+    await q.findByText("INV-016");
+    age.unmount();
+    const none = render(inShell(<Invoices />, "/invoices?age=d31_60"));
+    expect(await within(none.container).findByText("No invoices match")).toBeTruthy();
+    none.unmount();
+    const paid = render(inShell(<Invoices />, "/invoices?view=paid"));
+    await within(paid.container).findByText("INV-016");
+    expect(within(paid.container).queryByText("INV-007")).toBeNull();
+    paid.unmount();
+  });
+
+  it("2026-12-08: payments list: newest first, kind and source in words, totals per currency, filters in the request", async () => {
+    const { api } = await import("../lib/api");
+    const v = render(inShell(<Payments />, "/payments?from=2026-11-01&to=2026-11-30"));
+    const q = within(v.container);
+    await q.findByText("BOUNCE-4");
+    expect(q.getByText("Bounced (taken back)", { ignore: "option" })).toBeTruthy();
+    expect(q.getByText("−$30.00")).toBeTruthy();
+    expect(q.getByText("Accounting sync")).toBeTruthy();
+    expect(q.getByText("Recorded in NoChase")).toBeTruthy();
+    const totals = q.getByRole("list", { name: /Totals for these filters/ }).textContent;
+    expect(totals).toMatch(/JPY · 1 entryReceived \S*¥1,?25,000/); // grouping follows the locale
+    expect(totals).toMatch(/USD · 2 entriesReceived \S*\$970\.00/);
+    expect(vi.mocked(api).mock.calls.some(([p]) => p === "/payments?limit=50&offset=0&from=2026-11-01&to=2026-11-30")).toBe(true);
+    expect(q.getByRole("link", { name: "Import payments" }).getAttribute("href")).toBe("/payments/import");
+    expect(await violations(v.container)).toEqual([]);
+    v.unmount();
   });
 
   it("import page inside the app shell has no violations", async () => {

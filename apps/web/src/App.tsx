@@ -5,6 +5,8 @@ import { ErrorNote, Panel } from "./components/ui";
 import { Dashboard } from "./pages/Dashboard";
 import { Import } from "./pages/Import";
 import { Invoices } from "./pages/Invoices";
+import { Payments } from "./pages/Payments";
+import { XeroPage } from "./pages/Xero";
 import { InvoiceDetail } from "./pages/InvoiceDetail";
 import { InvoiceForm } from "./pages/InvoiceForm";
 import { Priority } from "./pages/Priority";
@@ -59,13 +61,18 @@ function Gate() {
         <Route path="approvals" element={<Drafts />} />
         <Route path="approvals/:id" element={<DraftReview />} />
         <Route path="import" element={<ImportFor role={me.membership.role} kind="invoices" />} />
-        <Route path="payments" element={<ImportFor role={me.membership.role} kind="payments" />} />
+        {/* 2026-12-08: the payments list (every role); importing moved under it */}
+        <Route path="payments" element={<Payments />} />
+        {/* 2026-12-08: the accounting tool's own page (every role sees it; actions follow the role) */}
+        <Route path="integrations/xero" element={<XeroPage />} />
+        <Route path="integrations" element={<Navigate to="/integrations/xero" replace />} />
+        <Route path="payments/import" element={<ImportFor role={me.membership.role} kind="payments" />} />
         <Route path="clients" element={<Clients />} />
         <Route path="clients/:id" element={<ClientDetail />} />
         <Route path="replies" element={<Replies />} />
         <Route path="promises" element={<Promises />} />
-        {/* Team, Audit log and NoChase health moved into Settings (D59); old links still work, filters kept. */}
-        <Route path="audit" element={<MovedTo path="/settings/audit" />} />
+        {/* Team, the Activity log (was Audit log) and NoChase health moved into Settings (D59); old links still work, filters kept. */}
+        <Route path="audit" element={<MovedTo path="/settings/activity" />} />
         <Route path="team" element={<MovedTo path="/settings/team" />} />
         {me.user.is_staff ? <Route path="ops" element={<MovedTo path="/settings/health" />} /> : null}
         <Route path="settings" element={<Navigate to="/settings/business" replace />} />

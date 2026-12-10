@@ -135,7 +135,7 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
         <div className="mt-3"><ActionForm title={`Void ${d.invoice_number}`} label="Void it"
           submit={() => api(`/invoices/${d.id}/void`, { method: "POST", body: { reason } })} onCancel={onCancel}
           onDone={() => { onCancel(); onNotice(`${d.invoice_number} is voided. Make a new invoice if it needs to be sent again.`); void reload(); refreshAll(); }}>
-          <div className="sm:col-span-2"><Field label="Reason (required)" htmlFor="void-reason" hint="Kept in the audit log."><Input id="void-reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div>
+          <div className="sm:col-span-2"><Field label="Reason (required)" htmlFor="void-reason" hint="Kept in the activity log."><Input id="void-reason" required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field></div>
         </ActionForm></div>
       ) : null}
     </Panel>
@@ -387,7 +387,7 @@ export function InvoiceDetail() {
       </Panel>
 
       <Panel>
-        <PanelTitle aside={<span className="flex gap-3"><Link to={`/settings/audit?entity_id=${d.id}`} className="text-accent2 underline">Audit log: this invoice</Link><Link to={`/settings/audit?customer=${d.customer_id}`} className="text-accent2 underline">this client</Link></span>}>History</PanelTitle>
+        <PanelTitle aside={<span className="flex gap-3"><Link to={`/settings/activity?entity_id=${d.id}`} className="text-accent2 underline">Activity log: this invoice</Link><Link to={`/settings/activity?customer=${d.customer_id}`} className="text-accent2 underline">this client</Link></span>}>History</PanelTitle>
         <ol className="flex flex-col gap-2 text-[12.5px]">
           {d.timeline.map((t, i) => (
             <li key={i} className="grid gap-0.5 border-l-2 border-line pl-3 sm:grid-cols-[150px_1fr] sm:gap-3">

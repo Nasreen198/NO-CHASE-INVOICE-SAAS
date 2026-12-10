@@ -17,10 +17,14 @@ const ACTION: Record<string, string> = {
   reminder_sent: "Email sent", send_failed: "Sending failed", send_unknown: "Sending result unclear", reply_recorded: "Client reply recorded",
   task_done: "Task done", escalated_to_person: "Handed to a person", daily_job_ran: "Daily check ran", member_added: "Team member added",
   member_role_changed: "Role changed", member_removed: "Team member removed", cross_tenant_access_refused: "Access to another business refused",
+  // the accounting tool (M11), so the Xero page can link to its syncs here
+  books_synced: "Accounting sync", books_connected: "Accounting connected", books_connect_started: "Accounting sign-in started",
+  books_connect_failed: "Accounting connection failed", books_disconnected: "Accounting disconnected",
+  synced_in: "Added by an accounting sync", updated_by_sync: "Changed by an accounting sync",
 };
 const ENTITY: Record<string, string> = {
   invoice: "Invoice", customer: "Client", contact: "Contact", reminder: "Reminder", hold: "Hold", promise: "Promise", dispute: "Dispute",
-  payment: "Payment", import: "Import", business: "Settings", membership: "Team", task: "Task", job: "Daily check",
+  payment: "Payment", import: "Import", business: "Settings", membership: "Team", task: "Task", job: "Daily check", accounting: "Accounting",
 };
 const label = (a: string) => ACTION[a] ?? a.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 /** Ids are left out of the details line. */
@@ -48,7 +52,9 @@ export function Audit() {
   const [params] = useSearchParams();
   const customer = params.get("customer") ?? "";
   const entityId = params.get("entity_id") ?? "";
-  const [f, setF] = useState<Filters>({ action: "", actor: "", from: "", to: "" });
+  // ?action= (a known action) opens the log already filtered, e.g. the accounting syncs from the Xero page
+  const startAction = ACTION[params.get("action") ?? ""] ? params.get("action")! : "";
+  const [f, setF] = useState<Filters>({ action: startAction, actor: "", from: "", to: "" });
   const [applied, setApplied] = useState(f);
   const [events, setEvents] = useState<AuditEvent[] | null>(null);
   const [team, setTeam] = useState<TeamMember[]>([]);
@@ -72,7 +78,7 @@ export function Audit() {
   const load = useCallback(() => {
     setError(null); setLoading(true);
     api<{ events: AuditEvent[] }>(`/audit?${qs(applied)}&limit=${PAGE}&offset=${offset}`)
-      .then((r) => setEvents(r.events)).catch((e) => setError(e instanceof Error ? e.message : "Could not load the audit log")).finally(() => setLoading(false));
+      .then((r) => setEvents(r.events)).catch((e) => setError(e instanceof Error ? e.message : "Could not load the activity log")).finally(() => setLoading(false));
   }, [applied, offset, qs]);
   useEffect(load, [load]);
   useEffect(() => { api<{ members: TeamMember[] }>("/team").then((r) => setTeam(r.members)).catch(() => setTeam([])); }, []);
@@ -81,8 +87,8 @@ export function Audit() {
 
   return (
     <Panel>
-      <PanelTitle aside="Entries can't be changed or deleted">Audit log</PanelTitle>
-      {customer || entityId ? <p className="mb-2 text-[12px] text-muted">Showing one {customer ? "client" : "record"} only. <Link to="/settings/audit" className="text-accent2 underline">Show everything</Link></p> : null}
+      <PanelTitle aside="Entries can't be changed or deleted">Activity log</PanelTitle>
+      {customer || entityId ? <p className="mb-2 text-[12px] text-muted">Showing one {customer ? "client" : "record"} only. <Link to="/settings/activity" className="text-accent2 underline">Show everything</Link></p> : null}
       <form onSubmit={apply} className="mb-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1.2fr_1fr_1fr_auto_auto] lg:items-end">
         <Field label="What happened" htmlFor="au-a">
           <select id="au-a" className={selectClass} value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })}>
@@ -107,11 +113,11 @@ export function Audit() {
       </form>
       <p className="mb-2 text-[11px] text-dim">Dates and times are in the business's time zone{tz ? ` (${tz.replaceAll("_", " ")})` : ""}.</p>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {!events && !error ? <SkeletonRows rows={6} label="Loading the audit log…" /> : null}
+      {!events && !error ? <SkeletonRows rows={6} label="Loading the activity log…" /> : null}
       {events && !events.length ? <EmptyState title={offset > 0 ? "No older entries" : filtered ? "Nothing recorded for this filter" : "Nothing recorded yet"} /> : null}
       {/* Phones: one card per entry (a table there squeezed "Who" to a letter per line; Nasreen, 2026-11-30) */}
       {events?.length ? (
-        <ul className="flex flex-col md:hidden" aria-label="Audit log, newest first">
+        <ul className="flex flex-col md:hidden" aria-label="Activity log, newest first">
           {events.map((e) => (
             <li key={e.id} className="flex flex-col gap-0.5 border-t border-line py-2.5 text-[12.5px] first:border-t-0">
               <span className="flex flex-wrap items-baseline justify-between gap-x-3"><b className="font-semibold">{label(e.action)}</b><span className="text-[11px] tabular-nums text-muted">{when(e.at)}</span></span>
@@ -122,9 +128,9 @@ export function Audit() {
         </ul>
       ) : null}
       {events?.length ? (
-        <div className="hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label="Audit log table (scrolls sideways on small screens)">
+        <div className="hidden overflow-x-auto md:block" tabIndex={0} role="region" aria-label="Activity log table (scrolls sideways on small screens)">
           <table className="w-full min-w-[640px] text-left text-[12.5px]">
-            <caption className="sr-only">Audit log, newest first</caption>
+            <caption className="sr-only">Activity log, newest first</caption>
             <thead>
               <tr className="text-[11px] text-dim"><th scope="col" className="py-1.5 font-medium">When</th><th scope="col" className="py-1.5 font-medium">Who</th><th scope="col" className="py-1.5 font-medium">What</th><th scope="col" className="py-1.5 font-medium">Details</th></tr>
             </thead>

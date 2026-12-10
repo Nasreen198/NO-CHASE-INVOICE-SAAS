@@ -90,6 +90,31 @@ export function PaymentForm({ invoice, onDone, onCancel }: { invoice: InvoiceLis
   );
 }
 
+/**
+ * Lists the dashboard opens (2026-12-08): `?view=` is a status group of the dashboard's Invoice status card (the same
+ * status codes as STATUS_GROUP in routes-dash.ts) and `?age=` a group of Owed by age (the unpaid balance of open
+ * invoices by days past the due date, as GET /dashboard/outstanding counts it). Both run on the invoices loaded.
+ */
+type Preset = { label: string; lifecycle: "open" | "settled" | ""; test: (i: InvoiceRow) => boolean };
+const owing = (i: InvoiceRow) => i.lifecycle === "open" && BigInt(i.balance_minor) > 0n;
+const codes = (...c: string[]) => (i: InvoiceRow) => c.includes(i.status.code);
+export const INVOICE_VIEWS: Record<string, Preset> = {
+  overdue: { label: "Overdue", lifecycle: "open", test: codes("overdue", "broken_promise", "partially_paid_overdue") },
+  not_due: { label: "Not due yet", lifecycle: "open", test: codes("sent", "due_today", "partially_paid") },
+  on_hold: { label: "On hold (holds, disputes and promises)", lifecycle: "open", test: codes("on_hold", "disputed", "promised") },
+  promised: { label: "Promised to pay", lifecycle: "open", test: codes("promised") },
+  paid: { label: "Paid", lifecycle: "settled", test: codes("paid", "overpaid") },
+  draft_void: { label: "Draft or void", lifecycle: "", test: (i) => i.lifecycle === "draft" || i.lifecycle === "void" },
+};
+export const INVOICE_AGES: Record<string, Preset> = {
+  not_due: { label: "Owed, not due yet", lifecycle: "open", test: (i) => owing(i) && i.position !== "overdue" },
+  d1_30: { label: "Owed, 1–30 days overdue", lifecycle: "open", test: (i) => owing(i) && i.position === "overdue" && i.days_late <= 30 },
+  d31_60: { label: "Owed, 31–60 days overdue", lifecycle: "open", test: (i) => owing(i) && i.position === "overdue" && i.days_late > 30 && i.days_late <= 60 },
+  d60_plus: { label: "Owed, 60+ days overdue", lifecycle: "open", test: (i) => owing(i) && i.position === "overdue" && i.days_late > 60 },
+};
+
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
 /** FR-05: every invoice with its exact balance in its own currency. Never summed across currencies. */
 export function Invoices() {
   const { me } = useAuth();
@@ -101,7 +126,12 @@ export function Invoices() {
   const [params, setParams] = useSearchParams();
   const STATUSES = ["open", "settled", "draft", "void"];
   const status = STATUSES.includes(params.get("status") ?? "") ? params.get("status")! : "";
-  const setStatus = (v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set("status", v); else n.delete("status"); return n; }, { replace: true });
+  // choosing a status yourself replaces a list opened from the dashboard
+  const setStatus = (v: string) => setParams((p) => { const n = new URLSearchParams(p); n.delete("view"); n.delete("age"); if (v) n.set("status", v); else n.delete("status"); return n; }, { replace: true });
+  const viewKey = params.get("view") ?? "", ageKey = params.get("age") ?? "";
+  const preset = Object.hasOwn(INVOICE_VIEWS, viewKey) ? INVOICE_VIEWS[viewKey]! : Object.hasOwn(INVOICE_AGES, ageKey) ? INVOICE_AGES[ageKey]! : null;
+  const clearPreset = () => setParams((p) => { const n = new URLSearchParams(p); n.delete("view"); n.delete("age"); return n; }, { replace: true });
+  const apiStatus = preset ? preset.lifecycle : status;
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [paying, setPaying] = useState<string | null>(null);
@@ -116,18 +146,19 @@ export function Invoices() {
   // due-date filters and the order work on the rows loaded (up to 500); the page says so when not all are loaded
   const rows = useMemo(() => {
     if (!items) return null;
-    const kept = items.filter((i) => (!dueFrom || (i.due_date !== null && i.due_date >= dueFrom)) && (!dueTo || (i.due_date !== null && i.due_date <= dueTo)));
+    const kept = items.filter((i) => (!preset || preset.test(i)) && (!dueFrom || (i.due_date !== null && i.due_date >= dueFrom)) && (!dueTo || (i.due_date !== null && i.due_date <= dueTo)));
     return [...kept].sort(SORTS[sort].cmp);
-  }, [items, dueFrom, dueTo, sort]);
+  }, [items, preset, dueFrom, dueTo, sort]);
 
   // Only the newest request may update the list, so slow answers can't overwrite newer ones (V2-17).
   const load = useCallback(async () => {
     const ticket = ++latest.current;
     setError(null);
     setLoading(true);
-    const params = new URLSearchParams({ limit: String(shown) });
+    // a list opened from the dashboard reads up to 500 invoices of that kind, then picks the matching ones
+    const params = new URLSearchParams({ limit: String(preset ? 500 : shown) });
     if (q.trim()) params.set("q", q.trim());
-    if (status) params.set("status", status);
+    if (apiStatus) params.set("status", apiStatus);
     try {
       const r = await api<{ items: InvoiceRow[]; total: number }>(`/invoices?${params}`);
       if (ticket !== latest.current) return;
@@ -138,7 +169,7 @@ export function Invoices() {
     } finally {
       if (ticket === latest.current) setLoading(false);
     }
-  }, [q, status, shown]);
+  }, [q, apiStatus, preset, shown]);
 
   useEffect(() => {
     const t = setTimeout(() => void load(), 250);
@@ -148,8 +179,15 @@ export function Invoices() {
   return (
     <Panel>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0 flex-1"><PanelTitle aside={rows ? `${rows.length} of ${total}` : undefined}>Invoices</PanelTitle></div>
-        {canWrite ? <Link to="/invoices/new" className="mb-3 rounded-lg bg-ink px-3 py-1.5 text-[12px] font-semibold text-panel hover:opacity-90">New invoice</Link> : null}
+        <div className="min-w-0 flex-1"><PanelTitle aside={rows ? (preset ? plural(rows.length, "invoice") : `${rows.length} of ${total}`) : undefined}>Invoices</PanelTitle></div>
+        {/* the imports left the side menu (2026-12-08): they're here and in the title bar's Create menu */}
+        {canWrite ? (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <Link to="/import" className="rounded-lg border border-edge px-3 py-1.5 text-[12px] font-semibold transition-colors hover:bg-card">Import invoices</Link>
+            <Link to="/payments/import" className="rounded-lg border border-edge px-3 py-1.5 text-[12px] font-semibold transition-colors hover:bg-card">Import payments</Link>
+            <Link to="/invoices/new" className="rounded-lg bg-ink px-3 py-1.5 text-[12px] font-semibold text-panel hover:opacity-90">New invoice</Link>
+          </div>
+        ) : null}
       </div>
       <div className="mb-3 flex flex-wrap items-end gap-2.5">
         <div className="min-w-[200px] flex-1">
@@ -157,7 +195,7 @@ export function Invoices() {
         </div>
         <div className="w-40">
           <Field label="Status" htmlFor="inv-s">
-            <select id="inv-s" className={selectClass} value={status} onChange={(e) => setStatus(e.target.value)}>
+            <select id="inv-s" className={selectClass} value={preset ? apiStatus : status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">All</option>
               <option value="open">Open</option>
               <option value="settled">Paid</option>
@@ -182,14 +220,23 @@ export function Invoices() {
         {narrowed ? <Button variant="ghost" onClick={() => { setDueFrom(""); setDueTo(""); }}>Clear dates</Button> : null}
         <Button variant="ghost" onClick={() => download("/invoices/export.csv", "nochase-invoices.csv").catch((e) => setError(e.message))}><Download size={15} /> Export CSV</Button>
       </div>
+      {preset ? (
+        <p role="status" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-card px-3 py-2 text-[12.5px]">
+          <span>Showing <b className="font-semibold">{preset.label}</b>{ageKey && !viewKey ? ", by the unpaid balance and due date, as on the dashboard" : ""}.</span>
+          <button type="button" onClick={clearPreset} className="font-semibold text-accent2 underline">Show all invoices</button>
+        </p>
+      ) : null}
       {loading && !items && !error ? <SkeletonRows rows={6} label="Loading invoices…" /> : null}
       {notice ? <p role="status" className="mb-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">{notice}</p> : null}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {items && items.length < total && (narrowed || sort !== "due") ? (
+      {preset && items && items.length < total ? (
+        <p className="mb-2 text-[11.5px] text-dim">Only the first {items.length} of {total} invoices were checked. Search to find others.</p>
+      ) : null}
+      {!preset && items && items.length < total && (narrowed || sort !== "due") ? (
         <p className="mb-2 text-[11.5px] text-dim">Due dates and the order apply to the {items.length} invoices loaded so far. Use Show more, or search, to include the other {total - items.length}.</p>
       ) : null}
       {rows && rows.length === 0 ? (
-        q || status || narrowed ? <EmptyState icon={<FileText size={18} />} title="No invoices match">Try another search, status or due dates.</EmptyState>
+        q || status || narrowed || preset ? <EmptyState icon={<FileText size={18} />} title="No invoices match">Try another search, status or due dates.</EmptyState>
           : <EmptyState icon={<FileText size={18} />} title="No invoices yet" action={canWrite ? <Link to="/import" className="mt-1 text-[12.5px] font-semibold text-accent2 underline">Import a CSV to get started</Link> : undefined} />
       ) : null}
       {/* phones, tablets and small laptops: one card per invoice (D77); the full table from 1280 px */}
@@ -280,7 +327,7 @@ export function Invoices() {
           </table>
         </div>
       ) : null}
-      {items && items.length < total ? (
+      {!preset && items && items.length < total ? (
         <div className="mt-3 flex items-center gap-3">
           <Button variant="ghost" disabled={loading} onClick={() => setShown((n) => Math.min(n + PAGE, 500))}>{loading ? "Loading…" : "Show more"}</Button>
           {shown >= 500 ? <p className="text-[12px] text-dim">Showing the first 500. Search or filter to find others.</p> : null}

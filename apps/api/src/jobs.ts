@@ -1,4 +1,4 @@
-import { withUser, type Db, type Tx } from "./db.js";
+import { withTransaction, withUser, type Db, type Tx } from "./db.js";
 import { runDaily } from "./daily.js";
 import { ApiError } from "./errors.js";
 import { fetchOpenErApi, type RatesFetcher } from "./fx.js";
@@ -67,19 +67,8 @@ export async function enqueueJob(tx: Tx, name: string, payload: Record<string, u
 
 /** One statement in its own short transaction with a time limit (the worker runs outside withUser; V4b-07). */
 async function q<T extends Record<string, unknown>>(db: Db, sql: string, params: unknown[]): Promise<T[]> {
-  const c = await db.connect();
-  try {
-    await c.query("begin");
-    await c.query("select set_config('statement_timeout', '15s', true)");
-    const { rows } = await c.query<T>(sql, params);
-    await c.query("commit");
-    return rows;
-  } catch (err) {
-    await c.query("rollback").catch(() => undefined);
-    throw err;
-  } finally {
-    c.release();
-  }
+  return withTransaction(db, { sql: "select set_config('statement_timeout', '15s', true)" },
+    async (c) => (await c.query<T>(sql, params)).rows);
 }
 
 export interface RunResult { claimed: number; done: number; retry: number; failed: number }

@@ -40,7 +40,45 @@ export function createPool(databaseUrl: string, max = 5, connectTimeoutMs = 10_0
   pool.on("error", (err) => {
     console.warn(`database connection dropped (will reconnect): ${err.message}`);
   });
+  // A connection that is checked out has no pool listener (pg-pool removes it on checkout), so a reset socket
+  // while a request or job holds it also crashed the process (found 2026-12-08 after ~75 min of local use).
+  // Every connection gets its own listener once, when it is first made: the error then fails only the queries of
+  // whoever holds it (pg rejects them), and the pool discards the connection when it is released.
+  pool.on("connect", (client) => {
+    client.on("error", (err) => {
+      console.warn(`database connection dropped while in use: ${err.message}`);
+    });
+  });
   return pool;
+}
+
+/**
+ * Run `fn` in a transaction on one checked-out connection. `setup` runs first, inside the transaction
+ * (e.g. set_config for role, claims and statement time). If the connection breaks (reset, terminated) or the
+ * rollback fails, it is released with the error so the pool throws it away instead of handing it out again.
+ */
+export async function withTransaction<T>(
+  db: Db,
+  setup: { sql: string; params?: unknown[] } | null,
+  fn: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  const client = await db.connect();
+  let broken: Error | undefined;
+  const onError = (err: Error) => { broken ??= err; };
+  client.on("error", onError);
+  try {
+    await client.query("begin");
+    if (setup) await client.query(setup.sql, setup.params);
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (err) {
+    await client.query("rollback").catch((e: unknown) => { broken ??= e instanceof Error ? e : new Error(String(e)); });
+    throw err;
+  } finally {
+    client.removeListener("error", onError);
+    client.release(broken);
+  }
 }
 
 /**
@@ -48,21 +86,9 @@ export function createPool(databaseUrl: string, max = 5, connectTimeoutMs = 10_0
  * so every row-level-security policy applies exactly as written in the migration.
  */
 export async function withUser<T>(db: Db, claims: Record<string, unknown>, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  const client = await db.connect();
-  try {
-    await client.query("begin");
-    // One round trip: switch to api_user, attach the JWT claims, cap statement time (all transaction-local).
-    await client.query(
-      "select set_config('role', 'api_user', true), set_config('request.jwt.claims', $1, true), set_config('statement_timeout', '10s', true)",
-      [JSON.stringify(claims)],
-    );
-    const result = await fn(client);
-    await client.query("commit");
-    return result;
-  } catch (err) {
-    await client.query("rollback").catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+  // One round trip: switch to api_user, attach the JWT claims, cap statement time (all transaction-local).
+  return withTransaction(db, {
+    sql: "select set_config('role', 'api_user', true), set_config('request.jwt.claims', $1, true), set_config('statement_timeout', '10s', true)",
+    params: [JSON.stringify(claims)],
+  }, fn);
 }
