@@ -45,7 +45,7 @@ Test totals at the last audits: API 517/517 (M11 audit), web 37/37, Python 253/2
 **Waiting on Razeen:**
 - **D62:** the M8 on-screen changes, already approved by Nasreen and live.
 - **D50:** Kapso as the free WhatsApp route, approved by Nasreen.
-- **D79:** whether to replace D69 #1 (read only) and push approved payments to Xero, with manual approval for every item. Plan: `milestone-12-xero-two-way-sync/milestone.md` (2026-12-09). No write-back code until Razeen decides.
+- **D79:** push approved payments to Xero, a person approving each one (replaces D69 #1). Approved by Nasreen on 2026-12-10 ("build it; I'll change it if he tells me anything"); **Razeen still to confirm**. Built on `milestone-12-xero-two-way` with both switches off; review: `milestone-12-xero-two-way-sync/d79-decision-review.md`.
 - **D71:** M11 details #1–#6 and #8 (one tool per business, what comes in, the books win, void handling, first-sync window, matching clients by name, CSV import stays). They are built as recommended.
 
 **Other open points:**
@@ -85,7 +85,7 @@ All are listed in `decisions.md` (C1–C9, D1–D76) and `changelog.md` (CHG-01�
 | M10 | Client email (Gmail) | `milestone-10-client-email/` | M9 |
 | M10b | Outlook | `milestone-10b-outlook/` | M10 |
 | M11 | Accounting sync (QuickBooks, Xero, Zoho Books) | `milestone-11-accounting-sync/` | M10 |
-| M12 | Xero two-way sync (**plan only**; push of approved payments) | `milestone-12-xero-two-way-sync/` | M11, M11-T11 live test, **D79 (Razeen)** |
+| M12 | Xero two-way sync: push of approved payments (D79, Nasreen; Razeen to confirm) | `milestone-12-xero-two-way-sync/` | M11; live push test after M11-T11 |
 
 Every milestone follows the workflow in `CLAUDE.md`: a branch, `implementation-report.md`, the Prompt 2 audit, then `validation-report.md` with one Green-Gate status. The next milestone starts only after 🟢 or 🟡.
 
