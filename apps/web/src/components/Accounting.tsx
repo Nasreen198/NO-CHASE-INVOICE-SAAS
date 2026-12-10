@@ -10,6 +10,7 @@ import { Pill } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime } from "../lib/api";
 import { refreshAll } from "./Activity";
+import type { PushInfo } from "./XeroPush";
 
 export type Provider = "quickbooks" | "xero" | "zoho_books";
 export const NAMES: Record<Provider, string> = { quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" };
@@ -19,7 +20,7 @@ export interface Run {
   customers_added: number; invoices_added: number; invoices_updated: number; invoices_voided: number; payments_recorded: number;
   problems: Array<{ kind: string; ref: string; reason: string }>; error: string | null;
 }
-export interface Info { available: Provider[]; connection: Connection | null; runs: Run[] }
+export interface Info { available: Provider[]; connection: Connection | null; runs: Run[]; push?: PushInfo }
 
 export const when = (d: string | null) => {
   if (!d) return "—";
@@ -152,7 +153,7 @@ export function BooksLinkCard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-xl">
           <p className="text-[13px] font-semibold">Accounting: {connected ? name : tools}</p>
-          <p className="text-[12px] text-muted">Synced every morning and on Sync now. Read only.</p>
+          <p className="text-[12px] text-muted">Synced every morning and on Sync now. {info?.push?.enabled ? "Pushes only payments an Admin approves." : "Read only."}</p>
         </div>
         {!info ? <Pill>{loadError ? "Couldn't check" : "Checking…"}</Pill> : !info.available.length ? <Pill>Not set up yet</Pill>
           : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>

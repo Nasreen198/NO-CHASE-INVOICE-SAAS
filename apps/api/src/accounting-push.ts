@@ -368,8 +368,9 @@ export async function runPushJob(cfg: ConfigWithPush, db: Db, businessId: string
       out.blocked += 1;
       continue;
     }
-    const r = await processRow(push, db, scan.conn!, row, now);
+    const r = await processRow(push, db, scan.conn!, row, admin, now);
     out[r] += 1;
+    if (r === "sent") await refreshSiblings(push, db, scan.conn!, row, admin);
   }
   // the next try, if any row waits for a time
   const next = await withUser(db, { sub: admin, role: "authenticated" }, async (tx) => (await tx.query<{ secs: number | null }>(
@@ -378,14 +379,34 @@ export async function runPushJob(cfg: ConfigWithPush, db: Db, businessId: string
   if (next !== null && scan.conn?.push_enabled) await later(db, admin, Math.max(30, next));
   return out;
 }
+/**
+ * Our own push changes the invoice in Xero. Other pushes on the same invoice that wait for approval or sending take the
+ * new picture, so they aren't blocked as "changed in Xero" by NoChase's own payment. One extra read, only when they exist.
+ */
+async function refreshSiblings(push: PushConfig, db: Db, conn: PushConn, row: PushRow, actor: string) {
+  const asActor = <T>(fn: (tx: Tx) => Promise<T>) => withUser(db, { sub: actor, role: "authenticated" }, fn);
+  const { rowCount } = await asActor((tx) => tx.query(
+    "select 1 from public.accounting_push_items where business_id = $1 and invoice_id = $2 and id <> $3 and status in ('waiting_approval', 'approved') and sends = 0",
+    [row.business_id, row.invoice_id, row.id]));
+  if (!rowCount) return;
+  const r = await push.writer.readInvoice(conn.push_connected_account_id!, row.business_id, row.org_id, row.external_invoice_id);
+  if (r.kind !== "ok") return; // they stay as they were: the check blocks them and a person retries
+  const due = minor(r.value.amountDue, row.currency_exponent);
+  const paid = minor(r.value.amountPaid, row.currency_exponent);
+  await asActor((tx) => tx.query(
+    `update public.accounting_push_items set seen_amount_due_minor = $4, seen_amount_paid_minor = $5, seen_updated_utc = $6
+      where business_id = $1 and invoice_id = $2 and id <> $3 and status in ('waiting_approval', 'approved') and sends = 0`,
+    [row.business_id, row.invoice_id, row.id, due?.toString() ?? null, paid?.toString() ?? null, r.value.updatedUtc]));
+}
+
 async function later(db: Db, actor: string, seconds: number) {
   await withUser(db, { sub: actor, role: "authenticated" }, (tx) => tx.query("select private.job_enqueue_later('accounting_push', $1)", [Math.round(seconds)]));
 }
 
 type Outcome = "sent" | "waiting" | "failed" | "blocked";
 /** One row: claim it, decide (same key / wait / reconcile / check), send at most once, record everything. */
-async function processRow(push: PushConfig, db: Db, conn: PushConn, row0: PushRow, now: () => number): Promise<Outcome> {
-  const actor = row0.approved_by ?? row0.prepared_by;
+async function processRow(push: PushConfig, db: Db, conn: PushConn, row0: PushRow, actor: string, now: () => number): Promise<Outcome> {
+  // the job acts as the business's job Admin (as the daily check); the audit names who approved it
   const asActor = <T>(fn: (tx: Tx) => Promise<T>) => withUser(db, { sub: actor, role: "authenticated" }, fn);
   const t = push.timing;
   const w = push.writer;
@@ -406,7 +427,7 @@ async function processRow(push: PushConfig, db: Db, conn: PushConn, row0: PushRo
         [row.id, status, ...cols.map((c) => set[c])]);
       await saveAttempts(tx, row, attempts);
       if (conn?.pushFailed) await tx.query("update public.accounting_connections set push_status = 'failed' where business_id = $1 and push_status = 'connected'", [row.business_id]);
-      if (audit) await writeAudit(tx, { businessId: row.business_id, actor, entity: "accounting_push", entityId: row.id, action: audit.action, after: auditAfter(row, audit.extra) });
+      if (audit) await writeAudit(tx, { businessId: row.business_id, actor, entity: "accounting_push", entityId: row.id, action: audit.action, after: auditAfter(row, { approved_by: row.approved_by, by: "push job", ...audit.extra }) });
     });
   };
   const waitAgain = (reason: string, ms: number, auth = false) =>
@@ -481,9 +502,10 @@ async function processRow(push: PushConfig, db: Db, conn: PushConn, row0: PushRo
     }
     if (r.kind === "refused") {
       const msg = /idempotency key/i.test(r.message) ? `NoChase sent a retry that didn't match the first request (a bug; report it): ${r.message}` : `Xero refused it: ${r.message}`;
-      return failNow(msg);
+      // a clear refusal made nothing in Xero: this call doesn't count as one that may have (an earlier unclear one still does)
+      return failNow(msg, /idempotency key/i.test(msg) ? undefined : prevSends);
     }
-    if (r.kind === "not_found") return failNow("Xero couldn't find the invoice");
+    if (r.kind === "not_found") return failNow("Xero couldn't find the invoice", prevSends);
     // not processed by Xero (rate limits and sign-in are checked before anything else): the state before this send stands,
     // and this call doesn't count as one that may have made a payment
     if (r.kind === "rate_limited") {
@@ -499,8 +521,9 @@ async function processRow(push: PushConfig, db: Db, conn: PushConn, row0: PushRo
     await finish("unknown", { next_attempt_at: new Date(now() + wait).toISOString(), last_error: `No clear answer from Xero (${r.message}); checking before anything else` });
     return "waiting";
   }
-  function failNow(reason: string) {
-    return finish("failed", { last_error: reason.slice(0, 300), next_attempt_at: null, finished_at: new Date(now()).toISOString() }, { action: "push_failed", extra: { reason } }).then(() => "failed" as const);
+  function failNow(reason: string, sends?: number) {
+    return finish("failed", { last_error: reason.slice(0, 300), next_attempt_at: null, finished_at: new Date(now()).toISOString(), ...(sends === undefined ? {} : { sends }) },
+      { action: "push_failed", extra: { reason } }).then(() => "failed" as const);
   }
   function blockNow(reason: string, match?: string) {
     return finish("blocked", { last_error: reason.slice(0, 300), next_attempt_at: null, match_external_id: match ?? null }, { action: "push_blocked", extra: { reason } }).then(() => "blocked" as const);
@@ -589,6 +612,7 @@ export class FakeXeroWriter implements BooksWriter {
     if (plan === "401") return { kind: "auth", status: 401, message: "Xero refused the connection (reconnect it)" };
     if (plan === "timeout") return { kind: "no_answer", status: null, message: "No answer in 25 s" };
     if (plan === "500") return { kind: "no_answer", status: 500, message: "Xero answered 500" };
+    if (plan === "400lock") return { kind: "refused", status: 400, message: "The document date cannot be before the period lock date", limits: this.lim };
     const body = JSON.stringify(p);
     const cached = this.keys.get(key);
     if (cached && this.clock() - cached.at < 6 * 60_000) {

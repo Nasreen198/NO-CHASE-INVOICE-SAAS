@@ -89,10 +89,10 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
     asUser(req, async (tx, _u, m) => {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
       const { rows } = await tx.query<PushRow & { invoice_number: string; customer_name: string }>(
-        `select ${ROW_SELECT.split(",").map((c) => `p.${c.trim()}`).join(", ").replace(/p\.to_char\(/g, "to_char(p.")},
-                i.invoice_number, c.name as customer_name
-           from public.accounting_push_items p join public.invoices i on i.id = p.invoice_id join public.customers c on c.id = i.customer_id
-          where p.business_id = $1 order by p.prepared_at desc limit 100`, [mm.businessId]);
+        `select p.*, i.invoice_number, c.name as customer_name
+           from (select ${ROW_SELECT}, prepared_at from public.accounting_push_items where business_id = $1 order by prepared_at desc limit 100) p
+           join public.invoices i on i.id = p.invoice_id join public.customers c on c.id = i.customer_id
+          order by p.prepared_at desc`, [mm.businessId]);
       const ids = rows.map((r) => r.id);
       const { rows: att } = await tx.query<{ item_id: string; at: string; step: string; http_status: number | null; outcome: string; detail: string | null }>(
         `select item_id, at::text, step, http_status, outcome, detail from public.accounting_push_attempts
@@ -207,7 +207,7 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
     const calls: Array<{ step: string; r: XeroResult<unknown> }> = [];
     const v = await checkAgainstXero(cfg.writer, conn.push_connected_account_id!, mm.businessId, row, conn, (step, r) => calls.push({ step, r }));
     if (!v.ok && v.status === "wait") throw new ApiError(v.retryAfter ? 429 : 502, "accounting_unavailable", `${v.reason}. Nothing was approved; try again.`);
-    return asUser(req, async (tx, user) => {
+    const out = await asUser(req, async (tx, user) => {
       for (const c of calls) {
         const r = c.r;
         await tx.query(`insert into public.accounting_push_attempts (business_id, item_id, step, http_status, outcome, detail) values ($1, $2, $3, $4, $5, $6)`,
@@ -220,15 +220,17 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
                                               where id = $1 and status = 'waiting_approval'`, [row.id, reason.slice(0, 300), v.status === "blocked" ? v.match ?? null : v.paymentId]);
         if (!rowCount) throw conflict("not_waiting", "This push changed meanwhile. Reload.");
         await audit(tx, mm.businessId, user.id, "push_blocked", row, { reason });
-        throw new ApiError(409, "push_blocked", `Not approved: ${reason}.`, { id: row.id });
+        return { blocked: reason }; // saved first: an error thrown here would undo the record
       }
       const { rowCount } = await tx.query(`update public.accounting_push_items set status = 'approved', approved_by = $2, approved_at = now(), next_attempt_at = null, last_error = null
                                             where id = $1 and status = 'waiting_approval'`, [row.id, user.id]);
       if (!rowCount) throw conflict("not_waiting", "This push was approved or changed meanwhile. Reload.");
       await audit(tx, mm.businessId, user.id, "push_approved", row, { xero_amount_due: v.invoice.amountDue, account: conn.push_account_name });
       await enqueueJob(tx, "accounting_push");
-      return view({ ...(await rowById(tx, mm.businessId, row.id)) });
+      return { item: view(await rowById(tx, mm.businessId, row.id)) };
     });
+    if ("blocked" in out) throw new ApiError(409, "push_blocked", `Not approved: ${out.blocked}.`, { id: row.id });
+    return out.item;
   });
 
   // ---- cancel (Admin, or who prepared it): never once a send was attempted ----

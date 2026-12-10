@@ -2,11 +2,15 @@
 
 Branch `xero-two-way-plan`. Written 2026-12-09. Builds on M11 (`milestone-11-accounting-sync/`).
 
-> **Status: plan only. Nothing is built, switched on or deployed.**
-> D69 #1 ("read only: nothing is written to the books") was decided by Nasreen on 2026-11-30. D78 (2026-12-04) repeats it.
-> `decisions.md` records no approval from Razeen Shaheed to replace it. The register says a developer confirmation is
-> not founder approval (R-17). So, until **D79** below is approved by Razeen and recorded, no write-back code is written.
-> This includes code that stays switched off.
+> **Status (2026-12-10): built on branch `milestone-12-xero-two-way`, switched off, tested on the TEST project with stand-ins.**
+> D79 items 1–14 were approved as recommended by Nasreen (developer) on 2026-12-10, who asked for the build; **Razeen's
+> approval is not yet recorded** (D79: "Decided by Nasreen; Razeen to confirm"). Both switches stay off: the server flag
+> `ACCOUNTING_PUSH_ENABLED` is unset everywhere and no business has push switched on. Nothing is deployed to the demo
+> project; the live test (M12-L01) waits for M11-T11 and the write-enabled auth config. What was built and what differs
+> from this plan: `implementation-report.md`.
+>
+> *Written 2026-12-09, before the build (kept for the record):* D69 #1 ("read only") was decided by Nasreen on 2026-11-30;
+> D78 repeats it; no approval from Razeen to replace it was recorded, so no write-back code was to be written until D79.
 
 ## Contents
 1. What exists today (audit)
