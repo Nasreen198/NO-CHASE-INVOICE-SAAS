@@ -153,7 +153,7 @@ async function processMessage(tx: Tx, env: FlowEnv, r: Routed, msg: WaMessage, d
         `update public.whatsapp_reply_items set status = 'dismissed', decision_note = 'Replaced by a newer reply', updated_at = now()
           where business_id = $1 and from_phone = $2 and status = 'collecting'`, [r.business_id, msg.phone]);
       const item = await startItem(tx, mm, user, r, msg, k);
-      await say(`ask_${k}`, item.id, ASK[k]!);
+      await say("ask_details", item.id, ASK[k]!);
       return "started";
     }
     // Any other tap (an old message, an unknown code): a person decides. Never guessed.
@@ -347,7 +347,11 @@ const bad = (message: string, field?: string) => new ApiError(400, "validation_f
 const conflict = (code: string, message: string) => new ApiError(409, code, message);
 
 async function loadItem(tx: Tx, mm: Membership, id: string): Promise<Item> {
-  const { rows } = await tx.query<Item>("select * from public.whatsapp_reply_items where id = $1 and business_id = $2 for update", [id, mm.businessId]);
+  // explicit columns: a date column must come back as text ("2026-12-24"), not as a JavaScript Date
+  const { rows } = await tx.query<Item>(
+    `select id, business_id, customer_id, contact_id, reminder_id, from_phone, invoice_ids, kind, status, attempts, proposed_date::text as proposed_date,
+            date_sure, detail, reference, hold_ids, response_id
+       from public.whatsapp_reply_items where id = $1 and business_id = $2 for update`, [id, mm.businessId]);
   if (!rows[0]) throw new ApiError(404, "not_found", "Not found");
   return rows[0];
 }
@@ -410,7 +414,7 @@ export async function rejectItem(tx: Tx, mm: Membership, user: { id: string }, i
   const it = await loadItem(tx, mm, id);
   if (it.status !== "pending") throw conflict("not_pending", "This reply was already handled.");
   if (it.kind === "query" || it.kind === "payment_report") throw conflict("not_rejectable", "A query or a payment report is resolved, not rejected. Use Resolve.");
-  await tx.query("update public.whatsapp_reply_items set status = 'rejected', decided_by = $2, decided_at = now(), decision_note = left($3, 500), updated_at = now() where id = $1",
+  await tx.query("update public.whatsapp_reply_items set status = 'rejected', decided_by = $2::uuid, decided_at = now(), decision_note = left($3::text, 500), updated_at = now() where id = $1",
     [id, user.id, note ?? null]);
   await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "whatsapp_reply", entityId: id, action: "whatsapp_reply_rejected",
     after: { kind: it.kind, via: "whatsapp" }, reason: note });
@@ -443,8 +447,8 @@ export async function resolveItem(tx: Tx, mm: Membership, user: { id: string }, 
   }
   if (b.resume === true) await releaseItemHolds(tx, mm, user, it, (note ?? "Resumed").slice(0, 300));
   await tx.query(
-    `update public.whatsapp_reply_items set status = 'resolved', decided_by = $2, decided_at = now(), decision_note = left($3, 500),
-            resumed_by = case when $4 then $2 end, resumed_at = case when $4 then now() end, updated_at = now() where id = $1`,
+    `update public.whatsapp_reply_items set status = 'resolved', decided_by = $2::uuid, decided_at = now(), decision_note = left($3::text, 500),
+            resumed_by = case when $4::boolean then $2::uuid end, resumed_at = case when $4::boolean then now() end, updated_at = now() where id = $1`,
     [id, user.id, note ?? null, b.resume === true]);
   await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "whatsapp_reply", entityId: id, action: "whatsapp_reply_resolved",
     after: { kind: it.kind, resumed: b.resume === true, via: "whatsapp" }, reason: note });
@@ -459,8 +463,8 @@ export async function resumeItem(tx: Tx, mm: Membership, user: { id: string }, i
   const n = (note ?? "Resumed").trim().slice(0, 300) || "Resumed";
   await releaseItemHolds(tx, mm, user, it, n);
   await tx.query(
-    `update public.whatsapp_reply_items set status = case when status = 'pending' then 'resolved' else status end, resumed_by = $2, resumed_at = now(),
-            decided_by = coalesce(decided_by, $2), decided_at = coalesce(decided_at, now()), decision_note = coalesce(decision_note, left($3, 500)), updated_at = now() where id = $1`,
+    `update public.whatsapp_reply_items set status = case when status = 'pending' then 'resolved' else status end, resumed_by = $2::uuid, resumed_at = now(),
+            decided_by = coalesce(decided_by, $2::uuid), decided_at = coalesce(decided_at, now()), decision_note = coalesce(decision_note, left($3::text, 500)), updated_at = now() where id = $1`,
     [id, user.id, n]);
   await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "whatsapp_reply", entityId: id, action: "whatsapp_follow_up_resumed",
     after: { kind: it.kind, via: "whatsapp" }, reason: n });

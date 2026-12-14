@@ -6,6 +6,7 @@ import { runJobs } from "./jobs.js";
 import { emailConfigFromEnv } from "./email.js";
 import { aiConfigFromEnv } from "./ai.js";
 import { mailConfigFromEnv } from "./mail.js";
+import { whatsappConfigFromEnv } from "./whatsapp.js";
 import { accountingConfigFromEnv } from "./accounting.js";
 
 const config = loadConfig();
@@ -22,6 +23,8 @@ const app = await buildApp({
   jobsSecret: process.env.JOBS_SECRET || undefined,
   email: emailConfigFromEnv((k) => process.env[k]),
   ai: aiConfigFromEnv((k) => process.env[k]), // OPENROUTER_API_KEY, OPENROUTER_MODEL
+  // WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN, WHATSAPP_ALLOWLIST, WHATSAPP_TEMPLATE_REMINDER (WhatsApp is off without them)
+  whatsapp: whatsappConfigFromEnv((k) => process.env[k]),
   mail: mailConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_GMAIL_AUTH_CONFIG_ID, COMPOSIO_WEBHOOK_SECRET, WEB_APP_URL
   accounting: accountingConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)
 });

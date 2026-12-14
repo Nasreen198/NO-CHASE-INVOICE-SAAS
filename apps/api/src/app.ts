@@ -214,6 +214,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // One error shape for everything: { code, message, details } (PRD §9.8; finding V1-07).
   app.setErrorHandler((err, _req, reply) => {
+    if (process.env.M13_DEBUG && !(err instanceof ApiError)) console.error("[unexpected error]", err); // opt-in, for finding a cause in tests
     if (err instanceof ApiError) {
       return reply.status(err.statusCode).send({ code: err.code, message: err.message, details: err.details ?? null });
     }

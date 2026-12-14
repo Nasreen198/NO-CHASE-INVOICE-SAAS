@@ -94,10 +94,10 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       const { statuses, messages } = parseWebhook(req.body);
       let failed = 0;
       for (const s of statuses.slice(0, 100)) {
-        try { await handleStatus(env, s); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp status not stored"); }
+        try { await handleStatus(env, s); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp status not stored"); if (process.env.M13_DEBUG) console.error("[m13 status]", e); }
       }
       for (const m of messages.slice(0, 100)) {
-        try { await handleInbound(env, m); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp message not handled"); }
+        try { await handleInbound(env, m); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp message not handled"); if (process.env.M13_DEBUG) console.error("[m13 message]", e); }
       }
       // Anything that failed for a passing reason makes Meta retry the whole call; messages already handled are skipped (duplicate protection).
       if (failed) { reply.status(500); return { code: "retry", message: "Try again.", details: null }; }
