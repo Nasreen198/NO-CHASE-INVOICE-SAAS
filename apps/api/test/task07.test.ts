@@ -137,7 +137,7 @@ beforeAll(async () => {
   db = createPool(st.apiDbUrl);
   owner = ownerPool();
   app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000, ai: { provider: ai },
-    email: { provider: email, allowlist: CLIENTS.map((c) => `ap@${c.toLowerCase()}.example.com`), dailyLimit: 100 } });
+    email: { provider: email, allowlist: CLIENTS.map((c) => `ap@${c.toLowerCase()}.example.com`), dailyLimit: 1_000_000 } });
   await app.ready();
   admin = await createUser("task07");
   const b = await call("POST", "/businesses", { name: "Lumen Works", time_zone: "UTC", home_currency: "USD", reply_to_email: "accounts@lumen.example.com" });

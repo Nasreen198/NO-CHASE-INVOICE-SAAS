@@ -217,7 +217,7 @@ describe("E4. the daily limit is one for the whole account: email, WhatsApp and 
       const out = await h.outbound("Elimit");
       expect(out[out.length - 1]).toMatchObject({ result: "skipped", skipped_reason: "The daily limit is reached" });
     } finally {
-      h.cfg.dailyLimit = 1000;
+      h.cfg.dailyLimit = 1_000_000;
     }
   });
 });

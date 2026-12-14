@@ -34,6 +34,12 @@ All tests run on the **test** Supabase project with `FakeWhatsApp` and `FakeEmai
 | E10 | the status never contains a secret; Meta's handshake only for the right token; a viewer can read but not act; another business sees and changes nothing |
 | E11 | opt-in needs a phone, a known source and the wording; Remind by WhatsApp needs an opt-in; a withdrawal is final; the audit trail has each step |
 
+## The daily limit in tests (a trap to know about)
+The limit counts **email, WhatsApp and our own replies together, account-wide, per UTC day**, and every test file shares the one test project. M13's own tests send hundreds of messages a day there. A test that starts the app with a small `dailyLimit` (the old files used 100) will find its sends waiting in `queued` once the day's counter is high (it read 196 on 2026-12-14; see issues.md M13-19). So:
+- Tests that are **not** about the limit start the app with `dailyLimit: 1_000_000`.
+- Tests that **are** about the limit (`M5-T10`, `M13-T10` / E4) set their own value and restore it.
+- The limit is read live (`dailyLimit: () => number`), so a test can change it after the app has started.
+
 ## Run record
 Actual results are in `implementation-report.md` (what ran, how many passed). A test that has not run is not claimed.
 

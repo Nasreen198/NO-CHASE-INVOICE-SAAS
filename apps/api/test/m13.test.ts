@@ -29,7 +29,7 @@ let today = "";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type J = any;
 const fakeEmail = new FakeEmail();
-const cfg: EmailConfig = { provider: fakeEmail, allowlist: [], dailyLimit: 1000 };
+const cfg: EmailConfig = { provider: fakeEmail, allowlist: [], dailyLimit: 1_000_000 };
 const fakeWa = new FakeWhatsApp();
 const wa: WhatsAppConfig = { provider: fakeWa, allowlist: [], appSecret: SECRET, verifyToken: VERIFY, template: { name: "payment_reminder", language: "en" }, displayNumber: "+1 555 636 8434" };
 

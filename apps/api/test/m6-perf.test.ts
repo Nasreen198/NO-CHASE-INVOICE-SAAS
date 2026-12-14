@@ -24,7 +24,7 @@ const get = (url: string) => app.inject({ method: "GET", url, headers: { authori
 beforeAll(async () => {
   const st = localStack();
   db = createPool(st.apiDbUrl);
-  app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000, email: { provider: new FakeEmail(), allowlist: [], dailyLimit: 100 } });
+  app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000, email: { provider: new FakeEmail(), allowlist: [], dailyLimit: 1_000_000 } });
   await app.ready();
   const u = await createUser("m6-perf");
   token = u.token;

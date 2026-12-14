@@ -20,7 +20,7 @@ type U = Awaited<ReturnType<typeof createUser>>;
 let admin: U, member: U, viewer: U;
 let biz = "";
 const fake = new FakeEmail();
-const cfg: EmailConfig = { provider: fake, allowlist: [], dailyLimit: 100 };
+const cfg: EmailConfig = { provider: fake, allowlist: [], dailyLimit: 1_000_000 };
 const auth = (u: U) => ({ authorization: `Bearer ${u.token}` });
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type J = any;

@@ -27,7 +27,7 @@ export async function createHarness(label: string, clients: string[]) {
   const db: Db = createPool(st.apiDbUrl);
   const owner = ownerPool();
   const fakeEmail = new FakeEmail();
-  const cfg: EmailConfig = { provider: fakeEmail, allowlist: [], dailyLimit: 1000 };
+  const cfg: EmailConfig = { provider: fakeEmail, allowlist: [], dailyLimit: 1_000_000 };
   const fakeWa = new FakeWhatsApp();
   const wa: WhatsAppConfig = { provider: fakeWa, allowlist: [], appSecret: SECRET, verifyToken: VERIFY, template: { name: "payment_reminder", language: "en" }, displayNumber: "+1 555 636 8434" };
   const app: FastifyInstance = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 100000, email: cfg, whatsapp: wa });

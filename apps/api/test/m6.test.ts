@@ -43,7 +43,7 @@ beforeAll(async () => {
   const st = localStack();
   db = createPool(st.apiDbUrl);
   owner = ownerPool();
-  app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000, email: { provider: fake, allowlist: [], dailyLimit: 100 } });
+  app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000, email: { provider: fake, allowlist: [], dailyLimit: 1_000_000 } });
   await app.ready();
   [admin, member, viewer, newcomer, staff, other] = (await Promise.all(["m6-admin", "m6-member", "m6-viewer", "m6-new", "m6-staff", "m6-other"].map((l) => createUser(l)))) as [U, U, U, U, U, U];
   biz = (await call(admin, "POST", "/businesses", { name: "Orbit Digital", time_zone: "UTC", home_currency: "USD" })).json().business.id;
