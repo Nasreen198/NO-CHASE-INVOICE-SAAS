@@ -309,7 +309,8 @@ export function WhatsAppTile() {
   const [s, setS] = useState<WaStatus | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => { api<WaStatus>("/whatsapp/status").then(setS).catch(() => setError(true)); }, []);
-  const broken = !!s?.last_error && (!s.last_ok_at || (s.last_error.at ?? "") > s.last_ok_at);
+  // Meta's errors matter only once WhatsApp is connected: a tile for something not set up raises no alert
+  const broken = !!s?.provider && !!s.last_error && (!s.last_ok_at || (s.last_error.at ?? "") > s.last_ok_at);
   const state = !s ? <Pill>{error ? "Unavailable" : "Checking…"}</Pill>
     : !s.provider ? <Pill>Not set up</Pill>
     : broken ? <Pill tone="warn">Needs attention</Pill>

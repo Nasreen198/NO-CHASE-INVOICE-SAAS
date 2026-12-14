@@ -193,6 +193,12 @@ describe("M13-W03: the Settings tile and the draft options", () => {
     expect(within(alert).getByText(/error 131031: Business Account locked/)).toBeTruthy();
     expect(within(alert).getByText(/Business Support Home/)).toBeTruthy();
   });
+  it("not set up: an old error left in the account health is not shown as an alert", async () => {
+    waStatus.value = { ...st, provider: null, last_error: { code: 131026, title: "Message undeliverable", at: "2026-12-10T10:00:00Z" } };
+    shell(<ul><WhatsAppTile /></ul>);
+    await screen.findByText("Not set up");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
   it("a recovered error (a later success) is not shown as a problem", async () => {
     waStatus.value = { ...st, last_error: { code: 131031, title: "x", at: "2026-12-10T10:00:00Z" }, last_ok_at: "2026-12-11T10:00:00Z" };
     shell(<ul><WhatsAppTile /></ul>);

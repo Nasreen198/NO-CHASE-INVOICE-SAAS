@@ -357,6 +357,14 @@ describe("2C. I have a query: save it, pause reminders at once, a person resolve
     const g = await call(member, "POST", "/reminders/generate", { customer_id: await cid("Waquery") });
     expect(g.statusCode).toBeGreaterThanOrEqual(400);
     expect(JSON.stringify(g.json())).toMatch(/Customer query/i);
+    // it is on "To do today" with its next action (the existing list, driven by the new hold)
+    const todo = (await call(member, "GET", "/needs-you-today")).json().items as J[];
+    const mine = todo.find((x) => x.invoice_number === "WAQUERY-1");
+    expect(mine, "the query should be on the To do list").toBeTruthy();
+    expect(mine.next_step).toBe("Answer the client's query, then resume follow-up");
+    // and in the Replies list with the invoice and that the pause is still on
+    const shown = ((await call(member, "GET", "/whatsapp/items")).json().items as J[]).find((x) => x.id === it.id)!;
+    expect(shown).toMatchObject({ kind: "query", status: "pending", pause_active: true });
   });
 
   it("resolving WITHOUT resuming keeps the pause; resuming is a separate, explicit step", async () => {
@@ -408,6 +416,11 @@ describe("2D. Already paid: ask for the date and a reference, 'payment reported'
     const inv = await owner.query("select lifecycle::text, (select count(*)::int from payments p where p.invoice_id = i.id) pays from invoices i where id = $1", [await invoiceOf("Wapaid")]);
     expect(inv.rows[0]).toEqual({ lifecycle: "open", pays: 0 }); // never marked paid by a customer's message
     expect((await detail("Wapaid")).status.label).toMatch(/client says paid/i);
+    // the verification is listed with its check date and the pause still on
+    const row = ((await call(member, "GET", "/whatsapp/items")).json().items as J[]).find((x) => x.id === it.id)!;
+    expect(row).toMatchObject({ kind: "payment_report", status: "pending", pause_active: true });
+    expect(row.check_date).toBeTruthy();
+    expect(row.proposed_date).toBe(paidOn);
     expect((await call(member, "POST", "/reminders/generate", { customer_id: await cid("Wapaid") })).statusCode).toBeGreaterThanOrEqual(400);
   });
 
