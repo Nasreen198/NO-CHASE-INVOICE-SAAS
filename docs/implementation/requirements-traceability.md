@@ -149,3 +149,17 @@ QuickBooks (gate 🟡) and Xero are built and merged. Zoho Books is being built 
 | 2-decimal currency list | All active ISO currencies (D7) |
 | Australia/Sydney (test time zone) | Business time zone; tests keep Sydney where expected results depend on it |
 | "never converted" (D44) | Display-only conversion on the dashboard (D57, CHG-20); stored amounts never converted |
+
+
+## Milestone 13: WhatsApp (D79, D81, D82; plan in milestone-13-whatsapp)
+| Requirement | What | Where | Tests |
+|---|---|---|---|
+| REQ-WA-001/002 | Provider, safety order, one daily limit, no retry of an unclear outcome | `whatsapp.ts`, `sending.ts`, migration `messages_sent_today` | `m13-unit` U01/U07, `m13-edge` E4, E7, E9 |
+| REQ-WA-003/004 | Opt-in record, Remind by, email fallback | `routes-whatsapp.ts`, `reminders.ts`, `WhatsApp.tsx` | `m13` group 1, `m13-edge` E6, E11, W01 |
+| REQ-WA-005/006/007 | Same approval and final re-check; shared 7-day gap; window or template | `sending.ts`, `templates.ts` | `m13` group 1, `m13-edge` E3, E5 |
+| REQ-WA-008 | Signed webhook, handshake, statuses | `routes-whatsapp.ts`, `whatsapp-flow.ts`, `whatsapp_delivery_status` | `m13-unit` U02/U03, `m13-edge` E1, E8, E10 |
+| REQ-WA-009 | Replies are proposals; I will pay / more time / query / already paid | `whatsapp-flow.ts` | `m13` 2A to 2D, `m13-edge` E2, W02 |
+| REQ-WA-010 | STOP at once, WhatsApp only | `whatsapp-flow.ts` | `m13` 2E, `m13-edge` E7 |
+| REQ-WA-011 | 131026 and 131031 | `whatsapp_delivery_status`, `handleStatus` | `m13-edge` E8 |
+| REQ-WA-012 | Settings tile, no secret | `routes-whatsapp.ts`, `WhatsAppTile` | `m13-edge` E10, W03 |
+| REQ-WA-013/014 | Audit trail; email unchanged | `writeAudit` calls; earlier test files | `m13` audit checks, regression run |

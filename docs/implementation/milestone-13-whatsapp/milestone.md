@@ -1,101 +1,90 @@
-# Milestone 13: WhatsApp reminders and replies (Meta Cloud API)
+# Milestone 13: WhatsApp reminders and customer replies (Meta Cloud API)
 
-Branch `milestone-13-whatsapp`. Source: D79 / CHG-22 (Nasreen, 2026-12-09: "build whatsapp"; Razeen's OK to be relayed), CR-09 §2.2, PRD FR-16 / FR-27 (written for Twilio, now Meta Cloud API directly), integration.md.
-Depends on M12 (gate 🟡, live since 2026-12-10). **Test number and test phones only; no real client is ever messaged.**
+Branch `milestone-13-whatsapp`. Source: D79 / CHG-22 (Nasreen, 2026-12-09/10: "build whatsapp"), D81, D82, CR-09 §2.2, PRD FR-16 / FR-27 (written for Twilio, now Meta Cloud API directly), integration.md.
+Depends on M12 (gate 🟡, live since 2026-12-10). **Test number and test phones only; the fake provider is used for every test; nothing real is sent and the kill switch is not touched.**
 
 ## Goal
-A business can remind a client **by WhatsApp** as well as by email, through the same approval, fact-check and final re-check, and see the client's WhatsApp replies under Replies. Email stays the default. Nothing is sent without a recorded opt-in, and "STOP" is a hard stop for the channel.
+A business can remind a client **by WhatsApp** as well as by email, through the same approval, fact-check and final re-check. The client can answer with a tap. **Every answer is a proposal for a person**: nothing a client taps or writes confirms a promise, confirms a hold, or marks an invoice paid. Email stays the default and the fallback. WhatsApp needs a recorded opt-in, and STOP switches WhatsApp off at once.
 
-## What already exists (do not rebuild)
-- Database: `channel` enum (`email`, `whatsapp`), `contacts.phone_e164`, `preferred_channel`, `whatsapp_opt_in_at`, `whatsapp_opt_in_source`, `whatsapp_opted_out_at`; `reminders.channel` and `template_vars`; `deliveries.channel`; `customer_responses`.
-- The send path for email (`prepareSend`, `completeSend`, `EmailProvider`, `FakeEmail`, allowlist, daily limit, kill switch `businesses.sending_enabled`, idempotency, "unknown" outcomes).
-- Settings → Integrations shows WhatsApp as "Coming soon".
+## The client's journey
+**1. The reminder.** A clear, polite message with the business name, the invoice number(s), the outstanding amount and currency, the due date or overdue status, and a short reminder:
 
-## Scope and requirements
-| ID | What | Source |
+> Hello, this is a friendly payment reminder from {{1}}. {{2}} has an outstanding balance of {{3}}, {{4}}. If you have already paid or need anything else, please choose an option below. Thank you.
+
+Example: *Hello, this is a friendly payment reminder from Orbit Digital. Invoice INV-007 has an outstanding balance of USD 3,000.00, due on 31 Oct 2026 and now 14 days overdue. If you have already paid or need anything else, please choose an option below. Thank you.*
+Several invoices: "Invoices A and B ... USD 150.00 in total, the earliest due on ...". Amounts are per currency, never added across currencies.
+
+**2. The options (as WhatsApp supports them, nothing assumed):**
+
+| Where | How it is sent | Options |
 |---|---|---|
-| REQ-WA-001 | A `WhatsAppProvider` interface with `MetaCloudWhatsApp` (real) and `FakeWhatsApp` (tests; can fail, hang, lose the reply). Tests can never reach Meta | D79, integration.md |
-| REQ-WA-002 | Backend safety, in this order: kill switch (`sending_enabled`, default off) → **allowlist of test phones** (`WHATSAPP_ALLOWLIST`; none = nothing sent) → daily limit (`WHATSAPP_DAILY_LIMIT`) → idempotency key. Never by the browser | CLAUDE.md, REQ-SAFE-001 |
-| REQ-WA-003 | **Opt-in record** on a contact: who recorded it, when, source and the wording shown. Only Admin and Member. Without it, no WhatsApp reminder can be drafted or sent ("No WhatsApp opt-in") | CR-09 §2.2, FR-16 AC3 |
-| REQ-WA-004 | **Remind by** (per billing contact): Email (default) or WhatsApp. WhatsApp is offered only with a phone number and an opt-in, and falls back to email whenever the contact is not eligible | CR-09 §2.2 #1 |
-| REQ-WA-005 | A WhatsApp draft goes through the **same** fact-check, approval bound to the content hash (now including the channel and phone), 48 h expiry and **final re-check** as email | PRD §2 rules 2-3 |
-| REQ-WA-006 | **One reminder per client per cycle across both channels:** the 7-day minimum gap counts email and WhatsApp together | CR-09 §2.2 #2, PRD §9.7 |
-| REQ-WA-007 | Message form: **free text inside the 24-hour window** (the contact wrote to us in the last 24 h), an **approved utility template** otherwise. Templates are configured by name and language; wording stays factual (no pay links, fees, threats) | Meta rules, CR-09 §2.2 #3 |
-| REQ-WA-008 | **Webhook** `GET` (Meta's verify handshake) and `POST` (signed with the app secret, `X-Hub-Signature-256`; 401 if wrong or missing). Delivery statuses update the delivery; failures keep Meta's code | integration.md |
-| REQ-WA-009 | Inbound messages become items under **Replies** ("New WhatsApp message from <client>"). A person records the reply with the existing reply form. **Nothing changes status by itself.** "I've paid" still goes to the hold-and-verify | CR-09 §2.2 #6, FR-17 |
-| REQ-WA-010 | **STOP** (and its keywords) from a contact turns off WhatsApp for that contact at once (`whatsapp_opted_out_at`), audited. Email can continue | CR-09 §2.2 #5 |
-| REQ-WA-011 | Delivery failure "not on WhatsApp" (131026) marks the channel unusable for that contact and the next reminder is prepared by email. Account problems (for example 131031 "Business Account locked") are shown to an Admin in Settings and never retried automatically | CR-09 §2.2 #7, Meta error codes |
-| REQ-WA-012 | Settings → Integrations → WhatsApp shows the real state: Not set up / Ready (test number) / Needs attention (last error). No secret is ever returned to the browser | D79 |
-| REQ-WA-013 | Audit events for opt-in, opt-out, send, block, status changes and inbound handling. Append-only | PRD NFR audit |
-| REQ-WA-014 | Email behaviour, tests and screens are unchanged | regression |
+| Inside the 24-hour window (the client wrote to us in the last 24 h) | **Interactive list** (up to 10 rows; we use 4) | 1. I will pay · 2. Need more time · 3. I have a query · 4. More options |
+| Outside the window | The **approved utility template** (Meta must approve it) with quick-reply buttons | the same four, as quick replies whose payloads carry the reminder |
+| After "More options" (always inside the window: the client just wrote) | **Reply buttons** (at most 3; we use 2) | Already paid · Stop WhatsApp |
 
-## Database (new migration, test project first)
-- `deliveries.provider`: allow `meta` (keep `resend`, `twilio`, `fake`).
-- `contacts`: `whatsapp_opt_in_wording text`, `whatsapp_opt_in_by uuid` (who recorded it).
-- `public.whatsapp_messages` (inbound): `business_id`, `contact_id` / `customer_id` (nullable: a stranger's number is stored nowhere but counted), `from_phone`, `provider_message_id` (unique per business: a repeated webhook changes nothing), `received_at`, `kind` (text / stop / other), `text` (cleared once handled), `status` (new / recorded / dismissed), `response_id`, `handled_by`, `handled_at`. RLS by business; written only by the API.
-- `private.whatsapp_sent_today()` for the daily limit (like `emails_sent_today`).
-- Views `security_invoker = true`; grants like `mail_messages`.
+Template to submit to Meta (category *Utility*, language English): the body above, with `{{1}}` business name, `{{2}}` invoice(s), `{{3}}` amount(s) with currency, `{{4}}` due or overdue phrase, and four quick-reply buttons with the titles above. **Whether Meta shows all four buttons or collapses them behind "See all options" is Meta's choice, and approval is Meta's decision: until it is approved only clients who wrote in the last 24 hours can be reached.**
 
-## API
-- `PATCH /contacts/:id/whatsapp` (Admin, Member): record or withdraw an opt-in (source, wording); set "Remind by".
-- `GET /webhooks/whatsapp` (verify token) and `POST /webhooks/whatsapp` (signature check).
-- `GET /whatsapp/new` and `POST /whatsapp/messages/:id/dismiss`: the "New WhatsApp message" items. Recording a reply reuses `POST /responses` and links the item.
-- `GET /whatsapp/status` (Admin): configured or not, test number display, last error code. **Never** returns a token or secret.
-- Existing routes change: draft generation picks the channel; `POST /reminders/:id/send` calls the WhatsApp path when the draft's channel is `whatsapp`.
-- Secrets (Nasreen sets them as function secrets): `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`; settings `WHATSAPP_ALLOWLIST`, `WHATSAPP_DAILY_LIMIT`, `WHATSAPP_TEMPLATE_*`. All empty = WhatsApp off, like the other integrations.
+**3. What each choice does.** The questions we send back are fixed wording (see D82), only inside the 24-hour window the client just opened.
 
-## Web
-- **Client page, contact card:** "WhatsApp": phone, opt-in status, *Record opt-in* (source + wording), *Withdraw*, and *Remind by* Email / WhatsApp.
-- **Drafts and Approvals:** a channel pill; a WhatsApp draft has no subject.
-- **Replies:** "New WhatsApp messages" at the top, same pattern as "New emails".
-- **Settings → Integrations:** the WhatsApp tile shows the real state (REQ-WA-012).
-- No new top-level page or menu entry.
+| Client taps | NoChase asks | Becomes | Takes effect | Then |
+|---|---|---|---|---|
+| **I will pay** | "On what date will you pay?" | a *proposed promise* in Replies | only when a person approves (same code as the reply form) | reminders pause until the date plus grace; if still unpaid the daily check saves the promise as broken and prepares a **fresh draft for approval** (never sent) |
+| **Need more time** | "By what date do you need? You can add a reason." | a *hold request* in Replies | only when a person accepts (a dated manual hold) | when the hold ends and it is unpaid, a fresh draft is prepared; rejecting creates nothing |
+| **I have a query** | "Please write your question" | a *query*, saved against the invoice(s), flagged in Replies | **reminders pause at once** (new hold type `customer_query`) | a person resolves it **and explicitly resumes** follow-up (two choices: resolve and resume, or resolve and keep the pause; Resume is a separate action) |
+| **Already paid** | "What date did you pay? Add a reference if you have one." | *Payment reported: verification required* | **reminders pause at once** (the existing "client says paid" hold) | the invoice is **never** marked paid by this. "Verified" is accepted only once the payment is recorded (or synced). If it can't be verified, follow-up resumes on or after the check date, with a note (the existing no-override rule) |
+| **Stop WhatsApp** (or the word STOP) | a confirmation | WhatsApp opt-out for that contact | **immediately**: evidence kept (when, which message), approved WhatsApp reminders are withdrawn, drafts are rebuilt as email | email is a separate channel: not touched |
 
-## Safety and privacy
-- Synthetic data; test phones only (allowlist). Kill switch off by default. No automatic sending.
-- Inbound text is kept only until a person handles the item, then cleared. Text sent to the AI is redacted first (M7 rules).
-- Message text passes through Meta; the sub-processor list is updated (Kapso/Twilio entries stay as "not used").
-- Tokens live only in function secrets and the git-ignored `.env`; never in the browser or git.
+**4. Safe handling.** Dates are read only when clear ("20 December", "Dec 20 2026", "2026-12-20", "tomorrow"); "5/12" or "next week" is **never guessed**: the client is asked once more, then the words go to a person as they are. A reply that can't be tied to a reminder with confidence (a button from another message, an unknown code, free words with no open question) goes to **manual review** with no invoice attached, and the person chooses. Repeated, delayed and malformed webhooks change nothing twice.
 
-## Acceptance
-- With the fake provider: an opted-in contact set to WhatsApp gets a WhatsApp draft; approval and re-check work as for email; one approved reminder sends exactly one message; a replay sends none.
-- No opt-in, a phone outside the allowlist, kill switch off, daily limit reached: nothing is sent, with a plain reason.
-- A STOP message turns WhatsApp off for that contact; the next draft is an email.
-- A repeated webhook creates nothing new; an unsigned or wrongly signed webhook gets 401.
-- Inbound text appears under Replies; recording it changes only what the person confirms.
-- A WhatsApp reminder and an email inside 7 days: the second is blocked "Reminded recently".
-- All earlier tests pass (36 files); accessibility checks; no sideways scrolling at 375 px.
+## What already existed (reused, not rebuilt)
+`channel` enum, `contacts.phone_e164` / `preferred_channel` / opt-in columns, `reminders.channel` / `template_vars`, the email send path (`prepareSend`, `completeSend`, allowlist, kill switch `businesses.sending_enabled`, idempotency, "unknown" outcomes), `recordPromise`, `addHold`, the "client says paid" claim and its check date, `customer_responses`, the daily check and its batches, the audit trail, the Replies page, the Settings integration cards.
+
+## Newly built
+- **Database** (new migrations, applied to the TEST project only):
+  - `20261214000100_m13_whatsapp.sql`: `customer_query` hold type; `meta` as a delivery provider; opt-in wording / by, opt-out source and message id on contacts; `whatsapp_messages` (inbound markers, no text: the 24-hour window and duplicate protection); `whatsapp_reply_items` (the proposals); `whatsapp_outbound` (our fixed replies); `private.whatsapp_health`; functions `whatsapp_window_open`, `messages_sent_today` (**one daily limit for email and WhatsApp**), `whatsapp_route`, `whatsapp_delivery_status`, a channel-aware `complete_delivery`. Row-level security on every new table.
+  - `20261214000200_m13_route_fallback.sql`: a contact who agreed to WhatsApp but was never messaged can still write STOP.
+- **API:** `whatsapp.ts` (Meta provider, fake, signature, payload reader, STOP words, button codes, date reader), `whatsapp-flow.ts` (the conversation and the review actions), `routes-whatsapp.ts` (signed webhook, review actions, contact controls, status). Changed: `templates.ts`, `reminders.ts` (channel in drafts), `sending.ts` (WhatsApp send branch, shared limit), `routes-m3.ts` (`releaseHold` extracted), `rules.ts` (the new hold), `routes-m4/m5/m7.ts`, `app.ts`, `server.ts`, the Supabase function entry.
+- **Web:** `components/WhatsApp.tsx` (replies, contact card, Settings tile, draft preview), wired into Replies, the client page, Drafts/Approvals, Settings → Integrations, the dashboard Replies tile and the bell. **No new page.**
+
+## Requirements
+| ID | What |
+|---|---|
+| REQ-WA-001 | `WhatsAppProvider` with `MetaCloudWhatsApp` (real, off without credentials) and `FakeWhatsApp` (tests) |
+| REQ-WA-002 | Backend safety, in order: kill switch (default off) → test-phone allowlist → ONE daily limit → a delivery row before the call. Meta has no duplicate protection, so an unclear outcome is never retried |
+| REQ-WA-003 | Opt-in record: who, when, source, the wording. Without it no WhatsApp reminder. After a STOP a person cannot switch it back on |
+| REQ-WA-004 | "Remind by" Email (default) / WhatsApp per contact; falls back to email whenever the contact is not eligible |
+| REQ-WA-005 | Same fact-check, approval bound to the content (now with the channel and the phone), 48-hour expiry and final re-check as email. WhatsApp wording is fixed (no editing, no AI rewording) |
+| REQ-WA-006 | One reminder per client per cycle across both channels (the 7-day gap reads every delivery) |
+| REQ-WA-007 | Window rule: interactive list inside, approved template outside; no template set = waits with a plain reason |
+| REQ-WA-008 | Webhook: Meta's handshake and a signed POST (X-Hub-Signature-256), 401 otherwise; delivery statuses sent → delivered → read, never backwards |
+| REQ-WA-009 | Client replies are proposals; approval runs the same code as the reply form; nothing marks an invoice paid |
+| REQ-WA-010 | STOP is immediate and WhatsApp-only, with evidence |
+| REQ-WA-011 | 131026 (not on WhatsApp): the contact moves to email and the undeliverable reminder is cancelled. 131031 (account locked) and any other failure: shown to the team, never retried automatically, and the reminder window is given back |
+| REQ-WA-012 | Settings tile: Not set up / Ready / Needs attention (Meta's error). No secret is ever returned |
+| REQ-WA-013 | Everything is in the activity trail (reply received, proposed, approved, rejected, resolved, resumed, opt-in, opt-out, our fixed replies) |
+| REQ-WA-014 | Email behaviour unchanged (all earlier tests pass) |
+
+## Safety (the non-negotiables)
+- A reply never marks an invoice paid and never confirms a promise or a hold. Business approval is required.
+- STOP takes effect at once. The kill switch, the allowlist and the one daily limit apply to our fixed replies too.
+- Never to a number outside the allowlist; never while the kill switch is off; with no credentials there is no real provider at all.
+- The existing approval and final re-check run again right before every send (invoice open, balance, holds, disputes, opt-outs).
+- Meta's template approval and account restrictions are not worked around.
+
+## Decisions
+- **D79** WhatsApp through Meta's Cloud API (Nasreen's go-ahead recorded, Razeen's OK pending). **D80** Promises in the menu. **D81** developer defaults. **D82** (below).
+- **D82, for Razeen:** the fixed-wording replies in the table above (a question for a date, a thank-you, a stop confirmation) are sent **automatically** when a client taps, inside the window the client opened. This is an exception to "every message needs approval of its exact content" (PRD rule 2), asked for in Nasreen's approved workflow. They contain no invoice facts, no links and no threats, are counted in the daily limit, and are skipped (with the reason recorded) whenever the kill switch is off, the phone is not allowed, the window is closed or the limit is reached. If Razeen does not approve, they can be switched off with no other change (the replies would then arrive as proposals without a question).
+- D81 #4 changed: the **client's own words are kept on the reply item** (that is the record the plan asks for); the raw message marker keeps no text.
+
+## Not built / blocked
+- **Live use is blocked** by the Meta account lock (error 131031) and by Meta's approval of the template. Nothing here was sent to Meta.
+- Not built: real numbers per business, Embedded Signup, business verification, per-message billing, SMS, calls, a "START" re-opt-in, replying to a client's free text (a person answers in WhatsApp or email).
+- Needs Razeen: D79, D82, the template wording, and (from M12) V12-08 / V12-12.
 
 ## Needs from Nasreen
-1. **Unlock the Meta business account** (error `131031`): Business Support Home → ticket with the WABA ID, phone number ID and the error code. Until then only the fake provider can be tested.
-2. When unlocked: a **permanent system-user token**, the **app secret**, a **verify token** you choose, set as function secrets on the **test** project (then demo).
-3. In the Meta app: the webhook address `…/functions/v1/api/webhooks/whatsapp` and the `messages` subscription.
-4. A few **test phones** (your own) added as recipients and put in `WHATSAPP_ALLOWLIST`.
-5. Meta must **approve the utility templates** before they can start a conversation outside the 24 h window (until then only free text inside the window can be tested live).
-
-## To confirm (built with my recommendation until you or Razeen say otherwise: D81)
-1. **Remind by** lives on the billing contact (`preferred_channel`); email is the default and the fallback.
-2. **Opt-in capture** records source (free choice: "form", "email", "verbal, noted", "other") and the wording shown; no automatic opt-in from a first WhatsApp message.
-3. **STOP keywords:** STOP, UNSUBSCRIBE, CANCEL, END, QUIT (whole message, any case) turn off WhatsApp only; it does not stop email.
-4. **Inbound text is stored only until handled,** then cleared.
-5. **Daily limit** default 20 messages (Meta's test limits are small); allowlist required.
-6. **Templates:** five utility templates (first reminder, follow-up, partial payment, broken promise, PO request) as in CR-09; names and language set by configuration. Wording to be approved by Razeen before submitting to Meta.
-7. **Not built:** real numbers per business, Embedded Signup, business verification, per-message billing, SMS, calls.
+1. Unlock the Meta business account (Business Support Home → ticket with the WABA ID, phone number ID and error 131031).
+2. When unlocked: a permanent system-user token, the app secret, a verify token you choose, set as function secrets on the **test** project first (then demo): `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ALLOWLIST` (your test phones), `WHATSAPP_TEMPLATE_REMINDER` once Meta approves it. Then, in the Meta app, the webhook address `…/functions/v1/api/webhooks/whatsapp` with the `messages` field.
+3. Apply the two migrations to the **demo** project after the tests pass (they are applied to test only).
 
 ## Risks
-- **Meta account lock (131031)** and the slow business verification: the build works with the fake; live tests wait for the unlock.
-- **Templates not approved yet:** the template path is built and tested with the fake, not live.
-- **Meta policy on "debt collection"** (our reading, not Meta's): wording stays factual; a legal check is needed before real clients.
-- **Free test limits** (about 5 recipients): documented; the allowlist matches.
-- **Webhook retries and duplicates:** dedupe by message id; always answer 200 quickly after a valid signature.
-- **Touching shared draft code** (recipient, hash, re-check): guarded by the existing email tests plus new WhatsApp ones.
-
-## Build steps (each ends with tests, a commit and a push)
-1. Migration and database tests.
-2. `whatsapp.ts`: provider, fake, config, signature check (unit tests).
-3. Draft generation with a channel (email unchanged).
-4. Send path for WhatsApp (safety order, window or template, outcomes).
-5. Webhook: verify, signed POST, statuses, inbound, STOP.
-6. API for opt-in, "Remind by", new messages, status.
-7. Web screens.
-8. Docs (integration, architecture, traceability, risks, env example), regression run, audit (separate step).
+Meta lock and approval timing; the template path and Meta's real payload shapes are tested against the fake and Meta's documentation, not live; Meta policy on "debt collection" (our reading, not Meta's); free test limits (about 5 recipients); the shared test project makes long test runs slow (see issues.md).

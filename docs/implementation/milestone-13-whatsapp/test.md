@@ -1,42 +1,41 @@
 # Milestone 13 test plan: WhatsApp
 
-All tests run on the **test** Supabase project with `FakeWhatsApp`; nothing reaches Meta. Synthetic data only. Run one file per process and keep the computer awake (see the M12 validation report). File: `apps/api/test/m13.test.ts` (database + API) and `apps/api/test/m13-unit.test.ts` (no database).
+All tests run on the **test** Supabase project with `FakeWhatsApp` and `FakeEmail`; nothing ever reaches Meta or Resend. Synthetic data only. Every client reply is sent through the real webhook as a **signed** payload. One file per process, computer awake and plugged in (see issues.md).
 
-| ID | Requirement | Test | Expected |
-|---|---|---|---|
-| M13-U01 | REQ-WA-001 | `FakeWhatsApp` modes (ok / fail / hang / lost reply) and idempotency | Same key never sends twice; lost reply is "uncertain" |
-| M13-U02 | REQ-WA-008 | Signature check | Correct HMAC passes; wrong, missing, tampered body, wrong prefix all fail; constant-time compare |
-| M13-U03 | REQ-WA-008 | Payload reader | Reads statuses and text messages; ignores unknown shapes without throwing |
-| M13-U04 | REQ-WA-010 | STOP keywords | STOP / stop / " Stop " match; "please don't stop" and "stop paying" do not |
-| M13-U05 | REQ-WA-007 | Window rule | Inside 24 h = text; outside or never = template |
-| M13-T01 | REQ-WA-003 | Record an opt-in | Needs phone; stores who, when, source, wording; audited; Viewer 403 |
-| M13-T02 | REQ-WA-003/010 | Withdraw an opt-in | `whatsapp_opted_out_at` set; audited |
-| M13-T03 | REQ-WA-004 | "Remind by" WhatsApp without opt-in or phone | Refused with a plain reason |
-| M13-T04 | REQ-WA-004 | Draft for a WhatsApp contact | Channel `whatsapp`, recipient = E.164, no subject |
-| M13-T05 | REQ-WA-004 | Not eligible (opted out, no phone) | Falls back to an email draft |
-| M13-T06 | REQ-WA-005 | Approval binds channel + phone | Editing the phone or channel voids the approval |
-| M13-T07 | REQ-WA-005 | Final re-check on WhatsApp | Payment / dispute / opt-out after approval blocks the send |
-| M13-T08 | REQ-WA-002 | Phone not on the allowlist | Blocked "Live sending not enabled"; nothing sent |
-| M13-T09 | REQ-WA-002 | Kill switch off | Stays queued; sends after it is switched on |
-| M13-T10 | REQ-WA-002 | Daily limit | "Waiting for quota"; nothing sent |
-| M13-T11 | REQ-WA-002/005 | One approval, replayed | Exactly one message; replay sends none |
-| M13-T12 | REQ-WA-005 | Provider failure / lost reply | failed / unknown; no second message inside 23 h |
-| M13-T13 | REQ-WA-006 | WhatsApp then email within 7 days (and the reverse) | Second is blocked "Reminded recently" |
-| M13-T14 | REQ-WA-007 | Window and template | Inside 24 h free text; outside, the template with variables; no template configured = blocked with a plain reason |
-| M13-T15 | REQ-WA-008 | Webhook verify | Right token returns the challenge; wrong token 403 |
-| M13-T16 | REQ-WA-008 | Unsigned or wrongly signed POST | 401; nothing stored |
-| M13-T17 | REQ-WA-008 | Delivery statuses | sent / delivered / read update the delivery; unknown ids ignored; repeats change nothing |
-| M13-T18 | REQ-WA-011 | Failure 131026 | Channel unusable for that contact; next draft is an email |
-| M13-T19 | REQ-WA-011 | Failure 131031 | Delivery failed with the code; shown to an Admin; not retried |
-| M13-T20 | REQ-WA-009 | Inbound text from a client contact | Item under Replies; text stored; repeat webhook adds nothing |
-| M13-T21 | REQ-WA-009 | Inbound from an unknown number | Not listed; nothing stored |
-| M13-T22 | REQ-WA-009 | Record or dismiss | Reply saved only by a person; text cleared after handling |
-| M13-T23 | REQ-WA-010 | STOP from a client | WhatsApp off for that contact, audited; email draft next; email not stopped |
-| M13-T24 | REQ-WA-012 | `GET /whatsapp/status` | Admin only; never contains a token or secret |
-| M13-T25 | Tenant isolation | Another business's contact, message, delivery | 404, logged; RLS blocks direct reads |
-| M13-T26 | REQ-WA-014 | Existing email tests (m4, m5, m12, task06-08) | All unchanged and passing |
-| M13-W01 | REQ-WA-003/004 | Client page card (web test) | Opt-in form, withdraw, Remind by; accessible |
-| M13-W02 | REQ-WA-009 | Replies "New WhatsApp messages" | Lists items; record and dismiss |
-| M13-W03 | REQ-WA-012 | Settings tile | Shows the three states; no secret in the page |
+| File | What | Needs the database |
+|---|---|---|
+| `apps/api/test/m13-unit.test.ts` | provider shapes, signature, payload reader, STOP words, button codes, date reader, configuration | no |
+| `apps/api/test/m13.test.ts` | the reminder and each of the five client choices, end to end | yes |
+| `apps/api/test/m13-edge.test.ts` | duplicates, delays, unknown invoices, shared gap and limit, final checks, fallback, kill switch, failures, permissions | yes |
+| `apps/web/src/components/WhatsApp.test.tsx` | contact card, replies, Settings tile, draft options (with axe-core) | no |
 
-**Regression:** every earlier API test file (38) and the web tests, type-checks, build, edge bundle and the Python reference checks.
+## The customer journey (m13.test.ts)
+| Group | Proves |
+|---|---|
+| 1. The reminder | a WhatsApp draft has fixed wording with the business, invoice, amount + currency, due date and overdue days, no subject; outside the window the approved template goes out with four option payloads that decode to this reminder; inside the window an interactive list with exactly the four options in order; the wording can't be edited or AI-reworded |
+| 2A. I will pay | the tap asks for a date; the date becomes a **proposal** (nothing confirmed, nothing paused); it shows in Replies with the client and invoice; approval records the promise through the existing rules, pauses reminders, is audited; a viewer can't approve; after the grace days the daily check saves it as broken and prepares a **fresh draft** (not sent) |
+| 2B. Need more time | date and reason become a hold *request*; accepting creates a dated hold; when it ends and it is unpaid a fresh draft is prepared; rejecting creates nothing; a second decision is refused |
+| 2C. I have a query | saved against the invoice; reminders pause at once; no reminder can be prepared; resolving **without** resuming keeps the pause; Resume is a separate step; "resolve and resume" works in one |
+| 2D. Already paid | "More options" shows exactly *Already paid* and *Stop WhatsApp*; the report pauses reminders but the invoice stays unpaid with no payment; "verified" is refused until the payment is recorded; "can't verify" is refused before the check date (the existing no-override rule) and allowed after it, with a note |
+| 2E. Stop | the Stop button switches WhatsApp off at once, keeps the evidence (time, message id, earlier opt-in), leaves email alone, can't be undone by a person, next reminder is email; STOP typed by a contact never messaged is honoured and withdraws an approved waiting reminder; "please don't stop" is not a stop |
+
+## The edge cases (m13-edge.test.ts)
+| ID | Proves |
+|---|---|
+| E1 | the same webhook twice changes nothing; the same option tapped again asks nothing twice; unsigned, wrongly signed, cut-off, strange and empty payloads are refused or ignored without a crash; a stranger's number stores nothing; a **delayed** tap (3 days old) is placed by when it happened, our question waits ("window closed") and the client's next message carries on; words with no open question are a note for a person |
+| E2 | a tap that belongs to another client's reminder, an unreadable code, free words (named invoice attached only if written as a whole token) go to **manual review** with no guess; a promise with no invoice needs a person to pick one, and only this client's; a note is closed with Resolve; one reminder for two invoices gives one reply covering both and a promise on each |
+| E3 | after a WhatsApp reminder an email reminder is refused ("Reminded recently") and the other way round |
+| E4 | at the daily limit a WhatsApp reminder, an email reminder **and our own reply** all wait, with the reason recorded |
+| E5 | a payment after approval that settles the invoice blocks the send ("Settled", nothing sent); a part payment gives a new WhatsApp draft with the new amount |
+| E6 | an opted-in contact set to email gets an email draft; no phone: WhatsApp can't be chosen or recorded |
+| E7 | kill switch off: reminder waits, our question is skipped with the reason, STOP still works; phone off the allowlist: blocked; no provider: waits "not set up" |
+| E8 | sent / delivered / read update the delivery and never go backwards; unknown ids change nothing; **131031** after Meta accepted it turns the reminder to failed, gives the 7-day window back and shows the error to the team; **131026** moves the contact to email and cancels the undeliverable reminder |
+| E9 | a lost answer is "unknown"; pressing Send again sends nothing and says to check the phone |
+| E10 | the status never contains a secret; Meta's handshake only for the right token; a viewer can read but not act; another business sees and changes nothing |
+| E11 | opt-in needs a phone, a known source and the wording; Remind by WhatsApp needs an opt-in; a withdrawal is final; the audit trail has each step |
+
+## Run record
+Actual results are in `implementation-report.md` (what ran, how many passed). A test that has not run is not claimed.
+
+## Regression
+Every earlier API test file (38 before M13, one process each), the web tests, both type-checks, the production build, the edge bundle and the Python reference checks. Email behaviour is covered by the unchanged earlier files (`m4`, `m5`, `m12`, `task06` to `task08`).
