@@ -20,8 +20,8 @@ export interface M13Helpers {
   requireRole: (m: Membership | null, roles: Role[]) => Membership;
   db: Db;
   whatsapp: WhatsAppConfig;
-  /** the ONE daily limit shared by email and WhatsApp */
-  dailyLimit: number;
+  /** the ONE daily limit shared by email and WhatsApp (read each time) */
+  dailyLimit: () => number;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -222,7 +222,7 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       allowlist_count: whatsapp.allowlist.length,
       webhook_ready: !!(whatsapp.appSecret && whatsapp.verifyToken),
       template_set: !!whatsapp.template,
-      daily_limit: h.dailyLimit,
+      daily_limit: h.dailyLimit(),
       sending_enabled: out.sending_enabled,
       sent_today: out.sent_today,
       last_error: out.health?.last_error_code ? { code: out.health.last_error_code, title: out.health.last_error_title, at: out.health.last_error_at } : null,

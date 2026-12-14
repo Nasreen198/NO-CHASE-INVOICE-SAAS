@@ -92,7 +92,8 @@ async function deliverReplies(db: Db, r: Routed, wa: WhatsAppConfig, out: Outgoi
 }
 
 // =================================================================== the webhook: one client message
-export interface FlowEnv { db: Db; wa: WhatsAppConfig; dailyLimit: number }
+/** dailyLimit is read each time (the one limit for email and WhatsApp), never copied at start-up */
+export interface FlowEnv { db: Db; wa: WhatsAppConfig; dailyLimit: () => number }
 
 export async function handleInbound(env: FlowEnv, msg: WaMessage): Promise<{ result: string }> {
   const decoded = msg.type === "tap" ? decodeAction(msg.payload) : null;
@@ -124,7 +125,7 @@ async function processMessage(tx: Tx, env: FlowEnv, r: Routed, msg: WaMessage, d
     [r.business_id, r.customer_id, r.contact_id, msg.phone, msg.id, kind, at]);
   if (!ins[0]) return "duplicate";
   const reply = (key: string, k: string, itemId: string | null, m: OutgoingWhatsApp) =>
-    queueReply(tx, r, env.wa, env.dailyLimit, msg.phone, `${msg.id}:${key}`, k, itemId, m).then((o) => { if (o) out.push(o); });
+    queueReply(tx, r, env.wa, env.dailyLimit(), msg.phone, `${msg.id}:${key}`, k, itemId, m).then((o) => { if (o) out.push(o); });
   const say = (k: string, itemId: string | null, body: string) => reply(k, k, itemId, { kind: "text", to: msg.phone, body });
 
   // 2. STOP: effective at once, for WhatsApp only.
@@ -331,6 +332,9 @@ export async function handleStatus(env: FlowEnv, s: WaStatus): Promise<{ result:
         const { rows } = await tx.query<{ id: string; customer_id: string }>(
           `update public.contacts set preferred_channel = 'email' where business_id = $1 and phone_e164 = $2 and preferred_channel = 'whatsapp'
             returning id, customer_id`, [res.business_id, res.recipient]);
+        await tx.query(
+          `update public.reminders set status = 'cancelled', block_reason = 'Not on WhatsApp (131026). Prepare the reminder by email.', updated_at = now()
+            where id = $1 and business_id = $2 and status = 'failed'`, [res.reminder_id, res.business_id]);
         for (const c of rows) {
           await writeAudit(tx, { businessId: res.business_id, actor, entity: "contact", entityId: c.id, action: "whatsapp_unreachable",
             reason: "Not on WhatsApp (131026): the next reminder goes by email", after: { customer_id: c.customer_id, via: "whatsapp" } });

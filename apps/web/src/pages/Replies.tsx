@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ExternalLink, MessageSquare } from "lucide-react";
 import { Button, EmptyState, ErrorNote, Field, fieldClass, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { NewClientEmails, useMailboxKind } from "../components/Mailbox";
+import { WhatsAppReplies } from "../components/WhatsApp";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll, useRefresh } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
@@ -87,6 +88,8 @@ export function Replies() {
     <div className="flex flex-col gap-2.5">
       {/* M10 (D67): new emails from clients, from the connected business mailbox */}
       <NewClientEmails clients={clients} justSaved={justSaved} />
+      {/* M13: what clients answered on WhatsApp: proposals for a person to review */}
+      <WhatsAppReplies />
       <Panel>
         <PanelTitle>Client replies</PanelTitle>
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">

@@ -3,6 +3,7 @@ import { cn } from "../lib/cn";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, MailCheck } from "lucide-react";
 import { AiWording } from "../components/AiHelp";
+import { ChannelPill, WhatsAppOptionsPreview } from "../components/WhatsApp";
 import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime, REPLY_LABEL, type Draft, type ReplyCategory } from "../lib/api";
@@ -111,7 +112,8 @@ export function Drafts() {
   const row = (d: Draft) => (
     <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-edge bg-raised p-3 text-[12.5px] transition-colors hover:border-accent/50">
       <span className="min-w-0 flex-1">
-        <Link to={`/approvals/${d.id}`} className="font-semibold hover:text-accent2">{d.customer_name}</Link>
+        <Link to={`/approvals/${d.id}`} className="font-semibold hover:text-accent2">{d.customer_name}</Link>{" "}
+        <ChannelPill channel={d.channel} />
         <span className="block break-words text-muted sm:ml-2 sm:inline">{d.template_label} · {d.facts_snapshot.invoices.map((i) => i.number).join(", ")} · to <span className="[overflow-wrap:anywhere]">{d.recipient}</span></span>
         {d.status === "sent" && d.sent_at ? <span className="block text-[11.5px] text-dim">Sent {when(d.sent_at)}</span>
           : d.block_reason ? <span className="block text-[11.5px] text-dim">{d.block_reason}</span> : null}
@@ -246,7 +248,7 @@ export function DraftReview() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-[20px] font-semibold tracking-tight">{d.customer_name}</h2>
-            <p className="text-[12.5px] text-muted">{d.template_label} · To: <b className="font-semibold text-ink">{d.recipient}</b></p>
+            <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">{d.template_label} · <ChannelPill channel={d.channel} /> · To: <b className="font-semibold text-ink">{d.recipient}</b></p>
           </div>
           <DraftStatus d={d} />
         </div>
@@ -309,14 +311,15 @@ export function DraftReview() {
       <Panel>
         <PanelTitle aside={d.template_label}>Message</PanelTitle>
         <div className="flex flex-col gap-3">
-          <Field label="Subject" htmlFor="dr-subject"><Input id="dr-subject" maxLength={200} disabled={!open || !canWrite} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
-          <Field label="Message" htmlFor="dr-body">
-            <textarea id="dr-body" rows={14} maxLength={5000} disabled={!open || !canWrite} value={body} onChange={(e) => setBody(e.target.value)}
+          {d.channel !== "whatsapp" ? <Field label="Subject" htmlFor="dr-subject"><Input id="dr-subject" maxLength={200} disabled={!open || !canWrite} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field> : null}
+          <Field label="Message" htmlFor="dr-body" hint={d.channel === "whatsapp" ? "A WhatsApp reminder uses fixed wording (it must match the template Meta approved), so it can't be edited. The facts in it come from your records." : undefined}>
+            <textarea id="dr-body" rows={d.channel === "whatsapp" ? 6 : 14} maxLength={5000} disabled={!open || !canWrite || d.channel === "whatsapp"} value={body} onChange={(e) => setBody(e.target.value)}
               className={cn(fieldClass, "font-mono text-[12.5px] leading-relaxed")} />
           </Field>
+          {d.channel === "whatsapp" ? <WhatsAppOptionsPreview /> : null}
         </div>
         {/* FR-12 P1: AI wording; only fills the box, the person saves */}
-        {open && canWrite && (d.status === "draft" || d.status === "blocked") ? <AiWording key={d.id} reminderId={d.id} dirty={dirty} onStale={() => void load()} onUse={(b) => { setBody(b); setNotice(null); }} /> : null}
+        {open && canWrite && d.channel !== "whatsapp" && (d.status === "draft" || d.status === "blocked") ? <AiWording key={d.id} reminderId={d.id} dirty={dirty} onStale={() => void load()} onUse={(b) => { setBody(b); setNotice(null); }} /> : null}
         <div className="mt-3 rounded-xl bg-card p-3 text-[12.5px]" aria-live="polite">
           <p className="mb-1 font-semibold">Checks</p>
           {d.checks?.ok ? <p className="text-ok">Every amount, date and invoice matches your records; no forbidden wording or links.</p> : (
@@ -327,7 +330,7 @@ export function DraftReview() {
         {error ? <div className="mt-3"><ErrorNote>{error}</ErrorNote></div> : null}
         {open && canWrite ? (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="accent" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Saving…" : "Save and re-check"}</Button>
+            {d.channel !== "whatsapp" ? <Button variant="accent" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Saving…" : "Save and re-check"}</Button> : null}
             {confirm ? (
               <span className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-2 py-1 text-[12px]">
                 {confirm === "rebuild" ? "Replace this text with a fresh draft from the template?" : "Discard this draft?"}{dirty ? " Your unsaved changes will be lost." : ""}
@@ -368,7 +371,7 @@ export function DraftReview() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="accent" disabled={busy || dirty} onClick={() => void send()}>{busy ? "Checking and sending…" : d.status === "failed" ? "Try sending again" : "Send now"}</Button>
                 <span className="text-[11.5px] text-dim">
-                  Just before sending, the invoices, holds, disputes and recipient are checked again. Only test inboxes receive emails in the demo.
+                  Just before sending, the invoices, holds, disputes and recipient are checked again. {d.channel === "whatsapp" ? "Only test phones receive WhatsApp messages in the demo." : "Only test inboxes receive emails in the demo."}
                   {d.approval_expires_at ? ` Approval valid until ${when(d.approval_expires_at)}.` : ""}
                 </span>
               </div>

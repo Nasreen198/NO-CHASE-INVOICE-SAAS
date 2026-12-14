@@ -100,6 +100,8 @@ export class MetaCloudWhatsApp implements WhatsAppProvider {
 export class FakeWhatsApp implements WhatsAppProvider {
   readonly name = "fake" as const;
   sent: OutgoingWhatsApp[] = [];
+  /** a tag per instance: message ids are unique across test runs, like Meta's (a repeated id would match an old delivery) */
+  private tag = Math.random().toString(36).slice(2, 8);
   /** fail = refused (4xx); hang = no answer, not sent; lostReply = SENT but the answer was lost (the dangerous case) */
   mode: "ok" | "fail" | "hang" | "lostReply" = "ok";
   async send(m: OutgoingWhatsApp): Promise<WaSendResult> {
@@ -107,7 +109,7 @@ export class FakeWhatsApp implements WhatsAppProvider {
     if (this.mode === "hang") { await new Promise((r) => setTimeout(r, 50)); return { ok: false, uncertain: true, error: "WhatsApp did not answer within 10 s" }; }
     this.sent.push(m);
     if (this.mode === "lostReply") return { ok: false, uncertain: true, error: "WhatsApp unreachable: connection reset" };
-    return { ok: true, providerId: `wamid.fake-${this.sent.length}` };
+    return { ok: true, providerId: `wamid.fake-${this.tag}-${this.sent.length}` };
   }
 }
 

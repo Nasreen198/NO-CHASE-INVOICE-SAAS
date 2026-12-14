@@ -10,6 +10,7 @@ import { Spark, Wave, type WavePoint } from "../components/charts";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, REPLY_LABEL, type Activity, type ClientReply, type Draft, type PriorityClientRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
+import type { WaItem } from "../components/WhatsApp";
 import { ISO_CURRENCIES } from "../lib/currencies";
 import { cn } from "../lib/cn";
 
@@ -133,6 +134,7 @@ export function Dashboard() {
   // the follow-up workspace (2026-12-09): which queue is open, new client emails, recorded replies, open tasks
   const [tile, setTile] = useState<WorkTile | null>(null);
   const [mail, setMail] = useState<NewEmail[] | null>(null);
+  const [wa, setWa] = useState<WaItem[] | null>(null); // M13: WhatsApp replies waiting for a person
   const [responses, setResponses] = useState<ClientReply[] | null>(null);
   const [tasks, setTasks] = useState<number | null>(null);
   const [prFilter, setPrFilter] = useState<"all" | "draft" | "nodraft">("all");
@@ -164,6 +166,7 @@ export function Dashboard() {
     api<{ tasks: unknown[] }>("/tasks").then((r) => setTasks(Array.isArray(r?.tasks) ? r.tasks.length : 0)).catch(() => setTasks(null));
     // new client emails: Admins and Members only, and only with a mailbox connected (an error just means none to show)
     if (canRemind) api<{ emails: NewEmail[] }>("/mail/new").then((r) => setMail(Array.isArray(r?.emails) ? r.emails : [])).catch(() => setMail([]));
+    api<{ items: WaItem[] }>("/whatsapp/items").then((r) => setWa(Array.isArray(r?.items) ? r.items.filter((i) => i.status === "pending" || i.pause_active) : [])).catch(() => setWa([]));
   }, [fail, canRemind]);
   useEffect(loadToday, [loadToday]);
   useEffect(() => loadRange(range), [loadRange, range]);
@@ -270,7 +273,7 @@ export function Dashboard() {
   const tiles2: Array<{ key: WorkTile; label: string; count: number | null; sub: string; icon: ReactNode }> = [
     { key: "approvals", label: "Approvals", count: waiting ? waiting.length : null, sub: blockedCount ? `${blockedCount} need fixing` : "ready to review", icon: <MailCheck size={17} /> },
     { key: "promises", label: "Promises", count: needs ? promiseTodo.length : null, sub: ci ? `${promisedWeek.length} due this week` : "to follow up", icon: <Hand size={17} /> },
-    { key: "replies", label: "Replies", count: canRemind ? (mail ? mail.length : null) : (responses ? responses.length : null), sub: canRemind ? "new client emails" : "latest recorded", icon: <MessageSquare size={17} /> },
+    { key: "replies", label: "Replies", count: canRemind ? (mail ? mail.length + (wa?.length ?? 0) : null) : (responses ? responses.length : null), sub: canRemind ? (wa?.length ? "emails and WhatsApp replies" : "new client emails") : "latest recorded", icon: <MessageSquare size={17} /> },
     { key: "todo", label: "To do", count: needs && tasks !== null ? otherTodo.length + tasks : needs ? otherTodo.length : null, sub: "checks, calls, tasks", icon: <ListChecks size={17} /> },
   ];
   // the tile you picked, else the first one with something in it
@@ -483,6 +486,19 @@ export function Dashboard() {
               )
           ) : shownTile === "replies" ? (
             <>
+              {canRemind && wa?.length ? (
+                <>
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wide text-dim">WhatsApp replies for you to review</h3>
+                  <ul className="mb-2 flex flex-col">
+                    {wa.slice(0, 5).map((x) => <WorkItem key={x.id} who={x.customer_name}
+                      what={x.kind === "promise" ? `Says they will pay${x.proposed_date ? ` by ${longDay(x.proposed_date)}` : ""}: approve or reject`
+                        : x.kind === "more_time" ? `Asks for time${x.proposed_date ? ` until ${longDay(x.proposed_date)}` : ""}: accept or reject`
+                        : x.kind === "query" ? "Has a query: reminders are paused until you resolve it"
+                        : x.kind === "payment_report" ? `Says they paid: verify it${x.check_date ? ` (check date ${longDay(x.check_date)})` : ""}` : "Sent a message: check it"}
+                      to="/replies" action="Review" strong />)}
+                  </ul>
+                </>
+              ) : null}
               {canRemind ? (
                 mail === null ? <SkeletonRows rows={2} label="Loading new client emails…" />
                   : mail.length === 0 ? <WorkEmpty text="No new client emails." />

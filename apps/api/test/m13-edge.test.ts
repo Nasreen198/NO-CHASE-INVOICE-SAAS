@@ -44,12 +44,14 @@ describe("E1. duplicate, delayed and malformed events are handled safely", () =>
 
   it("an unsigned, wrongly signed or unsigned-header call is refused (401) and stores nothing", async () => {
     const before = await itemCount("Edup");
+    const markers = async () => (await h.owner.query("select count(*)::int n from whatsapp_messages where business_id = $1 and from_phone = $2", [h.biz, h.phoneOf("Edup")])).rows[0].n as number;
+    const markersBefore = await markers();
     const { id } = await h.sendReminder("Edup");
     const body = h.tapMsg(h.phoneOf("Edup"), "query", id);
     expect((await h.hook(body, { noSignature: true })).statusCode).toBe(401);
     expect((await h.hook(body, { secret: "not-the-secret" })).statusCode).toBe(401);
     expect(await itemCount("Edup")).toBe(before);
-    expect((await h.owner.query("select count(*)::int n from whatsapp_messages where business_id = $1 and from_phone = $2", [h.biz, h.phoneOf("Edup")])).rows[0].n).toBe(1);
+    expect(await markers()).toBe(markersBefore); // nothing was stored by the refused calls
   });
 
   it("malformed or strange (but signed) payloads never crash it", async () => {
@@ -77,6 +79,8 @@ describe("E1. duplicate, delayed and malformed events are handled safely", () =>
   });
 
   it("an answer that arrives with no open question is a note for a person, not a guess", async () => {
+    // (the earlier question to this client is closed first, so there is truly nothing open)
+    await h.owner.query("update whatsapp_reply_items set status = 'dismissed' where business_id = $1 and from_phone = $2 and status = 'collecting'", [h.biz, h.phoneOf("Edup")]);
     await h.ok(h.hook(h.textMsg(h.phoneOf("Edup"), "Hello, is anyone there?")));
     const it = await h.lastItem("Edup");
     expect(it).toMatchObject({ kind: "other", status: "pending", detail: "Hello, is anyone there?" });
@@ -146,7 +150,7 @@ describe("E2. a reply we cannot place confidently goes to manual review", () => 
     await h.commit("/imports/invoices", `invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status\nEMULTI-2,Emulti,AP,${h.mail("Emulti")},USD,111.00,${plus(h.today, -40)},${plus(h.today, -25)},,,`);
     await h.enroll("Emulti");
     const { id, message } = await h.sendReminder("Emulti");
-    expect(message.bodyParams[1]).toBe("Invoices EMULTI-1 and EMULTI-2");
+    expect(message.bodyParams[1]).toBe("Invoices EMULTI-2 and EMULTI-1"); // the invoice due longest first
     expect(message.bodyParams[2]).toMatch(/in total$/);
     await h.ok(h.hook(h.tapMsg(h.phoneOf("Emulti"), "pay", id)));
     await h.ok(h.hook(h.textMsg(h.phoneOf("Emulti"), words(plus(h.today, 12)))));
@@ -364,7 +368,11 @@ describe("E8. what Meta says happened to a message", () => {
     expect(r.block_reason).toMatch(/131031/);
     const st = (await h.call(h.admin, "GET", "/whatsapp/status")).json();
     expect(st.last_error).toMatchObject({ code: 131031, title: "Business Account locked" });
-    // a message that never arrived must not count as "reminded": a new reminder can be prepared now
+    // a message that never arrived must not count as "reminded". The failed reminder is still there to retry or discard,
+    // as for email; once a person discards it, a new reminder can be prepared at once (no 7-day wait).
+    const waiting = await h.call(h.member, "POST", "/reminders/generate", { customer_id: await h.cid("Efail1") });
+    expect(waiting.json().code).toBe("reminder_waiting");
+    await h.owner.query("update reminders set status = 'cancelled' where id = $1", [id]);
     const g = await h.call(h.member, "POST", "/reminders/generate", { customer_id: await h.cid("Efail1") });
     expect(g.statusCode, g.body).toBeLessThan(300);
   });
@@ -374,6 +382,7 @@ describe("E8. what Meta says happened to a message", () => {
     const { id } = await h.sendReminder("Efail2");
     await h.ok(h.hook(h.statusMsg(await providerId(id), "failed", h.phoneOf("Efail2"), { code: 131026, title: "Message undeliverable" })));
     expect((await h.owner.query("select preferred_channel::text pc from contacts where id = $1", [await h.contactOf("Efail2")])).rows[0].pc).toBe("email");
+    expect((await h.reminder(id)).status).toBe("cancelled"); // it can never be delivered on WhatsApp
     const next = await h.draftFor("Efail2");
     expect((await h.reminder(next)).channel).toBe("email");
   });

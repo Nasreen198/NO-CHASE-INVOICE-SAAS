@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, NavLink, useLocation, useParams } from "react-router-dom";
 import { Activity, Briefcase, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
 import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { WhatsAppTile } from "../components/WhatsApp";
 import { personName, ThemeSwitch } from "../components/AppShell";
 import { supabase } from "../lib/supabase";
 import { api, ApiError, type Settings as S } from "../lib/api";
@@ -367,8 +368,6 @@ function Row({ title, text, children }: { title: string; text: string; children:
 /** What can be connected (D60): the mailbox (M10), the accounting tool (M11), and what is on hold. */
 function Integrations() {
   const items: Array<{ name: string; what: string; state: ReactNode }> = [
-    // gap report A9: not built yet, so nothing here can be connected
-    { name: "WhatsApp", what: "Reminders and replies on WhatsApp. Not available yet: reminders go by email only.", state: <Pill>Coming soon</Pill> },
     { name: "Exchange rates", what: "Daily rates for the dashboard's totals in your home currency. Rates by Exchange Rate API.", state: <Pill tone="ok">On</Pill> },
   ];
   return (
@@ -379,6 +378,7 @@ function Integrations() {
       <ul className="grid gap-2.5 lg:grid-cols-2 [&>li]:!rounded-xl [&>li]:!border [&>li]:!border-edge [&>li]:!bg-raised [&>li]:!px-4 [&>li]:!py-3.5">
         <MailboxCard />
         <BooksLinkCard />
+        <WhatsAppTile />
         {items.map((i) => (
           <li key={i.name} className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 max-w-xl"><p className="text-[13px] font-semibold">{i.name}</p><p className="text-[12px] text-muted">{i.what}</p></div>

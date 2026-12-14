@@ -187,6 +187,8 @@ export interface Draft {
   id: string;
   customer_id: string;
   customer_name: string;
+  /** M13: how this reminder goes. The recipient is the address (email) or the phone number (WhatsApp). */
+  channel?: "email" | "whatsapp";
   recipient: string;
   subject: string;
   body: string;
@@ -195,7 +197,7 @@ export interface Draft {
   status: "draft" | "blocked" | "cancelled" | "approved" | "queued" | "sent" | "failed";
   block_reason: string | null;
   checks: { ok: boolean; problems: string[]; warnings?: string[] } | null;
-  facts_snapshot: { invoices: DraftSnapshotInvoice[]; totals: Array<{ currency: string; exponent: number; balance_minor: string }>; recipient: { email: string; name: string | null } };
+  facts_snapshot: { invoices: DraftSnapshotInvoice[]; totals: Array<{ currency: string; exponent: number; balance_minor: string }>; recipient: { email: string; name: string | null; channel?: "email" | "whatsapp"; phone?: string } };
   created_at: string;
   updated_at: string;
   replaced_by?: string | null;
