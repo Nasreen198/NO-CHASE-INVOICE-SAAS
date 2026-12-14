@@ -67,10 +67,11 @@ if (e7) {
   console.log("M12 route probe E7 (PUT /Payments with an empty list; creates nothing). Started", new Date().toISOString());
   await probe("E7     empty payment list + 200-character Idempotency-Key", cid, { "Xero-tenant-id": tenant, "Idempotency-Key": "n".repeat(200) }, true);
   console.log("\nDone.");
-  process.exit(0);
+} else {
+  // (no process.exit: on Windows it can end Node mid-close with "Assertion failed … async.c")
+  console.log("M12 route probe (GET only). Started", new Date().toISOString());
+  await probe("E3+E5  read with Xero-tenant-id", cid, { "Xero-tenant-id": tenant });
+  await probe("E4     same read WITHOUT Xero-tenant-id", cid, {});
+  await probe("E6     read through a connection that doesn't exist", "ca_nochase_probe_missing", { "Xero-tenant-id": tenant });
+  console.log("\nDone. For E6, check Composio's logs show ONE call for the missing connection (no retries).");
 }
-console.log("M12 route probe (GET only). Started", new Date().toISOString());
-await probe("E3+E5  read with Xero-tenant-id", cid, { "Xero-tenant-id": tenant });
-await probe("E4     same read WITHOUT Xero-tenant-id", cid, {});
-await probe("E6     read through a connection that doesn't exist", "ca_nochase_probe_missing", { "Xero-tenant-id": tenant });
-console.log("\nDone. For E6, check Composio's logs show ONE call for the missing connection (no retries).");
