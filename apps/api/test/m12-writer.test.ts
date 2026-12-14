@@ -20,8 +20,10 @@ function writer(answer: (req: Sent) => { status?: number; json?: unknown; text?:
   }) as unknown as typeof fetch;
   return { w: new ComposioXeroWriter("test-key", fetchImpl), sent };
 }
-/** Composio's wrapping of Xero's own answer */
-const xero = (status: number, body: unknown, headers: Record<string, string> = {}) => ({ json: { successful: status < 400, data: { status, headers, data: body } } });
+/** Composio's wrapping of Xero's own answer, as seen on the Demo Company (E3–E5, 2026-12-14): Composio says 200, Xero's status inside */
+const xero = (status: number, body: unknown, headers: Record<string, string> = {}) => ({ json: { data: body, status, headers } });
+/** The nested wrapping the writer also accepts (Composio's tool-style answers) */
+const xeroNested = (status: number, body: unknown, headers: Record<string, string> = {}) => ({ json: { successful: status < 400, data: { status, headers, data: body } } });
 const pay = { Invoice: INV, invoiceId: INV, accountId: "acc-1", date: "2026-12-01", amount: "400.00", reference: "NoChase P-AB12CD34" };
 
 describe("the request NoChase sends", () => {
@@ -54,6 +56,22 @@ describe("reading Xero's answer", () => {
     expect(await writer(() => ({ status: 401, json: { error: "bad key" } })).w.readInvoice("c", "b", "t", INV)).toMatchObject({ kind: "auth" });
     expect(await writer(() => xero(401, {})).w.readInvoice("c", "b", "t", INV)).toMatchObject({ kind: "auth", status: 401 });
     expect(await writer(() => xero(404, {})).w.readInvoice("c", "b", "t", INV)).toMatchObject({ kind: "not_found" });
+  });
+
+  it("the documented shape wins: lower-case status, headers or data inside Xero's body are never taken for Composio's fields", async () => {
+    const body = { status: 200, headers: {}, data: {}, Payments: [{ PaymentID: "p-9", ValidationErrors: [{ Message: "Invoice not of valid status for modification" }] }] };
+    const r = await writer(() => xero(400, body, { "X-MinLimit-Remaining": "58" })).w.createPayment("c", "b", "t", pay, "k");
+    expect(r).toMatchObject({ kind: "refused", status: 400, message: expect.stringMatching(/valid status/), limits: { min: 58 } });
+  });
+
+  it("Xero's 403 inside Composio's 200 (no Xero-tenant-id, seen in E4) is a sign-in problem, never success", async () => {
+    const r = await writer(() => xero(403, { Title: "Forbidden", Status: 403, Detail: "AuthenticationUnsuccessful" })).w.readInvoice("c", "b", "t", INV);
+    expect(r).toMatchObject({ kind: "auth", status: 403 });
+  });
+
+  it("the nested wrapping is still read", async () => {
+    const r = await writer(() => xeroNested(200, { Payments: [{ PaymentID: "p-5", Status: "AUTHORISED" }] }, { "X-DayLimit-Remaining": "990" })).w.createPayment("c", "b", "t", pay, "k");
+    expect(r).toMatchObject({ kind: "ok", value: { paymentId: "p-5" }, limits: { day: 990 } });
   });
 
   it("an answer without Xero's status (only Composio's wrapping) is 'no answer', never success", async () => {

@@ -123,11 +123,14 @@ export class ComposioXeroWriter implements BooksWriter {
     try { j = text ? JSON.parse(text) as Record<string, unknown> : {}; } catch { /* not JSON */ }
     if (res.status === 401 || res.status === 403) return { kind: "auth" as const, status: res.status, message: "The accounting service refused NoChase's key" };
     if (!res.ok) return { kind: "no_answer" as const, status: res.status, message: `The accounting service answered ${res.status}` };
-    // Xero's own answer inside Composio's
-    const d = obj(j.data ?? j);
-    const xStatus = Number(d.status ?? d.status_code ?? j.status ?? j.status_code);
-    const xHeaders = obj(d.headers ?? j.headers);
-    let xBody: unknown = d.data ?? d.body ?? d.response ?? j.data;
+    // Xero's own answer inside Composio's. Documented and seen on the Demo Company (next-steps.md §3 E3–E5, 2026-12-14):
+    // { data: Xero's body, status: Xero's status, headers: Xero's headers }, with Composio's own status 200 even when
+    // Xero says 4xx. That shape is read first, so a field inside Xero's body can never be taken for the status.
+    const top = typeof j.status === "number" && "data" in j;
+    const d = top ? j : obj(j.data ?? j);
+    const xStatus = Number(top ? j.status : d.status ?? d.status_code ?? j.status ?? j.status_code);
+    const xHeaders = obj(top ? j.headers : d.headers ?? j.headers);
+    let xBody: unknown = top ? j.data : d.data ?? d.body ?? d.response ?? j.data;
     if (typeof xBody === "string") { try { xBody = JSON.parse(xBody); } catch { /* keep text */ } }
     if (!Number.isInteger(xStatus) || xStatus < 100) return { kind: "no_answer" as const, status: null, message: "The answer couldn't be read" };
     const limits: Limits = { min: intOrNull(headerOf(xHeaders, "X-MinLimit-Remaining")), day: intOrNull(headerOf(xHeaders, "X-DayLimit-Remaining")) };
