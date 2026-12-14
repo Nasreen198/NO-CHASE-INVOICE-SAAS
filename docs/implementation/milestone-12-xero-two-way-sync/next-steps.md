@@ -126,9 +126,49 @@ Nasreen approves the route only after the evidence below. Reads (E1–E6) are al
 | E5 | **Xero's headers come back** | E3's response | `X-MinLimit-Remaining` and `X-DayLimit-Remaining` present, with Xero's own status code. **✅ PASS 2026-12-14:** answer shape `{ data, status, headers }` as documented; `X-MinLimit-Remaining` 59, `X-DayLimit-Remaining` 996, `Xero-Correlation-Id` present, Xero's own status code |
 | E6 | **Errors are honest** | E3 against a disconnected or INACTIVE account | Clear 401 or Composio error; no retry by Composio (one call shown in Composio's logs). **✅ PASS 2026-12-14:** through a connection that doesn't exist, Composio answers 404 `ConnectedAccount_ResourceNotFound` with a plain message in 0.4 s; the writer treats it as "no answer" (it may exist), never success. A disconnected *Xero* account wasn't tried. **Composio's tool logs** (NOCHASE_TEST, screenshot from Nasreen; times shown in IST): exactly one `XERO_PROXY_EXECUTE` entry per probe call: 12:20:50 Success (E3, 559 ms) and 12:20:51 **Failed** (E4, Xero's 403, 206 ms). No repeats, so Composio didn't retry a Xero 4xx. The missing-connection call isn't in the tool logs (refused before anything ran). What this can't show: whether Composio retries after a Xero 5xx or a timeout; that stays with E9 (ask Composio support). Also seen: the daily pull at 07:04 IST (01:34 UTC) on 11–14 Dec |
 | E7 | **`Idempotency-Key` reaches Xero** (after D79) | A request that can't create anything: `PUT /Payments` with an invalid body and a 200-character key | Xero's own 400 "… with length 200 is too long", so the header arrived. Nothing created. **Ready 2026-12-14:** `node scripts/m12-route-probe.mjs e7 <connected_account_id> <business_id> <tenant>` sends `PUT /Payments` with an **empty** list (fixed in the script) and a 200-character key. First tried through the read-only connection (it can't write; if Xero answers 401/403 before reading the key, the result is inconclusive and E7 needs the write connection, made in Composio's dashboard while push stays off). **Try 1, 2026-12-14 10:14 UTC, read-only connection: inconclusive.** Composio 200 carrying Xero `status` **401** `AuthorizationUnsuccessful` (with `www-authenticate`); 0 payments in the answer, nothing created. Xero checks the scope before the key, so E7 needs the write connection. Side result: Xero itself refuses a write through the read-only pull connection. **✅ PASS 2026-12-14 13:45 UTC, write connection:** Composio 200 carrying Xero `status` **400**, Xero's message names the `Idempotency Key` and refuses it as too long; 0 payments in the answer, nothing created; `X-MinLimit-Remaining` 59, `X-DayLimit-Remaining` 999. So the header reaches Xero unchanged. Set-up (Nasreen): a **second Xero app** "NoChase push (test)" (the first app already had Xero's maximum of two client secrets, and deleting one could have broken the pull), a Composio auth config "Xero push (test)" with `openid profile email offline_access accounting.invoices.read accounting.payments accounting.settings.read`, and connected account `ca_wZr0-e3Mcng5` made in Composio's dashboard on the Demo Company. Push still off: the connection isn't known to NoChase and `ACCOUNTING_PUSH_ENABLED` isn't set. **Also found:** Composio refuses the route when `user_id` isn't the connection's owner (`ExternalProxy_UserIdMismatch`, 400, before Xero is called). The dashboard saved this connection under its own made-up user id (`pg-test-…`), so E7 used that; NoChase's own push sign-in creates the connection under the business id, which the writer sends |
-| E8 | **Same key, same answer** (after D79, Demo Company) | A real partial payment sent twice with one key | One `PaymentID`, returned twice; one payment in Xero |
+| E8 | **Same key, same answer** (after D79, Demo Company) | A real partial payment sent twice with one key | One `PaymentID`, returned twice; one payment in Xero. **✅ PASS 2026-12-14** (Nasreen's go-ahead, Demo Company only). Full record: §3a below |
 | E9 | **Fallback check** | Composio support or docs: does Composio ever retry a **tool** call (`XERO_CREATE_PAYMENT`) by itself? | A written answer. If "yes" or unknown, the fallback path is not used for writes |
 
+
+### 3a. E8 run record (2026-12-14, TEST project, Xero Demo Company (Global))
+
+**Approval (Nasreen, 2026-12-14):** E8 in the Demo Company only: 1.00 on INV-0012 after checking it is open with enough balance, the same Idempotency-Key for both requests, then delete the test payment and confirm the balance is restored. `ACCOUNTING_PUSH_ENABLED` stays off.
+
+**How:** `scripts/m12-e8-idempotency.mjs` (commit b49b94a). It isn't part of the app, and it sends through Composio's raw-request route, as the push writer does. Fixed in the script, never taken from the command line:
+- the organisation must be a "Demo Company";
+- the invoice is INV-0012 and the amount 1.00;
+- the reference starts "NoChase E8".
+
+It refuses to run if the invoice isn't AUTHORISED, has less than 1.00 due, or already has an E8 payment. Connection: `ca_wZr0-e3Mcng5` (write auth config "Xero push (test)", Composio user `pg-test-…`). Nasreen ran it with the key in her own terminal; Claude read the output and checked NoChase read-only.
+
+| Step | Time (UTC) | Evidence | Result |
+|---|---|---|---|
+| Baseline, Xero (`check`) | 13:51:37 | Demo Company (Global); INV-0012 AUTHORISED, USD total 216.50, paid 0.00, due 216.50; 0 E8 payments | Open, enough balance |
+| Baseline, NoChase | 13:48 | INV-0012 open, balance 216.50, no payments | Same as Xero |
+| Run: request 1 | 13:51:46 | Idempotency-Key `nochase-e8-20261214135146253-5a8de3b7`; bank account "Business Bank Account (090)"; Xero 200, PaymentID `dbb12b1e-27c4-4f27-a105-767f4b569055` | Payment created |
+| Run: request 2, same key and body | 13:51:47 | Xero 200, PaymentID `dbb12b1e-27c4-4f27-a105-767f4b569055` | **Same PaymentID** |
+| After the run, Xero | 13:51:49 | INV-0012 paid 1.00, due 215.50; payments on INV-0012 with reference "NoChase E8": **exactly 1** (`dbb12b1e…`, 1.00) | **No duplicate.** Due fell by exactly 1.00 |
+| Accidental third run | 13:52:10 | Script stopped: "An E8 payment already exists … Nothing was sent." Xero still shows one E8 payment | Guard works |
+| NoChase sync | 14:43:02 | Run `manual`, ok, 1 payment recorded, 0 problems; audit `recorded` payment 1.00 source sync | **NoChase balance 215.50** (down 1.00) |
+| Cleanup: delete in Xero (`delete`) | 14:50:18 | `POST /Payments/dbb12b1e…` Status DELETED: Xero 200, DELETED; INV-0012 paid 0.00, due 216.50; 0 E8 payments left | **Xero balance restored** |
+| NoChase sync after cleanup | 14:55:04 | Run ok, 1 entry, 0 problems; audit `recorded` **reversal** 1.00 (source sync) and `hold_added` "reopened, needs review" | **NoChase balance 216.50** (`invoice_balances`; entries: payment 1.00, reversal 1.00) |
+| Push still off | 14:58 | TEST function secrets have no `ACCOUNTING_PUSH_ENABLED` or `COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID`; SVT Logistics `push_enabled` false, `push_status` none, no push connection | Off |
+
+**Verdict: E8 PASS.**
+- The same Idempotency-Key gave the same PaymentID twice, and Xero holds exactly one payment.
+- NoChase's sync picked it up, and the balance fell by 1.00.
+- After the delete, Xero and NoChase are both back at 216.50.
+
+**Left behind, by design:**
+- INV-0012 has a "reopened, needs review" hold: the sync adds it whenever the books show less paid than before, and it pauses reminders for that invoice. Nasreen can release it on the invoice page; it is Demo Company data.
+- The deleted payment stays in Xero's history as DELETED.
+- NoChase keeps the payment and reversal pair, which is its audit trail.
+
+**Errors and set-up problems on the way:** none in the tested behaviour.
+1. **The first "Sync now" didn't reach the test server.** Another session (milestone 13) had started its own web preview on port 5173. It ran from the main checkout with no `apps/web/.env.local`, so it pointed at the local API (`127.0.0.1:8787`), which has no Xero settings. Fixed: Nasreen stopped it and started `npm run dev:web` in `D:\NoChase`. The test function's CORS allows only port 5173, so only one web app can use it at a time.
+2. **The first `delete` attempt ran without the key.** The desktop app's Run button opened a new terminal tab for each command, and a new tab doesn't inherit `COMPOSIO_API_KEY`; the script refused with nothing sent. Fixed: all commands pasted into one tab.
+
+**Still open for the route decision:** E1 (whether the legacy route has an end date) and E9 (whether Composio ever retries by itself) wait for Composio support's answer. The route is approved for push only after those, as a separate decision.
 ---
 
 ## 4. Duplicate-payment protection: review result
