@@ -184,6 +184,44 @@ It refuses to run if the invoice isn't AUTHORISED, has less than 1.00 due, or al
 2. **The first `delete` attempt ran without the key.** The desktop app's Run button opened a new terminal tab for each command, and a new tab doesn't inherit `COMPOSIO_API_KEY`; the script refused with nothing sent. Fixed: all commands pasted into one tab.
 
 **Route approved 2026-12-15 with these as accepted risks (see §3):** E1 (whether the legacy route has an end date) and E9 (whether Composio ever retries by itself) wait for Composio support's answer. The route is approved for push only after those, as a separate decision.
+
+### 3b. M12-L01 run record: push through NoChase (2026-12-15 IST / 14 Dec UTC, TEST project, Demo Company (Global))
+
+**Set-up:**
+- Push is on for TEST only (`ACCOUNTING_PUSH_ENABLED=true`, write auth config "Xero push (test)").
+- The web app runs from this branch on port 5173.
+- SVT Logistics: push access set up (its own connection), bank account "Business Bank Account" (USD), pushing switched on by Nasreen (Admin). V12-A21 (CORS refused PUT) was fixed on the way (§3, deploy notes).
+
+| Step | Time (UTC) | Evidence | Result |
+|---|---|---|---|
+| Record 1.00 on INV-0027 in NoChase | 19:49 | Payment, source manual, paid on 2026-12-15; NoChase balance 396.00 → 395.00 | Recorded |
+| Prepare for approval | 19:50:00 | Push attempts: `check` 200 ok, `lookup` 200 ok (invoice read, no matching payment in Xero) | Waiting for approval |
+| Approve and send | 19:51:03 | `check` 200 ok, `lookup` 200 ok, `send` 200 ok, with the Idempotency-Key; push item `sent`, `sends` = 1, Xero PaymentID `19911081-f4f4-45a5-b78b-5c09351c54c9`; Xero limits left 57/min, 971/day | **Sent once** |
+| Seen in Xero (Nasreen's screenshot) | — | Transaction `19911081-f4f4-45a5-b78b-5c09351c54c9`: Payment, reference **NoChase P-VA6UGHVG**, INV-0027 Marine Systems, 1.00 of 396.00, Business Bank Account 090, date 15 Dec 2026; history "Created by System Generated", 1 entry. Exactly one 1.00 payment on INV-0027 | **One payment, with the marker** |
+| Pull after the push | 19:55:19 | Sync ok, 0 payments recorded, 0 problems; INV-0027 still 395.00 with one entry | **Not counted twice** (the marker and the push record are recognised) |
+| Same approval again | — | "Payments that can be pushed" no longer offers it; the push item is `sent` (an approval can't be re-sent) | **No second payment** |
+| Removed in Xero (Nasreen: Options → Remove and Redo) | ~20:03 | Xero INV-0027 due 396.00 again | Removed |
+| Pull after the removal | 20:04:11 | Sync **partial**, 1 problem on INV-0027: "NoChase has payments recorded that Xero doesn't show yet; check they're entered there"; no reversal; NoChase still 395.00 | **As designed** (see below) |
+| Tidy-up in NoChase | 20:06 | Nasreen recorded a reversal of 1.00 (manual, "payment bounced") on INV-0027; not pushed (reversals never are); still one push item | NoChase 396.00 |
+| Pull after the tidy-up | 20:06:47 | Sync ok, 0 problems | **Xero and NoChase both 396.00** |
+
+**Verdict: M12-L01 PASS.**
+- One approval gave exactly one payment in Xero, with NoChase's marker.
+- The pull didn't count it twice.
+- Removing it in Xero made NoChase flag the difference for a person instead of guessing.
+- The cleanup left Xero and NoChase equal.
+
+**Correction to the plan's expectation:** `milestone.md` said "delete it in Xero; pull: reversal recorded". That holds only for payments the **sync** brought in (as INV-0012 showed in E8). A pushed payment was recorded by a **person** in NoChase, and a sync never takes back a person's entry (M11 rule): it lists the difference instead. The row is corrected in `milestone.md`.
+
+**Findings for later (not fixed):**
+- **V12-F1, product decision:** after a pushed payment is removed in Xero, the Pushes list still says "In Xero". NoChase doesn't re-check a push after it's sent; the sync's problem list is the only signal. Options: mark the push "removed in Xero" when a pull no longer finds its PaymentID, or leave as is. For Razeen.
+- **V12-F2, minor:** the two calls made when preparing (19:50) stored no Xero limit counts, while the send-time calls did. To check whether the prepare path reads the headers.
+- **V12-F3, display, pre-existing (M11):** the Xero invoice list shows a voided invoice (INV-0017) with "Owing 21.70". It should show nothing owing.
+
+**State left on TEST:**
+- push is still **on** for SVT Logistics, with the write connection kept for further tests; switch it off with "Switch pushing off", or remove `ACCOUNTING_PUSH_ENABLED`, when no longer needed;
+- the Composio dashboard connection `ca_wZr0-e3Mcng5` (E7/E8) can be deleted;
+- INV-0012 still has the "reopened, needs review" hold from E8.
 ---
 
 ## 4. Duplicate-payment protection: review result

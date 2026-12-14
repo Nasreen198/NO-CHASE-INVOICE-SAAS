@@ -356,7 +356,7 @@ Automated tests run against the **TEST** Supabase project with Xero as a stand-i
 | M12-R00 | **Write-back lock while D79 is open** (`m12-readonly-guard.test.ts`, added 2026-12-09) | Every accounting tool in `apps/api/src` is in `READ_TOOLS`; no Composio proxy or direct Xero calls; no push route, job or switch; no web call to a push endpoint. Changed only in the same commit as approved push code |
 | M12-R01 | **Regression: existing pull sync** | `m11.test.ts` 13/13, `m11-xero.test.ts` 3/3, `m11-readers.test.ts` 8/8 unchanged; the whole API suite and web 37/37 pass |
 | M12-R02 | **Regression: pull with push data present** | A pull after pushes records no duplicate payments; V11-A2 gap disappears only for pushed invoices; the problems list is unchanged otherwise |
-| M12-L01 | **Live, Demo Company** (after M11-T11 passes) | Connect with write scopes; push a partial payment; see it in Xero with the marker; pull: balances match; repeat the same approval: no second payment; delete it in Xero; pull: reversal recorded |
+| M12-L01 | **Live, Demo Company** (after M11-T11 passes) | Connect with write scopes; push a partial payment; see it in Xero with the marker; pull: balances match; repeat the same approval: no second payment; delete it in Xero; pull: the difference is listed for a person (a person's payment is never taken back by a sync; corrected 2026-12-15 after the live run) |
 | M12-W01 | **Web** | Sync Centre at 1440, 1100 and 375 px; keyboard and screen reader (a11y tests as `a11y.test.tsx`); approve dialog focus; empty, loading and error states |
 
 ---

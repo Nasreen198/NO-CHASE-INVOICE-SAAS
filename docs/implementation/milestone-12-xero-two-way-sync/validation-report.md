@@ -39,7 +39,7 @@ Claude Code, under Prompt 2 (`docs/prompts/02-nochase-milestone-audit-prompt.md`
 | D79 #11 | Two switches; either stops all sending at once | ✅ | T14; V12-A02 (mid-run) |
 | D79 #12 | Every call recorded; Activity log | ✅ | attempts table; "Calls to Xero" list; `push_*` audit actions |
 | D79 #13 | Rate limits and daily cap | ✅ | T08; cap per send (V12-A17) |
-| D79 #14 | Demo Company before any real organisation | ⏳ | M12-L01 not run (waits on Nasreen) |
+| D79 #14 | Demo Company before any real organisation | ✅ (Demo Company part) | M12-L01 PASS on the Demo Company, 2026-12-15 (`next-steps.md` §3b). A real organisation still needs Razeen's approval |
 | Plan §4.4 | NoChase side re-checked before sending (not reversed, not void, still linked) | ✅ (added in the audit) | V12-A03 |
 | Plan §7 | Writer tested with a stand-in `fetch` | ✅ (added in the audit) | `m12-writer.test.ts` |
 
@@ -252,6 +252,25 @@ V12-A01, A02, A03, A05–A14 and A17, and all of V12-W01–W15. V12-A04 and A19 
 D79 → plan `milestone.md` §4 → `accounting-push.ts`, `routes-m12.ts`, `accounting-sync.ts`, two migrations → `m12.test.ts` (T01–T24 and V12-A01–A11), `m12-writer.test.ts`, `m12-readonly-guard.test.ts`, web M12-W01 → results above → this gate.
 
 The chain is complete except for D79 #14 (the live run), which is pending.
+
+## Addendum, 2026-12-15: live results after the gate
+
+These come after the audit. They don't change the Green-Gate status below, which stays the audit's single verdict until the next audit.
+
+| Item | Result | Where |
+|---|---|---|
+| M11-T11, live pull on the Demo Company | **PASS** (9 invoices to the cent; payments, due date, void; daily runs 11–14 Dec) | `milestone-11-accounting-sync/test.md` |
+| E2–E8, Composio raw-request route | **PASS**: answer shape `{ data, status, headers }`; no silent default organisation; Xero's limits come back; one attempt per call; the Idempotency-Key reaches Xero; one key gives one payment | `next-steps.md` §3, §3a |
+| E1, E9 | Not confirmed by Composio; **accepted as known risks** by Nasreen when approving the route (2026-12-15) | `next-steps.md` §3 |
+| V12-A04, the writer reading the real answer | **Settled**: the writer now reads the documented shape first (ed8f400), with tests | — |
+| M12-L01, push through NoChase | **PASS**: one approval, one Xero payment with the marker, not counted twice; removal is listed for a person; Xero and NoChase equal after the cleanup | `next-steps.md` §3b |
+| V12-A20, DELETE on the Edge server | Found live (Disconnect failed); **fixed** (c8e8a37), test added | — |
+| V12-A21, CORS refused PUT | Found live (Choose bank account failed); **fixed** (1d7739a), test added | — |
+| V12-F1, the Pushes list says "In Xero" after removal in Xero | Open, for Razeen | `next-steps.md` §3b |
+| V12-F2, prepare calls store no limit counts | Open, minor | `next-steps.md` §3b |
+| V12-F3, a void invoice shows "Owing" in the Xero list | Open, minor, pre-existing (M11) | `next-steps.md` §3b |
+
+Push is on for the TEST project only, for testing. No real organisation, and the demo project isn't touched.
 
 ## Final Green-Gate Status
 🟡 **MILESTONE CONDITIONALLY VERIFIED.** Only non-blocking issues remain, and none of them affects the next milestone, because push stays switched off. Switching push on is a separate step. It needs M11-T11, M12-L01 and evidence E3–E6. D79 is approved by Razeen (2026-12-10).
