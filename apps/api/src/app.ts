@@ -168,7 +168,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Plugins are awaited BEFORE routes are declared, so per-route rate limits attach (finding V1-04).
   // DELETE is used by the web app (disconnect the mailbox or accounting tool, remove a service, discard a draft
   // invoice): without it the browser's preflight refuses those calls (security review 2026-12, S-02).
-  await app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PATCH", "DELETE"] });
+  // PUT: the push settings (M12, PUT /accounting/push/settings); missing, the browser refused "Choose bank account"
+  // on the TEST project (V12-A21, 2026-12-15). edge-delete.test.ts checks every route's method is listed here.
+  await app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"] });
   await app.register(rateLimit, {
     global: true,
     max: deps.rateLimitPerMinute ?? 300,
