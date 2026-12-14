@@ -117,6 +117,13 @@ Nasreen approves the route only after the evidence below. Reads (E1–E6) are al
 - E7 creates nothing. E8 creates one real payment in the Demo Company, so it waits for Nasreen's separate go-ahead;
 - the route is approved for push only after E7–E9, as a separate decision.
 
+**Route decision, 2026-12-15 (Nasreen):** "approve the route, e1 and e9 noted as risks". Composio's raw-request route (`POST /api/v3.1/tools/execute/proxy`) is **approved** for the push writer. Accepted on E2–E8 passing (§3, §3a). Two known risks are accepted, not resolved:
+- **E1, the route's lifespan:** no end date is announced in the docs, but Composio hasn't confirmed one. If the route is removed, push fails safe: "couldn't reach Xero", nothing written. NoChase would then move to `tool_router/session/{id}/proxy_execute`.
+- **E9, retries by Composio:** not documented, and Composio hasn't confirmed. Mitigated by the Idempotency-Key: E8 showed Xero keeps one payment for one key. Composio's logs showed one attempt per call, even after Xero refused (E6).
+- The support email (to support@composio.dev, drafted for Nasreen) is still worth sending; answers are recorded here when they come.
+
+**Not decided by this:** push stays **off** until Nasreen sets `COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID` and `ACCOUNTING_PUSH_ENABLED=true` on the TEST project for M12-L01. Any real organisation also needs M12-L01 passed, the Green Gate updated and Razeen's approval (D79 #14).
+
 | # | Evidence | How it's gathered | Accept when |
 |---|---|---|---|
 | E1 | **Which form, and how long it lasts** | Composio docs and changelog; ask Composio support whether the legacy form has an end date | One form chosen, with no announced removal within 12 months, or the session form is used. **2026-12-10, docs only:** the endpoint page (`reference/api-reference/tools/postToolsExecuteProxy`, API v3.1) shows no deprecation or removal text; the key-permissions page labels the group "Proxy execute (Legacy)", the only place the word appears. Composio's changelog page answered 404, so it wasn't read. The endpoint page documents the answer as `data`, `status` ("the HTTP status code returned from the proxied API") and `headers`; it doesn't say whether Xero's 4xx comes back inside a 200. Retries aren't documented. Still open: ask Composio support about an end date |
@@ -168,7 +175,7 @@ It refuses to run if the invoice isn't AUTHORISED, has less than 1.00 due, or al
 1. **The first "Sync now" didn't reach the test server.** Another session (milestone 13) had started its own web preview on port 5173. It ran from the main checkout with no `apps/web/.env.local`, so it pointed at the local API (`127.0.0.1:8787`), which has no Xero settings. Fixed: Nasreen stopped it and started `npm run dev:web` in `D:\NoChase`. The test function's CORS allows only port 5173, so only one web app can use it at a time.
 2. **The first `delete` attempt ran without the key.** The desktop app's Run button opened a new terminal tab for each command, and a new tab doesn't inherit `COMPOSIO_API_KEY`; the script refused with nothing sent. Fixed: all commands pasted into one tab.
 
-**Still open for the route decision:** E1 (whether the legacy route has an end date) and E9 (whether Composio ever retries by itself) wait for Composio support's answer. The route is approved for push only after those, as a separate decision.
+**Route approved 2026-12-15 with these as accepted risks (see §3):** E1 (whether the legacy route has an end date) and E9 (whether Composio ever retries by itself) wait for Composio support's answer. The route is approved for push only after those, as a separate decision.
 ---
 
 ## 4. Duplicate-payment protection: review result
