@@ -20,6 +20,8 @@ import { registerAi } from "./routes-ai.js";
 import { registerM9 } from "./routes-m9.js";
 import { registerM10 } from "./routes-m10.js";
 import { registerM11 } from "./routes-m11.js";
+import { NO_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
+import { registerM13 } from "./routes-whatsapp.js";
 import { registerPromises } from "./routes-promises.js";
 import type { AccountingConfig } from "./accounting.js";
 import { makeAccountingSyncJob } from "./accounting-sync.js";
@@ -63,6 +65,8 @@ export interface AppDeps {
   email?: EmailConfig;
   /** M7: AI help (OpenRouter); off when not configured */
   ai?: AiConfig;
+  /** M13 (D79): WhatsApp through Meta's Cloud API; off (no provider, no secrets) without its settings. */
+  whatsapp?: WhatsAppConfig;
   /** M10 (D67): the business mailbox through Composio; off without its settings. */
   mail?: MailConfig;
   /** M11 (D69): the accounting tool through Composio (read only); off without its settings. */
@@ -411,12 +415,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerPayments(app, { asUser, requireRole }); // GET /payments: the payments list, read-only (Phase 2 B2)
 
   // ---- Milestone 5: approval, final re-check, email sending ----
-  registerM5(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 } });
+  registerM5(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 }, whatsapp: deps.whatsapp });
   // ---- Milestone 6: replies, daily job, tasks, audit log, team, dashboard activity, staff health ----
   registerM6(app, { asUser, requireRole });
   registerM7(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } });
   registerAi(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } }); // AI invoice draft: suggestions only
   registerM9(app, { asUser, requireRole });
+  // M13: WhatsApp. Shares ONE daily limit with email.
+  registerM13(app, { asUser, requireRole, db: deps.db, whatsapp: deps.whatsapp ?? NO_WHATSAPP, dailyLimit: deps.email?.dailyLimit ?? 100 });
   registerM10(app, { asUser, requireRole, mail: deps.mail ?? { provider: null, webhookSecret: null, appUrl: null }, db: deps.db });
   const accounting = deps.accounting ?? { adapters: {}, appUrl: null };
   registerM11(app, { asUser, requireRole, accounting });

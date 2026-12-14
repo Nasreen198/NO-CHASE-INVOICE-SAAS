@@ -222,6 +222,7 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
            join public.businesses b on b.id = r.business_id
           where r.id = $1 and r.business_id = $2`, [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
+      if (rows[0]!.facts_snapshot.recipient?.channel === "whatsapp") throw new ApiError(409, "whatsapp_fixed_wording", "A WhatsApp reminder uses fixed wording; AI can't reword it.");
       if (!["draft", "blocked"].includes(rows[0]!.status)) throw new ApiError(409, "not_editable", "Only an open draft can be reworded.");
       return { ...rows[0]!, businessId: mm.businessId };
     });

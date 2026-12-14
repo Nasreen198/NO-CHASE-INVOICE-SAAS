@@ -26,10 +26,10 @@ export interface M3Helpers {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>".]+(\.[^\s@,;<>".]+)+$/;
-const HOLD_TYPES = ["manual", "claimed_paid", "missing_po", "awaiting_client_approval", "wrong_contact"] as const;
+const HOLD_TYPES = ["manual", "claimed_paid", "missing_po", "awaiting_client_approval", "wrong_contact", "customer_query"] as const;
 const HOLD_NAMES: Record<string, string> = {
   manual: "manual hold", claimed_paid: "client says paid", missing_po: "missing PO", awaiting_client_approval: "awaiting client approval",
-  wrong_contact: "wrong contact", reopened_needs_review: "reopened, needs review",
+  wrong_contact: "wrong contact", reopened_needs_review: "reopened, needs review", customer_query: "customer query",
 };
 const WRITE_LIMIT = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
 
@@ -166,7 +166,7 @@ export async function addHold(tx: Tx, mm: Membership, user: { id: string }, id: 
   const { rows } = await tx.query<{ id: string }>(
     `insert into public.holds (business_id, invoice_id, type, reason, until_date, created_by)
      values ($1, $2, $3, $4, $5, $6) returning id`, [mm.businessId, id, type, holdReason, until, user.id]);
-  const label = { manual: "manual hold", claimed_paid: "client says paid", missing_po: "missing PO", awaiting_client_approval: "awaiting client approval", wrong_contact: "wrong contact" }[type];
+  const label = { manual: "manual hold", claimed_paid: "client says paid", missing_po: "missing PO", awaiting_client_approval: "awaiting client approval", wrong_contact: "wrong contact", customer_query: "customer query" }[type];
   await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "hold", entityId: rows[0]!.id, action: "hold_added",
     after: { invoice_id: id, type, label, until, reason: holdReason }, reason: holdReason ?? undefined });
   await recheckDrafts(tx, mm.businessId, user.id, { invoiceIds: [id] });
@@ -240,6 +240,27 @@ export async function optOutContact(tx: Tx, mm: Membership, user: { id: string }
   return { contact_id: id, opted_out: true, changed: true };
 }
 
+/** Releases a hold (the invoice page and the WhatsApp review actions share this): a claim only after its check date, with a note. */
+export async function releaseHold(tx: Tx, mm: Membership, user: { id: string }, id: string, note: string | undefined): Promise<Record<string, unknown>> {
+  const { rows } = await tx.query<{ invoice_id: string; type: string; until: string | null; released: boolean }>(
+    `select invoice_id, type::text, until_date::text as until, released_at is not null as released
+       from public.holds where id = $1 and business_id = $2 for update`, [id, mm.businessId]);
+  const hold = rows[0];
+  if (!hold) await notFoundLogged(tx, "hold_business", id, mm.businessId, user.id);
+  if (hold!.released) throw conflict("already_released", "This hold was already released.");
+  const ctx = await businessContext(tx, mm.businessId);
+  // FR-10 AC: a claim ends with a recorded payment, or by a person only after the check date.
+  if (hold!.type === "claimed_paid" && hold!.until && ctx.today < hold!.until) {
+    throw conflict("claim_check_pending", `The check date is ${hold!.until}. Record the payment if it arrived, or release the hold on or after that date.`);
+  }
+  if (hold!.type === "claimed_paid" && !note) throw bad("Say what you found (e.g. 'Client could not give a reference').", "note");
+  await tx.query("update public.holds set released_at = now(), released_by = $2, release_note = $3 where id = $1", [id, user.id, note ?? null]);
+  await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "hold", entityId: id, action: "hold_released",
+    after: { invoice_id: hold!.invoice_id, type: hold!.type, label: HOLD_NAMES[hold!.type] ?? hold!.type, note: note ?? null } });
+  await recheckDrafts(tx, mm.businessId, user.id, { invoiceIds: [hold!.invoice_id] });
+  return evaluationJson((await evaluateInvoices(tx, mm.businessId, [hold!.invoice_id], ctx)).get(hold!.invoice_id)!);
+}
+
 export function registerM3(app: FastifyInstance, h: M3Helpers) {
   const { asUser, requireRole } = h;
 
@@ -303,23 +324,7 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       const b = readBody(req, { note: "string" });
       const note = str(b.note);
       if (note && note.length > 300) throw bad("Note is longer than 300 characters.", "note");
-      const { rows } = await tx.query<{ invoice_id: string; type: string; until: string | null; released: boolean }>(
-        `select invoice_id, type::text, until_date::text as until, released_at is not null as released
-           from public.holds where id = $1 and business_id = $2 for update`, [id, mm.businessId]);
-      const hold = rows[0];
-      if (!hold) await notFoundLogged(tx, "hold_business", id, mm.businessId, user.id);
-      if (hold!.released) throw conflict("already_released", "This hold was already released.");
-      const ctx = await businessContext(tx, mm.businessId);
-      // FR-10 AC: a claim ends with a recorded payment, or by a person only after the check date.
-      if (hold!.type === "claimed_paid" && hold!.until && ctx.today < hold!.until) {
-        throw conflict("claim_check_pending", `The check date is ${hold!.until}. Record the payment if it arrived, or release the hold on or after that date.`);
-      }
-      if (hold!.type === "claimed_paid" && !note) throw bad("Say what you found (e.g. 'Client could not give a reference').", "note");
-      await tx.query("update public.holds set released_at = now(), released_by = $2, release_note = $3 where id = $1", [id, user.id, note ?? null]);
-      await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "hold", entityId: id, action: "hold_released",
-        after: { invoice_id: hold!.invoice_id, type: hold!.type, label: HOLD_NAMES[hold!.type] ?? hold!.type, note: note ?? null } });
-      await recheckDrafts(tx, mm.businessId, user.id, { invoiceIds: [hold!.invoice_id] });
-      return evaluationJson((await evaluateInvoices(tx, mm.businessId, [hold!.invoice_id], ctx)).get(hold!.invoice_id)!);
+      return releaseHold(tx, mm, user, id, note);
     }),
   );
 

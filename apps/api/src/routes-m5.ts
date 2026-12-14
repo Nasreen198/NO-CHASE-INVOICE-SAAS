@@ -7,6 +7,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Tx } from "./db.js";
 import { ApiError } from "./errors.js";
 import type { EmailConfig } from "./email.js";
+import { NO_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
 import { notFoundLogged } from "./routes-m2.js";
 import { approveReminder, completeSend, notNow, prepareSend, type SendPlan } from "./sending.js";
 import { businessContext } from "./status.js";
@@ -17,6 +18,8 @@ export interface M5Helpers {
   asUser: <T>(req: FastifyRequest, fn: (tx: Tx, user: { id: string }, m: Membership | null) => Promise<T>) => Promise<T>;
   requireRole: (m: Membership | null, roles: Role[]) => Membership;
   email: EmailConfig;
+  /** M13: WhatsApp; off (no provider) when not configured */
+  whatsapp?: WhatsAppConfig;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -40,6 +43,7 @@ function obj(req: FastifyRequest, allowed: string[]): Record<string, unknown> {
 
 export function registerM5(app: FastifyInstance, h: M5Helpers) {
   const { asUser, requireRole, email } = h;
+  const whatsapp = h.whatsapp ?? NO_WHATSAPP;
 
   // ---- approve one draft (FR-14) ----
   app.post("/reminders/:id/approve", WRITE, async (req) => {
@@ -108,14 +112,15 @@ export function registerM5(app: FastifyInstance, h: M5Helpers) {
       const mm = requireRole(m, ["admin", "member"]); // the role first, then the input (as in every route)
       id = idParam(req);
       obj(req, []);
-      const p = await prepareSend(tx, mm.businessId, user.id, id, email);
+      const p = await prepareSend(tx, mm.businessId, user.id, id, email, whatsapp);
       if (!p) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
       return p!;
     });
     if (plan.kind === "conflict") throw new ApiError(409, plan.code, plan.message, plan.newDraftId ? { new_draft_id: plan.newDraftId } : undefined);
     if (plan.kind !== "send") return { id, status: plan.status, message: plan.message };
     // The checks passed and the delivery row is saved: now (and only now) the provider is called.
-    const result = await email.provider!.send(plan.email);
+    // (prepareSend only returns a send plan when the matching provider exists)
+    const result = plan.channel === "whatsapp" ? await whatsapp.provider!.send(plan.whatsapp!) : await email.provider!.send(plan.email!);
     // Phase 3: recorded even if the sender's role changed meanwhile (the authorization happened in phase 1; V5-04).
     return asUser(req, async (tx) => completeSend(tx, id, plan, result));
   });

@@ -14,7 +14,7 @@ export interface RuleSettings {
 }
 export const DEFAULT_SETTINGS: RuleSettings = { graceDays: 3, minGapDays: 7, claimCheckDays: 5, freshnessDays: 3 };
 
-export type HoldType = "claimed_paid" | "manual" | "missing_po" | "awaiting_client_approval" | "wrong_contact" | "reopened_needs_review";
+export type HoldType = "claimed_paid" | "manual" | "missing_po" | "awaiting_client_approval" | "wrong_contact" | "reopened_needs_review" | "customer_query";
 
 export interface InvoiceFacts {
   /** false when the invoice belongs to another business (G11, checked first). */
@@ -96,15 +96,17 @@ export const DISPUTE_REASONS: Record<string, string> = {
 const HOLD_LABEL: Record<HoldType, string> = {
   claimed_paid: "client says paid", manual: "manual hold", missing_po: "missing PO",
   awaiting_client_approval: "awaiting client approval", wrong_contact: "wrong contact", reopened_needs_review: "reopened, needs review",
+  customer_query: "customer query",
 };
 /** Block reasons for G5, exactly as in reference_rules.py. */
 const HOLD_BLOCK: Partial<Record<HoldType, string>> = {
   missing_po: "Missing PO", awaiting_client_approval: "Awaiting client approval", wrong_contact: "Wrong contact",
-  reopened_needs_review: "Reopened: needs review",
+  reopened_needs_review: "Reopened: needs review", customer_query: "Customer query",
 };
 const HOLD_NEXT: Partial<Record<HoldType, string>> = {
   missing_po: "Ask for PO number", awaiting_client_approval: "Check with the client about approval",
   wrong_contact: "Update the billing contact", reopened_needs_review: "Check the bounced payment, then release the hold",
+  customer_query: "Answer the client's query, then resume follow-up",
 };
 const money = (m: bigint, f: InvoiceFacts) => `${f.currency} ${toDecimal(m, f.exponent)}`;
 
