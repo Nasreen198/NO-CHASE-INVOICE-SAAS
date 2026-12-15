@@ -87,7 +87,7 @@
 | Lock-in | Low: behind `EmailProvider`; Amazon SES later |
 
 ## WhatsApp (Meta Cloud API): built in M13, test mode only (D79, D81, D82)
-Replaces the Twilio and Kapso options (both kept only as a fallback idea). **Nothing has been sent to Meta**: every test uses the fake provider, and the Meta test message did not arrive because the business account is locked (error 131031).
+Replaces the Twilio and Kapso options (Twilio was not approved; **Kapso was dropped on 2026-12-16**, D79 point 5). **Nothing has been sent to Meta**: every test uses the fake provider, and the Meta test message did not arrive because the business account is locked (error 131031).
 | Item | Detail |
 |---|---|
 | Purpose | Send approved payment reminders to opted-in contacts; receive taps, replies, STOP and delivery status |

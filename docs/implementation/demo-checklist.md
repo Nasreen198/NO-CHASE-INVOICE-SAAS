@@ -26,5 +26,5 @@ Run through this before showing NoChase to anyone. About 10 minutes.
 - If you showed a real send: check exactly **one** email arrived in the test inbox.
 
 ## Not part of the demo
-- **WhatsApp:** not built yet (deferred; D50 Kapso waits for Razeen's OK).
+- **WhatsApp:** not on the demo yet. It is built in M13 (test mode only, fake provider, not deployed). Meta Cloud API only (D79); Kapso dropped 2026-12-16.
 - **Real clients, real money, real phone numbers:** never.
