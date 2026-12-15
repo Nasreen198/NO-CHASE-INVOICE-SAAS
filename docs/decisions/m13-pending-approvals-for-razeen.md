@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|
 | 1 | Automatic WhatsApp replies | **D82** / V13-01 | May fixed, predefined replies go out without a person approving each one? | **A**: yes, for the eight fixed texts, with an off-switch built | any live WhatsApp use |
 | 2 | One phone, several businesses | V13-02 (no D-number yet) | What happens to a typed reply and to STOP when the same number belongs to contacts in several businesses? | **STOP: opt out everywhere. Ordinary replies: route when clear, hold when not** | any real client is messaged |
-| 3 | Who pays Meta | **D79 (WhatsApp)** | Does NoChase pay Meta for every business, or does each business? | **B for production** (each business its own WhatsApp account); **A for the test and demo period only** | the pilot, and before Meta onboarding goes further |
+| 3 | Who pays Meta | **D79 (WhatsApp)** | Does NoChase pay Meta for every business, or does each business? | **B for production** (each business its own WhatsApp account); **A for the test and demo period only**. *Nasreen's direction, 2026-12-15: **A**, recovered through the subscription (see topic 3). Not yet Razeen's answer.* | the pilot, and before Meta onboarding goes further |
 | 4 | Migration order | V13-18 (no D-number yet) | In what order do the Xero and WhatsApp database changes reach the demo project? | **Xero's two files first, then WhatsApp's three**, applied together | the first demo deploy of either milestone |
 | 5 | A tap after STOP | V13-06 / V13-10 (no D-number yet) | Is the current behaviour acceptable? | **Needs a small change: keep the pause, make the item visible** | live use |
 
@@ -154,6 +154,16 @@ Part B below lists **eight smaller decisions** I found while reading the documen
 - **B. Each customer connects its own WhatsApp Business Account and number and pays Meta directly.** *This needs real architecture and integration changes; it is not a switch:* NoChase would have to be set up as a Meta Tech Provider (app review, business verification of NoChase); an Embedded Signup flow; **per-business WhatsApp credentials** stored securely (today there is one set); incoming messages routed by *which business's number received them* (today the receiving number is ignored); one approved reminder template **per business account**; settings, daily limits, the allowlist and the Settings tile reworked per business. I have **not** estimated the effort. It would also largely remove topic 2.
 - **C. Another approved arrangement** (for example a credit line with NoChase invoicing the businesses, which makes NoChase liable for their spend, or a hybrid: A for the pilot, B for general availability).
 
+### Nasreen's stated direction (2026-12-15). This is not Razeen's answer
+Nasreen said: "nochase will pay and collect from vendor through subscription". I read "vendor" as the businesses that use NoChase. That is **option A**: NoChase owns the one shared WhatsApp account, pays Meta, and recovers the cost through its subscription. It fits what is built today (one shared account). It **differs from D79 (WhatsApp) point 3** ("paid by each business"), so D79 needs Razeen's decision. A dated note is on the D79 row in `decisions.md`; point 3 itself is unchanged.
+
+**What option A still needs before Razeen can reasonably approve it:**
+1. **A subscription price that covers the cost.** The PRD says flat pricing, "no per-email charges" and "Price not decided". Meta charges per delivered message, so cost grows with use while a flat subscription does not. No cost estimate exists and I have not invented one.
+2. **Limits so one business cannot cost more than it pays.** Today there is one daily limit for the whole account. Per-business limits and a per-business count of messages sent are **not built** (the count could be read from the existing delivery records; the report and the caps would be new work). Meta's free allowance for replies (1,000 service messages a month per number, per Meta's page) is also shared by every business.
+3. **Meta's written confirmation** that one WhatsApp account may serve many unrelated businesses. Meta's pages I read do not say.
+4. **The WABA's payment method fixed** (error 141006), with the payment method that will carry these charges. Only Nasreen can do that.
+5. **Documents updated** once Razeen answers: D79 point 3 and `integration.md` line 105 ("paid by each business: founder approval before any pilot"). Topic 2 (shared phone numbers) **stays fully open**: with A, every business keeps sharing one number.
+
 ### My recommendation (separate from the choices)
 - **B as the production arrangement**, because it is what D79 (WhatsApp) already says, it is the model Meta's pages document for a vendor serving many businesses, NoChase carries no cost or credit liability, and it removes the shared-phone problem (topic 2).
 - **A only for the test and demo period**, with NoChase paying for a handful of test messages and **no customer pricing**, which is already how it is built. That needs the WABA's payment method fixed (error 141006), which only Nasreen can do. Check Meta's billing page first, because I could not confirm whether the test number needs a card.
@@ -161,7 +171,7 @@ Part B below lists **eight smaller decisions** I found while reading the documen
 - This is a recommendation about direction. Choosing B starts a new milestone's worth of planning; it should be planned and estimated before you commit to dates.
 
 ### Your answer
-**Choice:** ☐ A ☐ B ☐ C / Other: ______________________________
+**Choice:** ☐ A ☐ B ☐ C / Other: ______________________________ *(Nasreen's direction is A, recovered through the subscription; leave this blank unless Razeen answers)*
 **For the test / demo period only:** ☐ A (NoChase pays) ☐ Not yet
 **Conditions or changes:** ______________________________________________
 **Decision:** ☐ Approved ☐ Rejected ☐ Needs revision
@@ -272,7 +282,7 @@ Leave "Razeen's answer", "Approved / rejected / needs revision" and "Date" blank
 | **D82** / V13-01 | May the eight fixed replies be sent automatically (A), or must every customer-facing reply wait for approval (B)? | | ☐ ☐ ☐ | | **A:** build a per-business off-switch; record the approved wording; **B:** build a reply-approval queue and remove auto-send |
 | **V13-02, ordinary replies** | A route by a stated rule, hold only when ambiguous; B hold every shared-number message; C other | | ☐ ☐ ☐ | | **A/B:** a routing rule; **a platform-level review queue where no business sees another's client** |
 | **V13-02, STOP** | A opt out the number in every business; B hold an ambiguous STOP; C other | | ☐ ☐ ☐ | | **A:** a phone-level suppression record checked at opt-in and at send; a test with one phone in two businesses |
-| **D79 (WhatsApp)**, fees | A NoChase owns the shared WABA and pays; B each business its own account; C other. Test/demo period only: NoChase pays? | | ☐ ☐ ☐ | | **A:** a customer pricing / recovery model (none exists) and Meta's written confirmation; **B:** a Tech Provider set-up, Embedded Signup, per-business credentials and routing by receiving number; **both:** Nasreen fixes the WABA payment method (error 141006) |
+| **D79 (WhatsApp)**, fees | A NoChase owns the shared WABA and pays; B each business its own account; C other. Test/demo period only: NoChase pays? *(Nasreen's direction, 2026-12-15: A, recovered through the subscription. Not an approval.)* | | ☐ ☐ ☐ | | **A:** a customer pricing / recovery model (none exists) and Meta's written confirmation; **B:** a Tech Provider set-up, Embedded Signup, per-business credentials and routing by receiving number; **both:** Nasreen fixes the WABA payment method (error 141006) |
 | **V13-18** | Migration order O1, O2 or O3; may Xero's migrations reach demo before its live proof? | | ☐ ☐ ☐ | | Merge or order the branches; resolve five text conflicts; read the demo project's migration table; apply in the approved order, with the code |
 | **V13-06 / V13-10** | Tap after STOP: A as is, B show and no pause, C show and keep the pause, D ignore; and the general hidden-item case | | ☐ ☐ ☐ | | **B/C/D:** a small change in the reply flow and the Replies list, with tests |
 | **D79 (WhatsApp)**, route | Approve the Meta Cloud API route (B1) | | ☐ ☐ ☐ | | Record the outcome in `decisions.md`; D50 and D55 are superseded when approved |
