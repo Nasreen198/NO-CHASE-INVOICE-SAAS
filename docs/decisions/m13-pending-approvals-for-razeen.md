@@ -294,7 +294,7 @@ Leave "Razeen's answer", "Approved / rejected / needs revision" and "Date" blank
 - Meta: fix the WABA payment method (error 141006), start business verification, and subscribe the app to the `messages` webhook after the WhatsApp API is deployed to the test project and its secrets are set. The credentials are entered by Nasreen only.
 - Read the demo project's real migration table (read-only) before any order is approved, and check PR #14's current state.
 - Resolve the five text conflicts and the D79 numbering when the two branches meet.
-- The small `m13` test-helper change that stops the daily-check test from hitting a rate limit (M13-33).
+- ~~The small `m13` test-helper change that stops the daily-check test from hitting a rate limit (M13-33).~~ Done 2026-12-15.
 - Anything that follows from Razeen's answers (the right-hand column of the register).
 
 ---

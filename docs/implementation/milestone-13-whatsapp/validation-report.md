@@ -203,7 +203,7 @@ All changes are in the working tree, **uncommitted**. The one new migration was 
 | `m13-fixes-unit` (new) | 10/10 |
 | `m13-fixes` (new) | 9/9 on the second run. The first run was 7/9: two tests hit `ECONNRESET` while the laptop was in standby (20:30:57 to 20:39:22, from the Windows power log); the seven that ran outside it passed |
 | `m13-unit` | 15/15 |
-| `m13` | 19/19 on the re-run. The first run was 18/19: test 2B got `429` from `/jobs/daily/run` (that route allows 5 calls a minute and the test helper `dailyUntilDraft` retries every 5 s while a previous batch runs). Not caused by the fixes (the jobs route is untouched); **the helper is unchanged** and is still flaky on a slow day (M13-33) |
+| `m13` | 19/19 on the re-run. The first run was 18/19: test 2B got `429` from `/jobs/daily/run` (that route allows 5 calls a minute and the test helper `dailyUntilDraft` retries every 5 s while a previous batch runs). Not caused by the fixes (the jobs route is untouched); **the helper was then fixed, with Nasreen's yes, on 2026-12-15 (M13-33): it now waits on 409 and on 429**. `m13` passed 19/19 with the new helper; two earlier runs with it were lost to computer sleep |
 | `m13-edge` | 29/29 |
 | `m5` (email send path, `complete_delivery`) | 27/27 |
 | `m12` (approved-reminder pause) | 19/19 |
@@ -217,7 +217,7 @@ All changes are in the working tree, **uncommitted**. The one new migration was 
 - **V13-01 / D82:** awaiting Razeen. Not implemented, not decided, no off-switch built.
 - **V13-02 (shared phone):** awaiting Razeen, untouched. Note the V13-06 fix checks the *routed* contact only, so it does not change the shared-phone behaviour.
 - Not in the approved list, unchanged: V13-04, V13-07, V13-09, V13-10, V13-12 to V13-18, V13-20 to V13-23, V13-25 to V13-27, V13-29 and V13-30, and the dead-letter half of V13-08. (V13-19, V13-24 and V13-28 are done above.) V13-18 (migration order against the Xero branch) needs Nasreen's decision before any demo deploy; the new migration `20261214000300` is one more file in that ordering question.
-- **New:** M13-33 (the `m13` test helper flake above). Meta's Health Status output (2026-12-15) is recorded in `issues.md` M13-18.
+- **Done since:** M13-33 (the `m13` test helper now waits on 429). Meta's Health Status output (2026-12-15) is recorded in `issues.md` M13-18.
 
 ## Remaining Issues
 All of the above. Suggested order is in the Gate decision section.

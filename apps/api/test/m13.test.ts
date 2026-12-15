@@ -132,13 +132,17 @@ const lastText = () => { const m = fakeWa.sent[fakeWa.sent.length - 1] as J; ret
  * (A previous run's queued batch may still be running in the background: the check then answers "already running"; wait and retry.)
  */
 const daily = async () => {
-  for (let k = 0; k < 6; k++) {
+  // This route allows 5 calls a minute (routes-m6.ts), so waiting is part of the job. 409 = a previous batch is still running;
+  // 429 = our own retries used up the minute's allowance (M13-33). Both mean "try again later", never a product failure.
+  // The waits are long enough to stay under 5 calls a minute, and the loop is bounded by time, not by a count of tries.
+  const until = Date.now() + 150_000;
+  while (Date.now() < until) {
     const r = await call(admin, "POST", "/jobs/daily/run", {});
     if (r.statusCode === 200) return;
-    if (r.statusCode !== 409) expect(r.statusCode, r.body).toBe(200);
-    await new Promise((res) => setTimeout(res, 5000));
+    if (r.statusCode !== 409 && r.statusCode !== 429) expect(r.statusCode, r.body).toBe(200);
+    await new Promise((res) => setTimeout(res, r.statusCode === 429 ? 20_000 : 15_000));
   }
-  throw new Error("the daily check kept answering 'already running'");
+  throw new Error("the daily check kept answering 'already running' or 'too many requests'");
 };
 const openDraft = async (name: string) =>
   (await owner.query("select id, channel::text, status::text from reminders where business_id = $1 and customer_id = $2 and status in ('draft','blocked') order by created_at desc limit 1", [biz, await cid(name)])).rows[0] as J | undefined;
