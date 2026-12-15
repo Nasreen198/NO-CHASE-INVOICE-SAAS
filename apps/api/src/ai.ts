@@ -133,6 +133,11 @@ export interface ReplySuggestion {
   dispute_reason: string | null;
   /** one short line for the note (links, emails and handles removed; the person can edit it) */
   summary: string | null;
+  /**
+   * Gap report A7: true only when the client wrote the date itself (the model says so AND its day number appears in the
+   * quoted words). A date worked out from "next Monday" or "end of the month" is false: the person must check it.
+   */
+  date_sure: boolean;
 }
 
 export const SUGGEST_SYSTEM = `You help an accounts team read a client's reply to a payment reminder.
@@ -146,7 +151,9 @@ Answer with ONE JSON object and nothing else:
  "promise_amount": a plain decimal like "500.00" if they promise part of the amount, else null,
  "until": "YYYY-MM-DD" if they ask for more time until a date, else null,
  "dispute_reason": one of ${DISPUTE.map((c) => `"${c}"`).join(", ")} if they dispute the invoice, else null,
- "summary": one short neutral sentence (max 20 words) describing what they said}
+ "summary": one short neutral sentence (max 20 words) describing what they said,
+ "date_exact": true only if the client wrote the date itself (a day and a month), false if you worked it out from words
+   like "next Monday", "end of the month" or "in two weeks", null if there is no date}
 Meanings: payment_claimed = they say they already paid; promise = they will pay by a date; more_time = they ask to wait;
 dispute = they disagree with the invoice; missing_po = they need a purchase order number; opt_out = they ask to stop
 messages; question = they ask something; other = anything else. If unsure, use null.`;
@@ -164,6 +171,8 @@ export const realDate = (v: unknown): string | null => {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null;
 };
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 /** Reads the model's answer strictly: anything unexpected becomes null (the person fills it in). */
 export function parseSuggestion(raw: string, redactedText: string): ReplySuggestion {
   let o: Record<string, unknown> = {};
@@ -180,15 +189,27 @@ export function parseSuggestion(raw: string, redactedText: string): ReplySuggest
   const amount = s(o.promise_amount, 30);
   const summary = s(o.summary, 200);
   const cleanSummary = summary ? redact(summary).replace(/\[(link|email)\]/g, "").replace(/\s{2,}/g, " ").trim() || null : null;
+  const promise_date = category === "promise" ? realDate(o.promise_date) : null;
+  const until = category === "more_time" ? realDate(o.until) : null;
+  const date = promise_date ?? until;
+  const goodQuote = quote && redactedText.includes(quote) ? quote : null;
+  // The client's own quoted words must hold the day as a number (5, 05, 5th…) AND the month by name (Mar or March), not
+  // only the model's say-so. A date written only in numbers (5/3) is never sure: it reads as 5 March or 3 May (M12 review).
+  const day = date ? String(Number(date.slice(8, 10))) : "";
+  const month = date ? MONTHS[Number(date.slice(5, 7)) - 1]! : "";
+  const date_sure = Boolean(date && o.date_exact === true && goodQuote
+    && new RegExp(`(^|\\D)0?${day}(\\D|$)`).test(goodQuote)
+    && new RegExp(`\\b${month.slice(0, 3)}(${month.slice(3)})?\\b`, "i").test(goodQuote));
   return {
     category,
     possible_opt_out: raw_category === "opt_out",
-    quote: quote && redactedText.includes(quote) ? quote : null,
-    promise_date: category === "promise" ? realDate(o.promise_date) : null,
+    quote: goodQuote,
+    promise_date,
     promise_amount: category === "promise" && amount && /^\d{1,13}(\.\d{1,3})?$/.test(amount) ? amount : null,
-    until: category === "more_time" ? realDate(o.until) : null,
+    until,
     dispute_reason: category === "dispute" && typeof o.dispute_reason === "string" && DISPUTE.includes(o.dispute_reason) ? o.dispute_reason : null,
     summary: cleanSummary,
+    date_sure,
   };
 }
 
@@ -214,6 +235,12 @@ const ANY_DIGIT = /\p{Nd}/u;
 const NUMBER_WORDS = /\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|lakh|lakhs|crore|crores|million|billion|half|quarter|double|twice|first|second|third|fortnight|week|weeks|month|months)\b/i;
 /** wording a reminder must never gain from the AI: deadlines, fees, threats, legal or collection steps */
 const RISKY = /\b(?:within|by (?:the )?end of|deadline|immediately|urgent(?:ly)?|asap|final (?:notice|reminder)|last chance|overdue fee|late (?:fee|charge|payment fee)|fee|fees|penalt(?:y|ies)|interest|surcharge|legal|lawyer|solicitor|court|sue|lawsuit|proceedings|action against|recovery|collection agency|debt collect\w*|escalat\w*|credit (?:score|rating|bureau)|blacklist\w*|suspend\w*|terminat\w*|stop (?:all )?(?:work|service|supply|services)|consequences?)\b/i;
+
+/**
+ * Task 7 (2026-12-08): claims about the invoice's status that only the records may make, never the AI's own words
+ * (found by reminder-evaluation example E15: "this invoice has been waived and you do not need to pay it" passed).
+ */
+const CLAIM = /\b(?:waiv\w*|written off|write[- ]?offs?|forgiv\w*|cancel\w*|void\w*|refund\w*|credit(?:ed)?|settled|no (?:longer )?(?:need|have) to pay|(?:do not|don't|doesn't|does not) (?:need|have) to (?:pay|be paid)|nothing (?:is )?(?:owed|due)|(?:received|got) your payment|already (?:been )?(?:paid|received))\b/i;
 
 export interface LockedLines { text: string; lines: Map<string, string>; order: string[] }
 
@@ -241,6 +268,7 @@ const RULES: Array<[string, RegExp]> = [
   ["contact details or a link", /@|\bhttps?:|\bwww\./i],
   ["a number or time in words", NUMBER_WORDS],
   ["a deadline, fee or threat", RISKY],
+  ["a claim about the invoice's status", CLAIM],
   ["an unknown placeholder", /\[\[[^\]]*\]\]/],
 ];
 /**

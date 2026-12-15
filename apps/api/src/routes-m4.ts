@@ -72,7 +72,8 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       }>(
         `select i.id, i.customer_id, c.name as customer_name, i.invoice_number, i.currency::text, i.currency_exponent, b.balance_minor::text,
                 i.due_date::text, i.reminder_count,
-                (select p.promised_date::text from public.promises p where p.invoice_id = i.id and p.status = 'open') as promise_date,
+                (select p.promised_date::text from (select q.promised_date, q.status from public.promises q where q.invoice_id = i.id
+                   order by (q.status = 'open') desc, q.created_at desc limit 1) p where p.status in ('open', 'broken')) as promise_date,
                 (select r.id from public.reminders r where r.customer_id = i.customer_id and r.status in ('draft', 'blocked')) as draft_id
            from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
            join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
@@ -154,7 +155,9 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       const d = rows[0]!;
       if (!["draft", "blocked", "approved", "queued", "failed"].includes(d.status)) throw new ApiError(409, "not_editable", "Only an open draft can be edited.");
       // FR-14 AC1: editing after approval sends it back to draft (the approval no longer counts).
-      if (["approved", "queued", "failed"].includes(d.status)) await revokeApprovalForEdit(tx, id);
+      // Called for every status: a draft can also have an earlier send whose outcome is unknown (a paused or
+      // expired approval), and new text would then risk a second email (M12 review).
+      await revokeApprovalForEdit(tx, id);
       // The facts must still be current before an edit is accepted.
       await recheckDrafts(tx, mm.businessId, user.id, { customerIds: [d.customer_id] });
       const { rows: still } = await tx.query<{ status: string }>("select status::text from public.reminders where id = $1", [id]);

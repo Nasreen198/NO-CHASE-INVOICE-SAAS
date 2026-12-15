@@ -11,7 +11,8 @@
  * the nightly check (01:30 UTC) queue a job per business, and the daily-check tests then wait behind that queue.
  *
  * What goes (all older than the cut-off):
- *   - every business, with everything in it (its audit log rows first: they block the delete on purpose);
+ *   - every test business (all its members are @example.com test sign-ins), with everything in it (its audit log
+ *     rows first: they block the delete on purpose). A business with any other sign-in is kept;
  *   - queued jobs of those businesses;
  *   - test sign-ins (…@example.com) that no longer belong to any business.
  * Everything else stays, including any sign-in that is not an @example.com test address.
@@ -44,7 +45,12 @@ const c = new pg.Client({ connectionString: url });
 await c.connect();
 try {
   const cutoff = (await c.query("select now() - make_interval(hours => $1::int) as t", [hours])).rows[0].t;
-  const { rows: biz } = await c.query("select id from public.businesses where created_at < $1 order by created_at", [cutoff]);
+  // Only test businesses: one with any member whose sign-in is not an @example.com test address is kept (a person's own).
+  const { rows: biz } = await c.query(
+    `select b.id from public.businesses b where b.created_at < $1
+        and not exists (select 1 from public.memberships m join auth.users u on u.id = m.user_id
+                         where m.business_id = b.id and u.email not like '%@example.com')
+      order by b.created_at`, [cutoff]);
   const ids = biz.map((b) => b.id);
   const count = async (sql, p) => (await c.query(sql, p)).rows[0].n;
   const stats = {
@@ -52,7 +58,7 @@ try {
     invoices: await count("select count(*)::int n from public.invoices where business_id = any($1::uuid[])", [ids]),
     audit_rows: await count("select count(*)::int n from public.audit_events where business_id = any($1::uuid[])", [ids]),
     queued_jobs: await count("select count(*)::int n from pgmq.q_nochase_jobs where message->>'business_id' = any($1::text[])", [ids]),
-    businesses_kept: await count("select count(*)::int n from public.businesses where created_at >= $1", [cutoff]),
+    businesses_kept: await count("select count(*)::int n from public.businesses where not (id = any($1::uuid[]))", [ids]),
   };
   const userSql = `from auth.users u where u.email like '%@example.com' and u.created_at < $1
       and not exists (select 1 from public.memberships m where m.user_id = u.id and not (m.business_id = any($2::uuid[])))`;
@@ -68,6 +74,9 @@ try {
     const batch = ids.slice(i, i + 20);
     await c.query("begin");
     try {
+      // Lock the businesses first: a job running right now (the scheduled tick or a local API) could otherwise add an
+      // audit row between the two deletes below; with the lock its write waits, then finds the business gone.
+      await c.query("select id from public.businesses where id = any($1::uuid[]) order by id for update", [batch]);
       await c.query("delete from pgmq.q_nochase_jobs where message->>'business_id' = any($1::text[])", [batch]);
       await c.query("delete from public.audit_events where business_id = any($1::uuid[])", [batch]);
       await c.query("delete from public.businesses where id = any($1::uuid[])", [batch]);

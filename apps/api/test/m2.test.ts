@@ -460,6 +460,40 @@ describe("Milestone 2 audit fixes (V2-xx)", () => {
     expect([200, 409]).toContain(c.statusCode);
   });
 
+  it("V2-01b: a payment that commits while the import commit waits for the invoice lock is not missed (deterministic)", async () => {
+    // M12 audit: V2-01 above passed or failed depending on timing. This forces the order: the payment is written and the
+    // invoice row locked first, the import commit then waits for that lock, and only then does the payment commit.
+    await importOk(scratch, "invoices", `${INV_HEAD}\nAF-RACE2,Audit Fix Co,,,USD,100.00,,2026-11-01,,,open`);
+    const i = await invoiceByNumber(scratch, "AF-RACE2");
+    const p = await preview(scratch, "invoices", `${INV_HEAD}\nAF-RACE2,Audit Fix Co,,,USD,100.00,,2026-11-01,,,void`);
+    expect(p.json().can_commit).toBe(true); // no payment yet, so the preview allows it
+    const holder = await owner.connect();
+    let commitCall: ReturnType<typeof commit> | undefined;
+    try {
+      await holder.query("begin");
+      await holder.query("select id from invoices where id = $1 for update", [i.id]);
+      await holder.query(
+        "insert into payments (business_id, invoice_id, kind, amount_minor, currency, paid_on, source) values ($1, $2, 'payment', 500, 'USD', '2026-11-20', 'manual')",
+        [biz[scratch.id], i.id]);
+      commitCall = commit(scratch, p.json().batch_id, { "AF-RACE2": "Cancelled" });
+      let waiting = 0;
+      for (let k = 0; k < 60 && !waiting; k++) {
+        await new Promise((r) => setTimeout(r, 500));
+        waiting = (await owner.query("select count(*)::int n from pg_stat_activity where wait_event_type = 'Lock' and pid <> pg_backend_pid()")).rows[0].n;
+      }
+      expect(waiting, "the import commit never waited for the lock").toBeGreaterThan(0);
+      await holder.query("commit");
+    } finally {
+      await holder.query("rollback").catch(() => undefined);
+      holder.release();
+    }
+    const c = await commitCall!;
+    const s = await owner.query("select lifecycle::text, (select count(*)::int from payments where invoice_id = $1) n from invoices where id = $1", [i.id]);
+    expect(s.rows[0].n).toBe(1);
+    expect(s.rows[0].lifecycle, `commit answered ${c.statusCode}`).not.toBe("void");
+    expect(c.statusCode).toBe(409);
+  });
+
   it("V2-03: an expired preview can't be committed, and a committed one keeps no file content", async () => {
     const p = await preview(scratch, "invoices", `${INV_HEAD}\nAF-OLD,Audit Fix Co,,,USD,1.00,,2026-12-01,,,`);
     await owner.query("update import_batches set created_at = now() - interval '25 hours' where id = $1", [p.json().batch_id]);

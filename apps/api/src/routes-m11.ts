@@ -21,7 +21,8 @@ export interface M11Helpers {
 
 const WRITE_LIMIT = { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } };
 const SYNC_LIMIT = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } };
-const PROVIDERS: BooksProvider[] = ["quickbooks", "xero", "zoho_books"];
+// Zoho Books was dropped (D78, gap report A9); the database value stays so nothing old breaks
+const PROVIDERS: BooksProvider[] = ["quickbooks", "xero"];
 const off = (p?: BooksProvider) => new ApiError(503, "accounting_off", `${p ? PROVIDER_NAMES[p] : "Accounting sync"} isn't set up for NoChase yet. Everything else works as usual.`);
 const setupError = (what: string, e: unknown) =>
   e instanceof BooksServiceError
@@ -69,7 +70,7 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
     const mm = await asUser(req, async (_tx, _user, m) => requireRole(m, ["admin"]));
     const body = (req.body ?? {}) as { provider?: unknown };
     const provider = body.provider as BooksProvider;
-    if (!PROVIDERS.includes(provider)) throw new ApiError(400, "validation_failed", "Choose QuickBooks, Xero or Zoho Books.", { field: "provider" });
+    if (!PROVIDERS.includes(provider)) throw new ApiError(400, "validation_failed", "Choose QuickBooks or Xero.", { field: "provider" });
     const adapter = accounting.adapters[provider];
     if (!adapter || !accounting.appUrl) throw off(provider);
     const current = await asUser(req, (tx) => connection(tx, mm.businessId));

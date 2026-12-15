@@ -144,7 +144,10 @@ interface ClientDetailData {
   reminders: Array<{ id: string; status: string; channel: string; subject: string; recipient: string; created_at: string; sent_at: string | null; block_reason: string | null; invoice_numbers: string[]; last_result: string | null }>;
   replies: Array<{ id: string; category: ReplyCategory; received_on: string; note: string | null; actions: ReplyAction[]; invoice_numbers: string[] }>;
   tasks: Array<{ id: string; kind: string; note: string | null; due_date: string | null; created_at: string; done_at: string | null }>;
+  promises?: Array<{ id: string; promised_date: string; status: "open" | "kept" | "broken" | "cancelled"; amount_minor: string | null; created_at: string;
+    invoice_id: string; invoice_number: string; currency: string; currency_exponent: number }>;
 }
+const PROMISE_STATE: Record<string, string> = { open: "open", kept: "kept", broken: "broken", cancelled: "cancelled" };
 const SENT_STATE: Record<string, string> = { ...REMINDER_STATE, sent: "Sent" };
 const TASK: Record<string, string> = { needs_person: "Call or email them yourself", answer_reply: "Answer the client", overpaid_review: "Check an overpayment" };
 
@@ -163,13 +166,15 @@ function ClientSummary({ d, when }: { d: ClientDetailData; when: (at: string | n
   const open = issued.filter((i) => i.lifecycle === "open");
   const oldest = Math.max(0, ...open.map((i) => i.days_late));
   const lastSent = d.reminders.find((r) => r.status === "sent" && r.sent_at);
-  const promise = d.replies.find((r) => r.category === "promise" || r.category === "more_time");
+  // the latest promise recorded on one of the client's invoices (gap report A4)
+  const promise = d.promises?.[0];
   const tiles: Array<[string, string, string]> = [
     ["Open invoices", String(open.length), open.length ? (oldest ? `oldest ${oldest} days late` : "none overdue") : "nothing open"],
     ["Invoiced", money((x) => x.total), `${issued.length} issued invoice${issued.length === 1 ? "" : "s"}`],
     ["Paid or credited", money((x) => x.total - x.balance), "invoiced minus still owed"],
     ["Last reminder", lastSent ? when(lastSent.sent_at) : "None sent", `${d.reminders.length} reminder${d.reminders.length === 1 ? "" : "s"} in all`],
-    ["Latest promise", promise ? when(promise.received_on) : "None", promise ? (promise.note ?? REPLY_LABEL[promise.category]) : "no promise or request for time"],
+    ["Latest promise", promise ? day(promise.promised_date) : "None",
+      promise ? `${promise.invoice_number}${promise.amount_minor ? ` · ${formatMoney(promise.amount_minor, promise.currency, promise.currency_exponent)}` : ""} · ${PROMISE_STATE[promise.status] ?? promise.status}` : "no promise recorded"],
   ];
   return (
     <dl className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5" aria-label={`${d.client.name} at a glance`}>

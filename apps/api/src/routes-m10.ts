@@ -13,6 +13,7 @@ import { withTransaction, type Db, type Tx } from "./db.js";
 import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { notFoundLogged } from "./routes-m2.js";
+import { pauseApprovedReminders } from "./sending.js";
 import { emailOf, eventTime, MailServiceError, outlookQuery, readNewMailEvent, verifyWebhook, type MailConfig, type MailProvider } from "./mail.js";
 
 type Role = "admin" | "member" | "viewer";
@@ -56,6 +57,15 @@ async function connection(tx: Tx, businessId: string, lock = false): Promise<Con
   const { rows } = await tx.query<Conn>(
     `select provider, connected_account_id, pending_account_id, mailbox_email, status, connected_at::text, last_event_at::text
        from public.mail_connections where business_id = $1 ${lock ? "for update" : ""}`, [businessId]);
+  return rows[0] ?? null;
+}
+
+/** The latest mailbox connect or disconnect (A1): mailbox_email is wiped by a new sign-in after a failed one. */
+async function lastMailboxEvent(tx: Tx, businessId: string): Promise<{ action: string; mailbox: string | null } | null> {
+  const { rows } = await tx.query<{ action: string; mailbox: string | null }>(
+    `select action, after->>'mailbox' as mailbox from public.audit_events
+      where business_id = $1 and entity = 'mailbox' and action in ('mailbox_connected', 'mailbox_disconnected')
+      order by at desc limit 1`, [businessId]);
   return rows[0] ?? null;
 }
 
@@ -148,12 +158,18 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
     }
     // the old sign-in is replaced only once the new one works
     let oldToRevoke: string | null = null;
+    let paused = 0;
     const result = await asUser(req, async (tx, user) => {
       const now = await connection(tx, mm.businessId, true);
       if (!now) throw conflict("not_started", "Start with Connect.");
       if (c.pending_account_id && now.pending_account_id === c.pending_account_id) {
         if (s.active) {
           oldToRevoke = now.connected_account_id;
+          // a different mailbox replaces the connected one: approved reminders go back for review (gap report A1).
+          // A mailbox that can't be identified counts as different.
+          if (now.status === "connected" && (!s.email || !now.mailbox_email || s.email.toLowerCase() !== now.mailbox_email.toLowerCase())) {
+            paused = await pauseApprovedReminders(tx, mm.businessId, user.id, "the connected mailbox changed");
+          }
           await tx.query(`update public.mail_connections set connected_account_id = pending_account_id, pending_account_id = null, status = 'connected',
                             mailbox_email = coalesce($2, mailbox_email), connected_at = now(), connected_by = $3 where business_id = $1`, [mm.businessId, s.email, user.id]);
         } else {
@@ -161,13 +177,22 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
         }
       } else {
         const status = s.active ? "connected" : "failed";
+        // A new sign-in after a failed one wipes mailbox_email, so the mailbox that last worked comes from the audit
+        // trail. After a disconnect nothing is approved from the old mailbox any more (that already paused them).
+        if (s.active) {
+          const last = await lastMailboxEvent(tx, mm.businessId);
+          // A mailbox that can't be identified (either side) counts as different.
+          if (last?.action === "mailbox_connected" && (!last.mailbox || !s.email || last.mailbox.toLowerCase() !== s.email.toLowerCase())) {
+            paused = await pauseApprovedReminders(tx, mm.businessId, user.id, "the connected mailbox changed");
+          }
+        }
         await tx.query(`update public.mail_connections set status = $2, mailbox_email = coalesce($3, mailbox_email),
                           connected_at = case when $2 = 'connected' and status <> 'connected' then now() else connected_at end where business_id = $1`,
           [mm.businessId, status, s.email]);
       }
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: s.active ? "mailbox_connected" : "mailbox_connect_failed", after: { provider: c.provider, mailbox: s.email, new_mail_alerts: alerts } });
       const after = await connection(tx, mm.businessId);
-      return { status: after?.status ?? "failed", mailbox_email: after?.mailbox_email ?? null, new_mail_alerts: alerts };
+      return { status: after?.status ?? "failed", mailbox_email: after?.mailbox_email ?? null, new_mail_alerts: alerts, ...(paused ? { paused_reminders: paused } : {}) };
     });
     if (oldToRevoke && oldToRevoke !== target) { try { await chosen.disconnect(oldToRevoke); } catch { /* the new one works; the old grant can be removed in Composio */ } }
     return result;
@@ -190,9 +215,13 @@ export function registerM10(app: FastifyInstance, h: M10Helpers) {
     }
     return asUser(req, async (tx, user) => {
       await tx.query("update public.mail_connections set status = 'disconnected', pending_account_id = null where business_id = $1", [mm.businessId]);
+      // approved reminders go back for review; a new mailbox never resumes them on its own (gap report A1).
+      // Also after a failed connection: the mailbox that last worked is the one being dropped (M12 review).
+      const was = c.status === "connected" || (await lastMailboxEvent(tx, mm.businessId))?.action === "mailbox_connected";
+      const paused = was ? await pauseApprovedReminders(tx, mm.businessId, user.id, "the mailbox was disconnected") : 0;
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "mailbox", entityId: mm.businessId, action: "mailbox_disconnected", before: { mailbox: c.mailbox_email }, after: { revoke_failed: revokeFailed } });
       // the Admin is told when Composio couldn't be reached, so the access can be removed there (V10-A3)
-      return { status: "disconnected", revoke_failed: revokeFailed };
+      return { status: "disconnected", revoke_failed: revokeFailed, ...(paused ? { paused_reminders: paused } : {}) };
     });
   });
 

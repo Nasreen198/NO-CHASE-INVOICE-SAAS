@@ -308,7 +308,7 @@ export function InvoiceDetail() {
             </li>
           ))}
           {d.promise ? (
-            <li className="rounded-xl bg-card p-3"><Pill tone="warn">Promise</Pill> <span className="ml-1">{d.promise.amount_minor ? m(d.promise.amount_minor) : "Full balance"} by {d.promise.date}{d.promise.channel ? ` (${d.promise.channel})` : ""}</span></li>
+            <li className="rounded-xl bg-card p-3">{d.promise.status === "broken" || d.status?.code === "broken_promise" ? <Pill tone="accent">Broken promise</Pill> : <Pill tone="warn">Promise</Pill>} <span className="ml-1">{d.promise.amount_minor ? m(d.promise.amount_minor) : "Full balance"} by {d.promise.date}{d.promise.channel ? ` (${d.promise.channel})` : ""}</span></li>
           ) : null}
           {!d.dispute && !d.holds.length && !d.promise ? <li className="text-muted">Nothing recorded.</li> : null}
         </ul>

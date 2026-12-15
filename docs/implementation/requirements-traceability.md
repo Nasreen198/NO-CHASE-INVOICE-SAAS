@@ -101,6 +101,19 @@ QuickBooks (gate 🟡) and Xero are built and merged. Zoho Books is being built 
 | AI draft | Fill an invoice from an email or a description: `POST /ai/invoice-draft` suggests fields only (never saves or issues); "AI isn't set up yet" while AI is off; onboarding asks for the business contact number | `ai-invoice-draft.test.ts` 8/8 | `routes-ai.ts`, `InvoiceForm.tsx`, migration 20261205000200 | PASS (live 2026-12-04; AI itself stays off until the OpenRouter key is added) |
 | Security 2026-12 | Security review fixes (PR #3): approvals/deliveries guards, column grants, CORS and CSP, web sign-in hardening | `security-2026-12.test.ts` 11/11 | migration 20261205000100, `app.ts`, `apps/web/public/_headers` | PASS (live 2026-12-04; open items in `security-review-2026-12/report.md`) |
 
+## Gap report Phase A (M12, "NoChase gap report: Phase 1 audit")
+| Item | What | Tests | Code | Result |
+|---|---|---|---|---|
+| A1 | Approved reminders lose their approval and go back to draft when the accounts email changes, a different mailbox is connected (also after a failed sign-in), or the mailbox is disconnected; one with a send in progress or an unknown outcome keeps its status and can't be edited or rebuilt | `m12.test.ts` A1 (6 tests) | `sending.ts`, `app.ts`, `routes-m10.ts`, `routes-m4.ts`, `reminders.ts`, `Settings.tsx`, `Mailbox.tsx`, `Drafts.tsx` | PASS (test project) |
+| A2 | A CSV can't change an invoice from the connected accounting tool | `m12.test.ts` A2 | `imports.ts` | PASS |
+| A3 | No typed or CSV payment on such an invoice while the tool is connected | `m12.test.ts` A3 | `imports.ts`, `routes-m2.ts` | PASS (reversals: open question for Razeen) |
+| A4 | Client page "Latest promise" reads recorded promises | `m12.test.ts` A4 | `routes-m7.ts`, `Clients.tsx` | PASS |
+| A5 | "Not now" holds are audited and on the timeline | `m12.test.ts` A5 | `sending.ts` | PASS |
+| A6 | The AI's reading of a reply is stored with the reply | `m12.test.ts` A6 | `routes-m6.ts`, `ReplyForm.tsx` | PASS (stored as sent by the browser: open question) |
+| A7 | A date the AI worked out is flagged and must be ticked as checked | `m12.test.ts` A7 | `ai.ts`, `AiHelp.tsx`, `ReplyForm.tsx` | PASS |
+| A8 | The daily check saves broken promises; more grace days reopen them; a late payment still keeps them | `m12.test.ts` A8 (3 tests) | `daily.ts`, `status.ts`, `reminders.ts`, `routes-m4.ts`, `routes-m3.ts`, `imports.ts`, `app.ts` | PASS |
+| A9 | WhatsApp "Coming soon"; Zoho Books can't be chosen | `m12.test.ts` A9 | `routes-m11.ts`, `Settings.tsx`, `Accounting.tsx` | PASS |
+
 ## Non-functional requirements (PRD v2.1 §7)
 | Req | Area | Milestone | Verification | Result |
 |---|---|---|---|---|

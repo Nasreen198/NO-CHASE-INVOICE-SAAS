@@ -22,11 +22,14 @@ import { registerM10 } from "./routes-m10.js";
 import { registerM11 } from "./routes-m11.js";
 import { registerM12 } from "./routes-m12.js";
 import { makeAccountingPushJob, type ConfigWithPush } from "./accounting-push.js";
+import { registerPromises } from "./routes-promises.js";
 import { makeAccountingSyncJob } from "./accounting-sync.js";
 import type { MailConfig } from "./mail.js";
 import type { AiConfig } from "./ai.js";
 import type { EmailConfig } from "./email.js";
 import { recheckAllDrafts } from "./reminders.js";
+import { pauseApprovedReminders } from "./sending.js";
+import { reopenPromisesForGrace } from "./daily.js";
 import { enqueueJob, runJobs, HANDLERS } from "./jobs.js";
 
 export type Role = "admin" | "member" | "viewer";
@@ -358,6 +361,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           [mm.businessId, ...changed.map((c) => changes[c])],
         );
         const after = rows[0] as Record<string, unknown>;
+        // A new accounts email (the reminders' reply-to): approved reminders go back for review (gap report A1).
+        // Not for a first address (reminders waiting for one may go) nor a change of letter case only.
+        const oldReply = String(before.reply_to_email ?? "").trim().toLowerCase();
+        const newReply = String(after.reply_to_email ?? "").trim().toLowerCase();
+        const paused = changed.includes("reply_to_email") && oldReply && oldReply !== newReply
+          ? await pauseApprovedReminders(tx, mm.businessId, user.id, "the accounts email changed") : 0;
+        // More grace days can put a saved broken promise back inside its grace period (A8, M12 review).
+        if (changed.includes("grace_days")) await reopenPromisesForGrace(tx, mm.businessId, user.id, Number(after.grace_days));
         // Rule settings (grace, gap, freshness...) can change what is ready: re-check open drafts (audit V4-04).
         await recheckAllDrafts(tx, mm.businessId, user.id);
         await writeAudit(tx, {
@@ -365,7 +376,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
           before: Object.fromEntries(changed.map((c) => [c, before[c]])),
           after: Object.fromEntries(changed.map((c) => [c, after[c]])),
         });
-        return after;
+        return paused ? { ...after, paused_reminders: paused } : after;
       }),
   );
 
@@ -404,6 +415,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM2(app, { asUser, requireRole });
   // ---- Milestone 3: rules engine, holds, promises, disputes ----
   registerM3(app, { asUser, requireRole });
+  registerPromises(app, { asUser, requireRole }); // Task 8: promises log (read-only)
   // ---- Milestone 4: priority list and reminder drafts ----
   registerM4(app, { asUser, requireRole });
   // ---- Dashboard overview (design v7): read-only counts and money received ----

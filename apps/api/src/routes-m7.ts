@@ -155,7 +155,13 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
         `select id, kind, note, due_date::text, created_at::text, done_at::text from public.followup_tasks
           where business_id = $1 and customer_id = $2 and (done_at is null or done_at > now() - interval '30 days')
           order by (done_at is null) desc, created_at desc limit 50`, [mm.businessId, id]);
-      return { client: c[0], today: ctx.today, contacts, owed, invoices, reminders, replies, tasks };
+      // gap report A4: the promises recorded for this client's invoices (the "Latest promise" figure reads these, not replies)
+      const { rows: promises } = await tx.query(
+        `select p.id, p.promised_date::text, p.status::text, p.amount_minor::text, p.created_at::text,
+                i.id as invoice_id, i.invoice_number, i.currency::text as currency, i.currency_exponent
+           from public.promises p join public.invoices i on i.id = p.invoice_id and i.business_id = p.business_id
+          where p.business_id = $1 and i.customer_id = $2 order by p.created_at desc limit 10`, [mm.businessId, id]);
+      return { client: c[0], today: ctx.today, contacts, owed, invoices, reminders, replies, tasks, promises };
     }),
   );
 

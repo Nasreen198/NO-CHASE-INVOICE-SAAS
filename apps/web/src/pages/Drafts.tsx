@@ -259,6 +259,9 @@ export function DraftReview() {
         ) : null}
         {d.checks?.warnings?.length ? <ul className="mt-3 list-disc pl-5 text-[12px] text-warn">{d.checks.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
         {d.status === "sent" && d.sent_at ? <p className="mt-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">Sent to {d.recipient} on {when(d.sent_at)}.</p> : null}
+        {d.status === "draft" && d.block_reason ? (
+          <p className="mt-3 rounded-lg bg-card px-3 py-2 text-[12.5px]"><b className="font-semibold">Back for review: </b>{d.block_reason}</p>
+        ) : null}
         {["blocked", "queued", "failed"].includes(d.status) && d.block_reason ? (
           <p className="mt-3 rounded-lg bg-card px-3 py-2 text-[12.5px]"><b className="font-semibold">{d.status === "queued" ? "Waiting: " : d.status === "failed" ? "Not sent: " : "Blocked: "}</b>{d.block_reason}</p>
         ) : null}

@@ -133,8 +133,9 @@ def main():
     story.append(Spacer(1, 8))
     story.append(boxed(Paragraph(
         "<b>Disclosure.</b> The research documents were prepared with AI pair-programmer assistance (Claude). "
-        + ("The sections in Part 1 marked as the developer's (my verification, my explanation, self-score "
-           "and time log) are the developer's own. " if "My explanation" in report_md else "")
+        + ("The sections in Part 1 marked as the developer's (my verification, my explanation"
+           + (", self-score and time log" if "Self-score" in report_md else "")
+           + ") are the developer's own. " if "My explanation" in report_md else "")
         + "Checks done by Claude are labelled as such. "
         "<b>No customer interviews have been conducted.</b> All examples use synthetic data; "
         "no real customer or invoice data was used.", ST["disc"]), bg=colors.HexColor("#F6F7F9"), bar=M.ACCENT))

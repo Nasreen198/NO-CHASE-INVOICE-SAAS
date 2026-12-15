@@ -3,7 +3,7 @@ import { Button, ErrorNote, Field, fieldClass, Input } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, REPLY_LABEL, type ReplyAction, type ReplyCategory } from "../lib/api";
 import { todayIn } from "../pages/Invoices";
-import { AiReplySuggest, type ReplySuggestion } from "./AiHelp";
+import { AiReplySuggest, dateToCheck, type ReplySuggestion } from "./AiHelp";
 
 const selectClass = fieldClass;
 const DISPUTE_REASONS: Array<[string, string]> = [
@@ -47,6 +47,13 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
   const [f, setF] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // the last AI suggestion: saved with the reply (gap report A6) and used to flag a date to check (A7)
+  const [ai, setAi] = useState<ReplySuggestion | null>(null);
+  // A date the AI worked out (A7) is saved only once the person ticks that they checked it (M12 review).
+  const [dateChecked, setDateChecked] = useState(false);
+  const unsureDate = dateToCheck(ai) && Boolean(
+    (category === "promise" && ai?.promise_date && f.promise_date === ai.promise_date)
+    || (category === "more_time" && ai?.until && f.until === ai.until));
   const needsInvoices = category !== "" && NEEDS_INVOICES.includes(category);
   const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
@@ -55,6 +62,7 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
     if (busy) return;
     if (!category) { setError("Pick what the client said."); return; }
     if (needsInvoices && !picked.length) { setError("Tick the invoice(s) the reply is about."); return; }
+    if (unsureDate && !dateChecked) { setError("Check the date against the client's email, then tick that you checked it."); return; }
     setBusy(true); setError(null);
     try {
       const r = await api<{ id: string; actions: ReplyAction[] }>("/responses", {
@@ -65,6 +73,7 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
           promise_date: category === "promise" ? f.promise_date : undefined,
           promise_amount: category === "promise" && picked.length === 1 && f.promise_amount ? f.promise_amount : undefined,
           until: category === "more_time" ? f.until : undefined, dispute_reason: category === "dispute" ? f.dispute_reason ?? "rate" : undefined,
+          ai_suggestion: ai ?? undefined,
         },
       });
       onDone(r);
@@ -81,6 +90,8 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
       <AiReplySuggest customerId={customerId} initialText={initialText} onSuggest={(s: ReplySuggestion) => {
         // A new suggestion replaces the previous one's details (audit W3): category-specific fields are set from it,
         // empty where the AI found nothing, so an old amount or date can't stay behind. The person's own note is kept.
+        setAi(s);
+        setDateChecked(false);
         if (s.category) { setCategory(s.category); setError(null); }
         setF((x) => ({ ...x,
           promise_date: s.promise_date ?? "", promise_amount: s.promise_amount ?? "", until: s.until ?? "",
@@ -114,7 +125,8 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
       ) : null}
       {category === "promise" ? (
         <>
-          <Field label="Promised date (required)" htmlFor={`${idp}-pd`} hint="From today up to one year ahead.">
+          <Field label="Promised date (required)" htmlFor={`${idp}-pd`}
+            hint={dateToCheck(ai) && ai?.promise_date && f.promise_date === ai.promise_date ? "Check this date: the AI worked it out, the reply doesn't state it exactly." : "From today up to one year ahead."}>
             <Input id={`${idp}-pd`} type="date" required min={today} max={plusDays(today, 365)} value={f.promise_date ?? ""} onChange={set("promise_date")} />
           </Field>
           {picked.length <= 1 ? (
@@ -127,9 +139,16 @@ export function ReplyForm({ customerId, customerName, invoices, preselect = [], 
         </>
       ) : null}
       {category === "more_time" ? (
-        <Field label="Pause until (required)" htmlFor={`${idp}-until`} hint="From today up to one year ahead.">
+        <Field label="Pause until (required)" htmlFor={`${idp}-until`}
+          hint={dateToCheck(ai) && ai?.until && f.until === ai.until ? "Check this date: the AI worked it out, the reply doesn't state it exactly." : "From today up to one year ahead."}>
           <Input id={`${idp}-until`} type="date" required min={today} max={plusDays(today, 365)} value={f.until ?? ""} onChange={set("until")} />
         </Field>
+      ) : null}
+      {unsureDate ? (
+        <label className="flex min-h-8 items-center gap-2 text-[13px] sm:col-span-2">
+          <input type="checkbox" className="h-5 w-5 accent-accent" checked={dateChecked} onChange={(e) => setDateChecked(e.target.checked)} />
+          I checked this date against the client's email
+        </label>
       ) : null}
       {category === "dispute" ? (
         <Field label="What is disputed?" htmlFor={`${idp}-dr`}>

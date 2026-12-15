@@ -376,7 +376,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const follow = within(nav).getByRole("button", { name: /^Follow-up/ });
     expect(follow.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(follow);
-    expect(names()).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Payments", "Xero"]);
+    expect(names()).toEqual(["Dashboard", "Invoices", "Clients", "Priority Queue", "Approvals", "Replies", "Promises", "Payments", "Xero"]);
     expect(within(nav).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent!.replace(/\(.*\)/, "").trim())).toEqual(["Priority Queue"]);
     // the account menu: the theme, Settings and Log out
     fireEvent.click(q.getByRole("button", { name: /^Your account/ }));
