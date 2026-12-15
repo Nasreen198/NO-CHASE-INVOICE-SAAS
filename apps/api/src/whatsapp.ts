@@ -156,7 +156,23 @@ export interface WaMessage {
   text: string | null; payload: string | null;
 }
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
-const strOf = (v: unknown, max = 4096): string | null => (typeof v === "string" && v.length > 0 ? v.slice(0, max) : null);
+/**
+ * Text from a client or from Meta, made safe to store. Postgres cannot hold a NUL character (error 22021), and one such
+ * character in a signed payload made the whole webhook answer 500 for ever, because Meta retries the same batch (V13-08).
+ * So: NUL and the other control characters go (new lines, carriage returns and tabs stay), and a lone half of a surrogate
+ * pair (not valid text) becomes the replacement character. Words in any language are untouched.
+ */
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+export const cleanText = (s: string): string => s.replace(CONTROL_CHARS, "").replace(LONE_SURROGATE, "�");
+const strOf = (v: unknown, max = 4096): string | null => {
+  if (typeof v !== "string") return null;
+  const t = cleanText(v.slice(0, max)); // cut first, so a pair the cut splits in half is repaired too
+  return t.length > 0 ? t : null;
+};
+
+/** The opt-in test printout (M13_DEBUG): only the exact value "1", and never in production (V13-24: "0" or "false" used to turn it on). */
+export const m13Debug = (): boolean => process.env.M13_DEBUG === "1" && process.env.NODE_ENV !== "production";
 
 /** Reads Meta's payload; anything of an unknown shape is ignored (never throws). */
 export function parseWebhook(body: unknown): { statuses: WaStatus[]; messages: WaMessage[] } {

@@ -11,7 +11,7 @@ import { writeAudit } from "./audit.js";
 import { recheckDrafts } from "./reminders.js";
 import { notFoundLogged } from "./routes-m2.js";
 import { approveItem, handleInbound, handleStatus, listItems, rejectItem, resolveItem, resumeItem, type FlowEnv } from "./whatsapp-flow.js";
-import { parseWebhook, verifySignature, type WhatsAppConfig } from "./whatsapp.js";
+import { m13Debug, parseWebhook, verifySignature, type WhatsAppConfig } from "./whatsapp.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -94,10 +94,10 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       const { statuses, messages } = parseWebhook(req.body);
       let failed = 0;
       for (const s of statuses.slice(0, 100)) {
-        try { await handleStatus(env, s); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp status not stored"); if (process.env.M13_DEBUG) console.error("[m13 status]", e); }
+        try { await handleStatus(env, s); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp status not stored"); if (m13Debug()) console.error("[m13 status]", e); }
       }
       for (const m of messages.slice(0, 100)) {
-        try { await handleInbound(env, m); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp message not handled"); if (process.env.M13_DEBUG) console.error("[m13 message]", e); }
+        try { await handleInbound(env, m); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp message not handled"); if (m13Debug()) console.error("[m13 message]", e); }
       }
       // Anything that failed for a passing reason makes Meta retry the whole call; messages already handled are skipped (duplicate protection).
       if (failed) { reply.status(500); return { code: "retry", message: "Try again.", details: null }; }

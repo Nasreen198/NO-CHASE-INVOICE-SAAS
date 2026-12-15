@@ -18,6 +18,7 @@ import { writeAudit } from "./audit.js";
 import { businessContext } from "./status.js";
 import { recheckDrafts } from "./reminders.js";
 import { addHold, recordPromise, releaseHold } from "./routes-m3.js";
+import { notFoundLogged } from "./routes-m2.js";
 import { isIsoDate } from "./imports.js";
 import {
   OPTION_TITLES, SERVICE_TEXT, decodeAction, isStopKeyword, moreOptions, parseReplyDate,
@@ -60,6 +61,13 @@ async function queueReply(tx: Tx, r: Routed, wa: WhatsAppConfig, dailyLimit: num
        values ($1, $2, $3, $4, $5, $6, 'skipped', $7) on conflict (idempotency_key) do nothing`, [r.business_id, phone, itemId, kind, provider, key, reason]);
     return null;
   };
+  // A contact who has switched WhatsApp off (their own STOP, or a person withdrew it) gets no automatic reply to a later tap or message (V13-06).
+  // The one exception is the confirmation of the STOP itself, which is sent right after the opt-out is recorded.
+  if (kind !== "stop_ack" && r.contact_id) {
+    const { rows: oo } = await tx.query<{ out: boolean }>(
+      "select whatsapp_opted_out_at is not null as out from public.contacts where id = $1 and business_id = $2", [r.contact_id, r.business_id]);
+    if (oo[0]?.out) return skip("This contact has switched WhatsApp off");
+  }
   const { rows: biz } = await tx.query<{ sending_enabled: boolean }>("select sending_enabled from public.businesses where id = $1", [r.business_id]);
   if (!biz[0]?.sending_enabled) return skip("Sending is switched off");
   if (!wa.provider) return skip("WhatsApp sending is not set up");
@@ -350,14 +358,15 @@ export async function handleStatus(env: FlowEnv, s: WaStatus): Promise<{ result:
 const bad = (message: string, field?: string) => new ApiError(400, "validation_failed", message, field ? { field } : undefined);
 const conflict = (code: string, message: string) => new ApiError(409, code, message);
 
-async function loadItem(tx: Tx, mm: Membership, id: string): Promise<Item> {
+async function loadItem(tx: Tx, mm: Membership, actor: string, id: string): Promise<Item> {
   // explicit columns: a date column must come back as text ("2026-12-24"), not as a JavaScript Date
   const { rows } = await tx.query<Item>(
     `select id, business_id, customer_id, contact_id, reminder_id, from_phone, invoice_ids, kind, status, attempts, proposed_date::text as proposed_date,
             date_sure, detail, reference, hold_ids, response_id
        from public.whatsapp_reply_items where id = $1 and business_id = $2 for update`, [id, mm.businessId]);
-  if (!rows[0]) throw new ApiError(404, "not_found", "Not found");
-  return rows[0];
+  // Not ours: 404, and when the id belongs to ANOTHER business a security event is written first (project rule, FR-01 AC3; V13-11).
+  if (!rows[0]) await notFoundLogged(tx, "whatsapp_item_business", id, mm.businessId, actor);
+  return rows[0]!;
 }
 
 /** What the reply form's "recorded reply" log holds, so Replies shows the decision beside every other reply. */
@@ -378,7 +387,7 @@ async function numbersOf(tx: Tx, mm: Membership, ids: string[]): Promise<Map<str
 
 /** Approve a promise or a time request: the same code as the reply form, so the same rules, holds and audit apply. */
 export async function approveItem(tx: Tx, mm: Membership, user: { id: string }, id: string, b: { date?: string; note?: string; invoice_ids?: string[] }) {
-  const it = await loadItem(tx, mm, id);
+  const it = await loadItem(tx, mm, user.id, id);
   if (it.status !== "pending") throw conflict("not_pending", "This reply was already handled.");
   if (it.kind !== "promise" && it.kind !== "more_time") throw conflict("not_approvable", "Only a promise or a time request is approved. Resolve this reply instead.");
   const date = b.date ?? it.proposed_date ?? undefined;
@@ -415,7 +424,7 @@ export async function approveItem(tx: Tx, mm: Membership, user: { id: string }, 
 }
 
 export async function rejectItem(tx: Tx, mm: Membership, user: { id: string }, id: string, note: string | undefined) {
-  const it = await loadItem(tx, mm, id);
+  const it = await loadItem(tx, mm, user.id, id);
   if (it.status !== "pending") throw conflict("not_pending", "This reply was already handled.");
   if (it.kind === "query" || it.kind === "payment_report") throw conflict("not_rejectable", "A query or a payment report is resolved, not rejected. Use Resolve.");
   await tx.query("update public.whatsapp_reply_items set status = 'rejected', decided_by = $2::uuid, decided_at = now(), decision_note = left($3::text, 500), updated_at = now() where id = $1",
@@ -440,7 +449,7 @@ async function releaseItemHolds(tx: Tx, mm: Membership, user: { id: string }, it
  *  - resume = false (a query): resolved, but the pause stays until the person presses Resume.
  */
 export async function resolveItem(tx: Tx, mm: Membership, user: { id: string }, id: string, b: { note?: string; resume?: boolean }) {
-  const it = await loadItem(tx, mm, id);
+  const it = await loadItem(tx, mm, user.id, id);
   if (it.status !== "pending") throw conflict("not_pending", "This reply was already handled.");
   if (it.kind === "promise" || it.kind === "more_time") throw conflict("not_resolvable", "Approve or reject a promise or a time request.");
   const note = b.note?.trim();
@@ -461,7 +470,7 @@ export async function resolveItem(tx: Tx, mm: Membership, user: { id: string }, 
 
 /** A resolved query whose pause was kept: the person explicitly resumes follow-up. */
 export async function resumeItem(tx: Tx, mm: Membership, user: { id: string }, id: string, note: string | undefined) {
-  const it = await loadItem(tx, mm, id);
+  const it = await loadItem(tx, mm, user.id, id);
   if (it.kind !== "query" && it.kind !== "payment_report") throw conflict("not_resumable", "Only a query or a payment report pauses follow-up.");
   if (it.status === "collecting" || it.status === "dismissed") throw conflict("not_resumable", "This reply is not waiting for you.");
   const n = (note ?? "Resumed").trim().slice(0, 300) || "Resumed";

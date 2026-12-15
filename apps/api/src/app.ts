@@ -20,7 +20,7 @@ import { registerAi } from "./routes-ai.js";
 import { registerM9 } from "./routes-m9.js";
 import { registerM10 } from "./routes-m10.js";
 import { registerM11 } from "./routes-m11.js";
-import { NO_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
+import { m13Debug, NO_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
 import { registerM13 } from "./routes-whatsapp.js";
 import { registerPromises } from "./routes-promises.js";
 import type { AccountingConfig } from "./accounting.js";
@@ -214,7 +214,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // One error shape for everything: { code, message, details } (PRD §9.8; finding V1-07).
   app.setErrorHandler((err, _req, reply) => {
-    if (process.env.M13_DEBUG && !(err instanceof ApiError)) console.error("[unexpected error]", err); // opt-in, for finding a cause in tests
+    if (m13Debug() && !(err instanceof ApiError)) console.error("[unexpected error]", err); // opt-in, for finding a cause in tests
     if (err instanceof ApiError) {
       return reply.status(err.statusCode).send({ code: err.code, message: err.message, details: err.details ?? null });
     }

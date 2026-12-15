@@ -250,6 +250,9 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     const { rows: bz } = await tx.query<{ sending_enabled: boolean }>("select sending_enabled from public.businesses where id = $1", [businessId]);
     if (!bz[0]!.sending_enabled) return wait("Sending is switched off (Settings). Nothing was sent: switch it on, then press Send again.");
     if (!wa.provider) return wait("WhatsApp sending is not set up yet.");
+    // Without the app secret every incoming call from Meta is refused (401), so a client's STOP and Meta's failure reports would never
+    // arrive. A reminder must not go out while we could not hear the answer (V13-05). It stays approved; nothing is sent.
+    if (!wa.appSecret) return wait("WhatsApp is not fully set up: the app secret for incoming messages is missing, so a client's STOP could not be received. Nothing was sent: set it, then press Send again.");
     // The words that go out are exactly the approved words, and fit WhatsApp's limit.
     const filled = renderWhatsApp(r.facts_snapshot);
     if (filled.body !== r.body) return block("The WhatsApp wording no longer matches the approved template");
