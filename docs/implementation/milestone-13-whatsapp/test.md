@@ -8,6 +8,8 @@ All tests run on the **test** Supabase project with `FakeWhatsApp` and `FakeEmai
 | `apps/api/test/m13.test.ts` | the reminder and each of the five client choices, end to end | yes |
 | `apps/api/test/m13-edge.test.ts` | duplicates, delays, unknown invoices, shared gap and limit, final checks, fallback, kill switch, failures, permissions | yes |
 | `apps/web/src/components/WhatsApp.test.tsx` | contact card, replies, Settings tile, draft options (with axe-core) | no |
+| `apps/api/test/m13-fixes-unit.test.ts` | audit fixes V13-08 and V13-24: unsafe characters in client text, the debug flag | no |
+| `apps/api/test/m13-fixes.test.ts` | audit fixes V13-03, V13-05, V13-06, V13-08, V13-11, end to end | yes |
 
 ## The customer journey (m13.test.ts)
 | Group | Proves |
@@ -33,6 +35,17 @@ All tests run on the **test** Supabase project with `FakeWhatsApp` and `FakeEmai
 | E9 | a lost answer is "unknown"; pressing Send again sends nothing and says to check the phone |
 | E10 | the status never contains a secret; Meta's handshake only for the right token; a viewer can read but not act; another business sees and changes nothing |
 | E11 | opt-in needs a phone, a known source and the wording; Remind by WhatsApp needs an opt-in; a withdrawal is final; the audit trail has each step |
+
+## The audit fixes (m13-fixes-unit.test.ts, m13-fixes.test.ts)
+Each approved fix of the post-audit pass has a regression test. Results are in `validation-report.md`, "Fix verification".
+| Fix | Proves |
+|---|---|
+| V13-03 | after Meta reports a failure and a person re-approves and sends again, the retry starts with a clean delivery row, and Meta's later `delivered`, `read` and a second `failed` are applied (the second failure fails the reminder again and gives the 7-day window back); a first send is unchanged |
+| V13-05 | with no app secret the approved reminder waits ("queued", reason names the secret), nothing is sent and no delivery row is started; with the secret set it goes |
+| V13-06 | after the client's own STOP, the STOP confirmation is still sent but a later tap and a later message get no reply (recorded as "skipped" with the reason) and still reach a person; the same after a person withdrew WhatsApp |
+| V13-08 | NUL, other control characters and lone surrogate halves are removed or repaired in every client-supplied string; words in any language are unchanged; a signed payload with a NUL answers 200 (it used to fail for ever) and a Meta retry changes nothing |
+| V13-11 | approve, reject, resolve and resume with another business's item id answer 404 and write `cross_tenant_access_refused` in the caller's business; an id that exists nowhere is a plain 404 |
+| V13-24 | `M13_DEBUG` is on only for the exact value `1`, and never in production |
 
 ## The daily limit in tests (a trap to know about)
 The limit counts **email, WhatsApp and our own replies together, account-wide, per UTC day**, and every test file shares the one test project. M13's own tests send hundreds of messages a day there. A test that starts the app with a small `dailyLimit` (the old files used 100) will find its sends waiting in `queued` once the day's counter is high (it read 196 on 2026-12-14; see issues.md M13-19). So:
