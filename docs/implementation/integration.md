@@ -102,7 +102,7 @@ Replaces the Twilio and Kapso options (both kept only as a fallback idea). **Not
 | Failure behaviour | no provider: the reminder waits "not set up"; no template and the client has not written in 24 h: waits with a plain reason; window closed for our reply: skipped and recorded |
 | Fallback | Email (always) |
 | Lock-in | Low: behind `WhatsAppProvider` |
-| Cost if real | Meta's per-message fees, paid by each business: founder approval before any pilot |
+| Cost if real | Meta's per-message fees, **paid by NoChase and recovered through the subscription** (Razeen, relayed by Nasreen, 2026-12-15; amends D79 point 3, which said "paid by each business"). The price and per-business limits are still to be set; founder approval before any pilot |
 
 ## OpenRouter (AI, P1)
 | Item | Detail |
