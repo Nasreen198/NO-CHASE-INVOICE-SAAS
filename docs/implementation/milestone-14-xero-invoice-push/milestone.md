@@ -9,7 +9,7 @@ The number 14 is used because `milestone-13-whatsapp` is already taken.
 > - **D82 #1:** NoChase-made invoices may be created in Xero. This replaces D79 #7.
 > - **D82 #2:** push may also run on Nasreen's own Xero test organisation "Nochase", which holds only made-up data, and from the live (demo) project. This widens D79 #13.
 >
-> Nasreen also said Razeen approved "the details too". This plan didn't exist yet, so the details below are marked **recommended**. Nasreen confirms they're the ones Razeen approved, or says what differs (`d82-decision-review.md`). The build starts after that.
+> Nasreen also said Razeen approved "the details too". This plan didn't exist yet, so the details were written as recommendations, and **Nasreen confirmed on 2026-12-15 that #3–#15 are as recommended** ("Yes, as recommended"). D82 is decided. Next: evidence E10–E15 (§6), then the build.
 
 ## Contents
 1. What exists today (audit)
@@ -64,27 +64,27 @@ These facts are from Xero's developer documentation, as read for M12 (2026-12-09
 
 The one-page version for Razeen is `d82-decision-review.md`.
 
-| # | Decision | Status / recommendation | Alternatives |
+| # | Decision | Status (all decided 2026-12-15) | Alternatives |
 |---|---|---|---|
 | 1 | **Replace D79 #7:** NoChase-made invoices may be created in Xero | **Approved by Razeen 2026-12-15** (relayed by Nasreen) | Keep them out of Xero |
 | 2 | **Widen D79 #13:** besides the Demo Company, push (payments, and invoices once built) may run on Nasreen's "Nochase" Xero test organisation, which holds only made-up data, including from the live (demo) project | **Approved by Razeen 2026-12-15** (relayed by Nasreen). A customer's real books still need a separate yes | — |
-| 3 | Policy | **A person approves every invoice; nothing is sent automatically.** The Admin and the Accounts team prepare, only an Admin approves (as D79 #2 and #3) | Send on Issue automatically |
-| 4 | Status in Xero | **DRAFT.** The accountant checks and approves it in Xero, so NoChase never posts to the books on its own. Once it's approved in Xero, the pull links it and its payments can be pushed | AUTHORISED straight away: fewer steps, but NoChase posts revenue to the books |
-| 5 | Which invoices | **Issued (open) NoChase-made invoices only**, including those issued before this feature. Never NoChase drafts, voided invoices, or imported or synced invoices | Also send NoChase drafts |
-| 6 | Who's the master after sending | **Xero** (D71 #3). Once sent, the invoice is locked in NoChase. Changes and voids happen in Xero, and the pull brings them in | NoChase stays the master |
-| 7 | Number | **Keep NoChase's number** (`NC-1006`) as Xero's invoice number. If Xero already has that number, the invoice is **blocked** and a person decides | Let Xero number it |
-| 8 | Client | Use the client's **existing Xero link** if it has one. Otherwise look for **one Xero contact with the same name** (ignoring case and spaces). If none is found, **create the contact** (name, billing email, address) as part of the same approval, and the approval says so. If several match, the invoice is **blocked** and a person picks | Always create a new contact |
-| 9 | Sales account and tax | An Admin chooses **one sales account** and **maps each NoChase tax rate to a Xero tax rate** with the same percentage (Xero page, settings). A rate with no mapping **blocks** the invoice and says why. Lines go to Xero tax-exclusive | One account per service (later, if needed) |
-| 10 | Total check | After creating it, NoChase compares Xero's total with its own. If they differ (rounding, see Tax in §2), the item is "**In Xero, total differs**" and a person checks before approving it in Xero. A draft makes that safe | Refuse to send when rounding could differ |
-| 11 | Currency | **Only currencies the Xero organisation has.** Otherwise the invoice is blocked with the reason | — |
-| 12 | Voiding or deleting | **Not sent.** After sending, a void in NoChase isn't offered; the invoice page says "void it in Xero". A draft deleted in Xero is listed for a person, and NoChase changes nothing (like D79 #5) | Send voids |
-| 13 | Switches | The server flag `ACCOUNTING_PUSH_ENABLED`, plus a **separate per-business switch "Send invoices to Xero"**, off by default. Payment push and invoice push are switched on separately | One business switch for both |
-| 14 | Scopes | Add `accounting.invoices` and `accounting.contacts` to the **write** auth config. An Admin signs in again when switching on | A third auth config |
-| 15 | Duplicate protection | Look up the **invoice number** in Xero before every create and every retry, and send an Idempotency-Key. The Reference field carries the PO number, as on the PDF; no marker, because Reference is shown to the client | A marker in Reference |
+| 3 | Policy | **Confirmed:** **A person approves every invoice; nothing is sent automatically.** The Admin and the Accounts team prepare, only an Admin approves (as D79 #2 and #3) | Send on Issue automatically |
+| 4 | Status in Xero | **Confirmed:** **DRAFT.** The accountant checks and approves it in Xero, so NoChase never posts to the books on its own. Once it's approved in Xero, the pull links it and its payments can be pushed | AUTHORISED straight away: fewer steps, but NoChase posts revenue to the books |
+| 5 | Which invoices | **Confirmed:** **Issued (open) NoChase-made invoices only**, including those issued before this feature. Never NoChase drafts, voided invoices, or imported or synced invoices | Also send NoChase drafts |
+| 6 | Who's the master after sending | **Confirmed:** **Xero** (D71 #3). Once sent, the invoice is locked in NoChase. Changes and voids happen in Xero, and the pull brings them in | NoChase stays the master |
+| 7 | Number | **Confirmed:** **Keep NoChase's number** (`NC-1006`) as Xero's invoice number. If Xero already has that number, the invoice is **blocked** and a person decides | Let Xero number it |
+| 8 | Client | **Confirmed:** Use the client's **existing Xero link** if it has one. Otherwise look for **one Xero contact with the same name** (ignoring case and spaces). If none is found, **create the contact** (name, billing email, address) as part of the same approval, and the approval says so. If several match, the invoice is **blocked** and a person picks | Always create a new contact |
+| 9 | Sales account and tax | **Confirmed:** An Admin chooses **one sales account** and **maps each NoChase tax rate to a Xero tax rate** with the same percentage (Xero page, settings). A rate with no mapping **blocks** the invoice and says why. Lines go to Xero tax-exclusive | One account per service (later, if needed) |
+| 10 | Total check | **Confirmed:** After creating it, NoChase compares Xero's total with its own. If they differ (rounding, see Tax in §2), the item is "**In Xero, total differs**" and a person checks before approving it in Xero. A draft makes that safe | Refuse to send when rounding could differ |
+| 11 | Currency | **Confirmed:** **Only currencies the Xero organisation has.** Otherwise the invoice is blocked with the reason | — |
+| 12 | Voiding or deleting | **Confirmed:** **Not sent.** After sending, a void in NoChase isn't offered; the invoice page says "void it in Xero". A draft deleted in Xero is listed for a person, and NoChase changes nothing (like D79 #5) | Send voids |
+| 13 | Switches | **Confirmed:** The server flag `ACCOUNTING_PUSH_ENABLED`, plus a **separate per-business switch "Send invoices to Xero"**, off by default. Payment push and invoice push are switched on separately | One business switch for both |
+| 14 | Scopes | **Confirmed:** Add `accounting.invoices` and `accounting.contacts` to the **write** auth config. An Admin signs in again when switching on | A third auth config |
+| 15 | Duplicate protection | **Confirmed:** Look up the **invoice number** in Xero before every create and every retry, and send an Idempotency-Key. The Reference field carries the PO number, as on the PDF; no marker, because Reference is shown to the client | A marker in Reference |
 
 ---
 
-## 4. Design (built only after D82 #3–#15 are confirmed)
+## 4. Design (D82 #3–#15 confirmed 2026-12-15)
 
 ### 4.1 The flow
 1. An invoice is issued in NoChase (M9, unchanged).
@@ -206,7 +206,7 @@ Every prepare, approve, send, link, block and cancel is written to the audit log
 ---
 
 ## 7. Order of work, and who does what
-1. **Nasreen:** confirm D82 #3–#15 as Razeen approved them, or say what differs.
+1. ~~**Nasreen:** confirm D82 #3–#15.~~ Done 2026-12-15: as recommended.
 2. **Me:** run E10–E15 on the Demo Company. They're read-only except E10, E12 and E15, which create one test invoice and one test contact; the same approval-and-cleanup style as E8, each with Nasreen's yes first.
 3. **Nasreen:** add `accounting.invoices` and `accounting.contacts` to the Xero app "NoChase push (test)" and to the Composio write auth config. Then sign in again from NoChase (Set up push).
 4. **Me:** build on a new branch `milestone-14-xero-invoice-push`, from `milestone-12-xero-two-way` once it's merged to `main`: migration on TEST, API, pull changes, screens, tests T01–T15.

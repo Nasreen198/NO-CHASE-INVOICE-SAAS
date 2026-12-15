@@ -7,8 +7,8 @@
 - **#1:** invoices made in NoChase may be created in Xero. This replaces D79 #7 ("not pushed").
 - **#2:** besides Xero's Demo Company, push may run on Nasreen's own Xero test organisation "Nochase", which holds only made-up data, including from the live site. A customer's real books still need a separate yes.
 
-## To confirm
-Nasreen reported that Razeen approved "the details too". The details below were written afterwards, so each one needs a tick: **Approve** or **Change** (say how).
+## The details: confirmed as recommended (Nasreen, 2026-12-15)
+Nasreen reported that Razeen approved "the details too". The details below were written afterwards, and Nasreen confirmed on 2026-12-15 that they're as recommended ("Yes, as recommended").
 
 | # | Question | Recommended | What it means in practice |
 |---|---|---|---|
