@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ExternalLink, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { Button, EmptyState, ErrorNote, Field, fieldClass, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
-import { NewClientEmails, useMailboxKind } from "../components/Mailbox";
+import { NewClientEmails, ReadEmails } from "../components/Mailbox";
 import { SimulationNotice, WhatsAppReplies } from "../components/WhatsApp";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll, useRefresh } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { cn } from "../lib/cn";
-import { api, gmailSearchUrl, REPLY_LABEL, type ClientReply, type ReplyAction, type ReplyCategory } from "../lib/api";
+import { api, REPLY_LABEL, type ClientReply, type ReplyAction, type ReplyCategory } from "../lib/api";
 
 const selectClass = fieldClass;
 const day = (d: string) => new Date(`${d.slice(0, 10)}T00:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -25,21 +25,9 @@ const GROUPS: Array<[string, ReplyCategory[]]> = [
 
 interface Client { id: string; name: string; email: string | null; invoices: Array<{ id: string; number: string }> }
 
-function GmailLink({ email, numbers, who }: { email: string | null; numbers: string[]; who: string }) {
-  const { me } = useAuth();
-  const kind = useMailboxKind();
-  const url = gmailSearchUrl(email, numbers, me?.business?.reply_to_email);
-  if (!url || kind === "outlook") return null;
-  return (
-    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12px] text-accent2 underline">
-      Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only"> ({who}; opens in a new tab)</span>
-    </a>
-  );
-}
-
 /**
- * FR-17 / D12 / D43: client replies. Replies arrive in the business's own mailbox (Reply-To); a person reads them there
- * ("Open in Gmail") and records here what the client said. NoChase then takes the next step (hold, promise, dispute,
+ * FR-17 / D12 / D43: client replies. Replies arrive in the business's own mailbox (Reply-To); a person reads them here
+ * ("Read emails", D54 #5) and records what the client said. NoChase then takes the next step (hold, promise, dispute,
  * opt-out, or a task for a person) and stops chasing where it should.
  */
 function Chip({ on, onClick, label, n }: { on: boolean; onClick: () => void; label: string; n: number }) {
@@ -95,9 +83,8 @@ export function Replies() {
         <PanelTitle>Client replies</PanelTitle>
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <p className="max-w-3xl text-[12.5px] text-muted">
-            Clients reply to your own mailbox (the accounts email in Settings → Business profile). Read the reply there, then record here what they said: NoChase
-            takes the next step and won't chase where it shouldn't. If an Admin connects the business mailbox (Settings &gt; Integrations),
-            new client emails are also listed above, ready to record.
+            Record what a client said: NoChase takes the next step and won't chase where it shouldn't. When an Admin has connected the
+            business mailbox (Settings &gt; Integrations), new client emails are listed above, and Read emails shows a client's emails here.
           </p>
           {canWrite && !recording ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => { setRecording(true); setNotice(null); }}>Record a reply</Button> : null}
         </div>
@@ -105,7 +92,7 @@ export function Replies() {
         {error ? <div className="mb-3"><ErrorNote>{error}</ErrorNote></div> : null}
         {recording ? (
           <div className="mb-3 mt-2 grid gap-3">
-            <div className="flex max-w-xl flex-wrap items-end gap-3">
+            <div className="flex max-w-3xl flex-wrap items-end gap-3">
               <div className="min-w-[220px] flex-1">
                 <Field label="Which client replied?" htmlFor="rp-client">
                   <select autoFocus id="rp-client" className={selectClass} value={clientId} onChange={(e) => setClientId(e.target.value)} disabled={!clients}>
@@ -114,8 +101,8 @@ export function Replies() {
                   </select>
                 </Field>
               </div>
-              {/* Read their emails first (D43) */}
-              {client ? <div className="pb-2"><GmailLink email={client.email} numbers={client.invoices.map((i) => i.number)} who={client.name} /></div> : null}
+              {/* Read their emails first */}
+              {client ? <ReadEmails key={client.id} customerId={client.id} who={client.name} /> : null}
             </div>
             {clientsError ? (
               <div className="flex flex-wrap items-center gap-3"><ErrorNote>{clientsError}</ErrorNote><Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={loadClients}>Try again</Button></div>
@@ -163,13 +150,12 @@ export function Replies() {
                   {r.note ? <p className="mt-0.5 text-[12.5px]">{r.note}</p> : null}
                   {r.actions.length ? <p className="mt-0.5 text-[12px] text-muted">{[...new Set(r.actions.filter((a) => a.ok).map((a) => a.action))].join(" · ")}</p> : null}
                 </div>
-                <GmailLink email={r.contact_email} numbers={r.invoice_numbers} who={r.customer_name} />
+                <ReadEmails customerId={r.customer_id} who={r.customer_name} />
               </li>
             ))}
           </ul>
         ) : null}
         {replies && replies.length >= LIMIT ? <p className="mt-2 text-[11.5px] text-muted">Showing the latest {LIMIT} replies. Older ones are in the <Link to="/settings/activity" className="underline">Activity log</Link>.</p> : null}
-        <p className="mt-3 text-[11px] text-dim">"Open in Gmail" searches the business mailbox for this client's emails.</p>
       </Panel>
     </div>
   );

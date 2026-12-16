@@ -1117,6 +1117,19 @@ describe("M1-T13 accessibility (axe-core)", () => {
     }
   });
 
+  it("D54 #5: a client's emails open on the Replies page itself, never in a Gmail tab", async () => {
+    const r = render(inShell(<Replies />));
+    const q = within(r.container);
+    await q.findByText("Half on Friday");
+    const read = q.getAllByRole("button", { name: /^Read emails/ })[0]!;
+    fireEvent.click(read);
+    expect(read.getAttribute("aria-expanded")).toBe("true");
+    expect(await q.findByText("We will pay on Friday.")).toBeTruthy();
+    expect(r.container.querySelector('a[href*="mail.google"]')).toBeNull();
+    expect(await violations(r.container)).toEqual([]);
+    r.unmount();
+  }, 30_000);
+
   it("Phase B: replies filter by category; priority shows what happened before; the client page has its figures", async () => {
     const r = render(inShell(<Replies />));
     const q = within(r.container);

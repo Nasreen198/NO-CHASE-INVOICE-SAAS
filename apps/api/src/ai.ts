@@ -24,7 +24,7 @@ export interface AiConfig { provider: AiProvider | null }
 
 /** OpenRouter (free model). Settings: OPENROUTER_API_KEY, OPENROUTER_MODEL (a ":free" model). */
 export class OpenRouterAi implements AiProvider {
-  constructor(private key: string, private model: string, private timeoutMs = 20_000) {}
+  constructor(private key: string, private model: string, private timeoutMs = 45_000) {}
   async complete(system: string, user: string): Promise<AiAnswer> {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), this.timeoutMs);
@@ -37,7 +37,10 @@ export class OpenRouterAi implements AiProvider {
           model: this.model,
           messages: [{ role: "system", content: system }, { role: "user", content: user }],
           temperature: 0.2,
-          max_tokens: 700,
+          // Some free models always think before they answer, and the thinking counts here: ask for little of it and leave
+          // room for the answer. Models that don't think ignore "reasoning".
+          max_tokens: 4000,
+          reasoning: { effort: "low" },
           response_format: { type: "json_object" },
           provider: { data_collection: "deny" },
         }),

@@ -66,6 +66,8 @@ describe("helpers", () => {
   it("reads sender addresses, cleans previews, checks signatures and reads events", () => {
     expect(emailOf("Priya <AP@Acme.example.com>")).toBe("ap@acme.example.com");
     expect(cleanPreview("<p>Hi&nbsp;there</p>\n\nOn Mon, 1 Dec 2026 someone wrote:\n> old stuff")).toBe("Hi there");
+    expect(cleanPreview("<p>First line</p><p>Second<br>third</p>")).toBe("First line\nSecond\nthird");
+    expect(cleanPreview("x".repeat(5000))).toHaveLength(3600); // with a 300-character subject it fits the AI's 4,000
     const body = event("ca_1", "m1", "x@y.example.com");
     expect(verifyWebhook(sign(body), body, SECRET)).toBe(true);
     expect(verifyWebhook(sign(body), body + " ", SECRET)).toBe(false);
