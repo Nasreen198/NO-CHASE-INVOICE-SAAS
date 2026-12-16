@@ -184,6 +184,8 @@ Nasreen relayed Razeen's answer: "nochase will pay and collect from vendor throu
 
 ## Topic 4. Migration order: Xero (M12) and WhatsApp (M13): V13-18
 
+> **Update 2026-12-16, after this request was written:** PR #14 (Xero) was **merged into `main`** at 12:37 (`ca96f8d`). The table below describes the state of 2026-12-15. See D85 in `decisions.md` for what changed: the order O1 still holds, `main` now carries Xero's files, M13 must merge `main`, and the demo project's table must be read.
+
 **Registry:** finding **V13-18** (no D-number yet) in `validation-report.md`; `issues.md`. Xero side, on branch `milestone-12-xero-two-way` (PR #14): `docs/implementation/milestone-12-xero-two-way-sync/` (`milestone.md`, `implementation-report.md`, `validation-report.md`, `next-steps.md`, `d79-decision-review.md`).
 
 ### What was inspected, and what it shows
