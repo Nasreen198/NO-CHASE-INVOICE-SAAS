@@ -1,0 +1,219 @@
+1
+00:00:00,000 --> 00:00:06,087
+You did the work. You sent the invoice. The client still hasn't paid.
+
+2
+00:00:06,237 --> 00:00:13,112
+NoChase shows who owes you, prepares polite reminders, and keeps you in control.
+
+3
+00:00:13,262 --> 00:00:19,850
+Let's go from signing in to getting paid. All names and amounts are made up.
+
+4
+00:00:20,000 --> 00:00:27,536
+Each person signs in with their own account.
+
+5
+00:00:27,686 --> 00:00:34,850
+A new account starts with one short form.
+
+6
+00:00:35,000 --> 00:00:40,520
+First, the business name: Orbit Digital.
+
+7
+00:00:40,670 --> 00:00:47,266
+The time zone decides what counts as overdue today.
+
+8
+00:00:47,416 --> 00:00:55,772
+The home currency is for totals. Each invoice keeps its own currency.
+
+9
+00:00:55,922 --> 00:01:01,735
+Clients' replies go to this accounts email.
+
+10
+00:01:01,885 --> 00:01:09,850
+Press Create business. The person who signs up becomes the Admin.
+
+11
+00:01:10,000 --> 00:01:16,611
+The account is empty, so let's bring in some invoices.
+
+12
+00:01:16,761 --> 00:01:25,437
+You can type them in, upload a CSV file, or connect Xero. Here we use a CSV.
+
+13
+00:01:25,587 --> 00:01:32,010
+NoChase shows a preview first. Nothing is saved yet.
+
+14
+00:01:32,160 --> 00:01:40,554
+If a row has a mistake, it names the row and column, and imports nothing.
+
+15
+00:01:40,704 --> 00:01:45,625
+No errors here. Press Commit import.
+
+16
+00:01:45,775 --> 00:01:49,850
+Our twenty invoices are in.
+
+17
+00:01:50,000 --> 00:01:56,758
+Next, the payments that have already arrived.
+
+18
+00:01:56,908 --> 00:02:05,201
+This matters: you never want to chase someone who has paid.
+
+19
+00:02:05,351 --> 00:02:14,850
+NoChase matches each payment to its invoice and works out the balance.
+
+20
+00:02:15,000 --> 00:02:21,679
+The dashboard gives the whole picture.
+
+21
+00:02:21,829 --> 00:02:28,752
+This is the money clients still owe you.
+
+22
+00:02:28,902 --> 00:02:33,996
+This is what has come in.
+
+23
+00:02:34,146 --> 00:02:44,850
+And this shows how late the money is, from not yet due to over 60 days.
+
+24
+00:02:45,000 --> 00:02:55,015
+Let's open one invoice. Northwind Consulting owes 2,500 dollars.
+
+25
+00:02:55,165 --> 00:03:03,569
+It's overdue, and NoChase says it's ready to chase.
+
+26
+00:03:03,719 --> 00:03:14,850
+The client page keeps invoices, contacts, reminders and replies together.
+
+27
+00:03:15,000 --> 00:03:25,744
+Who should you contact first? The Priority Queue puts the most urgent on top.
+
+28
+00:03:25,894 --> 00:03:35,148
+Every client has a reason, so you know why they are on the list.
+
+29
+00:03:35,298 --> 00:03:39,850
+Press Prepare reminder.
+
+30
+00:03:40,000 --> 00:03:50,253
+NoChase writes the reminder from a template, using your own records.
+
+31
+00:03:50,403 --> 00:04:00,898
+It checks every amount, date and invoice number against those records.
+
+32
+00:04:01,048 --> 00:04:07,794
+Want a warmer tone? AI can suggest one.
+
+33
+00:04:07,944 --> 00:04:16,866
+AI can't change names, amounts, dates or invoice numbers.
+
+34
+00:04:17,016 --> 00:04:24,850
+It's only a suggestion. We'll keep the original.
+
+35
+00:04:25,000 --> 00:04:30,032
+Nothing is sent until a person approves it.
+
+36
+00:04:30,182 --> 00:04:38,697
+The approval covers this exact text. If the text changes, it must be approved again.
+
+37
+00:04:38,847 --> 00:04:46,003
+Sending is a separate step, and NoChase checks everything once more.
+
+38
+00:04:46,153 --> 00:04:52,714
+In this demo we stop here, because these clients are made up.
+
+39
+00:04:52,864 --> 00:04:59,850
+Every morning NoChase prepares new drafts. They wait here for you.
+
+40
+00:05:00,000 --> 00:05:07,730
+Now a client answers: Harbor Logistics promises to pay next week.
+
+41
+00:05:07,880 --> 00:05:13,426
+Record what they said and choose the date.
+
+42
+00:05:13,576 --> 00:05:18,742
+Save it, and the promise appears here.
+
+43
+00:05:18,892 --> 00:05:26,527
+NoChase won't remind them while they still have time to keep it.
+
+44
+00:05:26,677 --> 00:05:34,787
+If they pay, the promise is kept. If not, they come back to the list.
+
+45
+00:05:34,937 --> 00:05:44,850
+A client can also dispute an invoice or ask you to stop. NoChase pauses those reminders.
+
+46
+00:05:45,000 --> 00:05:53,079
+Kite Design has paid part of its invoice: 300 of 800 dollars.
+
+47
+00:05:53,229 --> 00:05:59,329
+Press Record payment and enter the amount.
+
+48
+00:05:59,479 --> 00:06:06,100
+The balance drops to 500 dollars straight away.
+
+49
+00:06:06,250 --> 00:06:14,850
+NoChase only records payments. It never holds or moves your money.
+
+50
+00:06:15,000 --> 00:06:24,051
+NoChase can also connect to Xero, so invoices and payments come in by themselves.
+
+51
+00:06:24,201 --> 00:06:32,694
+WhatsApp reminders are being tested, and need the client's agreement first.
+
+52
+00:06:32,844 --> 00:06:39,850
+You can invite your team as Admin, Accounts team or Viewer.
+
+53
+00:06:40,000 --> 00:06:46,133
+Every action is saved here, with who did it and when.
+
+54
+00:06:46,283 --> 00:06:52,682
+See who owes you. Remind them politely. Stay in control.
+
+55
+00:06:52,832 --> 00:06:59,850
+NoChase: zero chasing, faster payments. Thank you for watching.
