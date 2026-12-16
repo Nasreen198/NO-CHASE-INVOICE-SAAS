@@ -25,7 +25,7 @@ let today = "", d20 = "", d30 = "";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type J = any;
 const fakeEmail = new FakeEmail();
-const cfg: EmailConfig = { provider: fakeEmail, allowlist: [], dailyLimit: 100 };
+const cfg: EmailConfig = { provider: fakeEmail, allowlist: [], dailyLimit: 1_000_000 };
 const fakeMail = new FakeMail();
 const books = new FakeBooks();
 const HEAD = "invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status";
