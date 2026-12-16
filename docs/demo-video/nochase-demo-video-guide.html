@@ -8,18 +8,18 @@ table{border-collapse:collapse;width:100%;margin:10px 0}th,td{border:1px solid #
 p{margin:7px 0}li{margin:4px 0}.m{color:#59637a}ul.c{list-style:none;padding-left:0}ul.c li:before{content:"\2610\00a0\00a0"}
 </style></head><body>
 <h1>NoChase: 7-minute demo video guide</h1>
-<p class="m">Checked against the live site, https://nochase.pages.dev, on 16 December 2026. Record on that site.</p>
+<p class="m">Checked against the live site, https://nochase.pages.dev, on 16 December 2026, and updated that night after the email fix. Record on that site.</p>
 
 <h2>1. Is the AI real and working?</h2>
-<p><b>The AI code is built, but the AI is switched off. No key is set, so it has never run on the live site. Every reminder there comes from a fixed template.</b></p>
+<p><b>Yes. All three AI features have now worked on the live site with a real AI model.</b> It is a free model, so it is sometimes busy: 3 of my first 7 tries worked, and 4 got no answer. Reminders still start from a fixed template; AI only suggests changes.</p>
 <table><tr><th>Question</th><th>Answer</th><th>How I know</th></tr>
 <tr><td>Is an AI provider integrated?</td><td>Yes, in the code: OpenRouter</td><td><code>apps/api/src/ai.ts</code></td></tr>
-<tr><td>Is an AI key configured?</td><td><b>No.</b> Not on the live site, the test server or this PC</td><td>I listed the setting names only. The two it needs are missing</td></tr>
+<tr><td>Is an AI key configured?</td><td><b>Yes</b>, on the live site since 17 December</td><td>I listed the setting names only, never the key</td></tr>
 <tr><td>Are reminders written by AI?</td><td><b>No. Templates.</b> NoChase picks one of five and fills in the client, invoice, amount and dates</td><td>All reminders in the live database are marked "template"</td></tr>
-<tr><td>Are reply suggestions AI or rules?</td><td>AI by design, but off. Today a person picks the reply type from a list, and fixed rules decide the next step</td><td>Reply form and its code</td></tr>
-<tr><td>Is the AI tested?</td><td>Only with a stand-in (a fake AI that gives prepared answers). Those tests pass. No real AI answer has been tested</td><td>The test files, and the project records</td></tr>
-<tr><td>Is it on the deployed site?</td><td>The buttons are there, but they don't work</td><td>I pressed "Suggest invoice details" on the live site. It said "AI isn't set up yet". The live site has 0 AI calls on record</td></tr></table>
-<p>Three AI buttons are visible: <b>Create with AI</b> (new invoice), <b>Suggest friendlier wording (AI)</b> (reminder) and <b>Suggest with AI</b> (reply). Don't press them in the video.</p>
+<tr><td>Are reply suggestions AI or rules?</td><td>AI suggests the reply type, date and amount. A person checks and saves. Fixed rules decide the next step</td><td>Live test: "we will pay half" of £4,200.00 gave 2,100.00 and the right date</td></tr>
+<tr><td>Is the AI tested?</td><td>Yes: once for each feature with the real model, plus automatic tests with a stand-in. That is a small number of real tests</td><td>Live call record: 3 answered, 4 failed</td></tr>
+<tr><td>Is it on the deployed site?</td><td>Yes. Limit: 10 tries a day for your business, and failed tries count</td><td>Pressed all three buttons on the live site</td></tr>
+<p>Three AI buttons are visible: <b>Create with AI</b> (new invoice), <b>Suggest friendlier wording (AI)</b> (reminder) and <b>Suggest with AI</b> (reply). The video shows only the second one. Press it once just before you record to see if the AI is answering, and keep the other tries for the recording.</p>
 
 <h2>2. The script</h2>
 <p>I changed your order in two places. NoChase has no sign-up page, so onboarding starts from an account you create first. It also can't schedule reminders, so that section shows what it really does: it prepares drafts each morning.</p>
@@ -47,8 +47,9 @@ p{margin:7px 0}li{margin:4px 0}.m{color:#59637a}ul.c{list-style:none;padding-lef
 <p><b>You should see:</b> NC-1004, $2,500.00, overdue, "Ready to chase". Then the Northwind client page.</p></div>
 
 <div class="s"><h3><span class="t">3:00–4:10</span>Creating a reminder</h3>
-<p><b>Open:</b> Priority Queue.</p><p><b>Do:</b> scroll to <b>Northwind Consulting</b> and point at "Why". Press <b>Prepare reminder</b>. If the button says <b>Open reminder</b>, press that: the morning check has already prepared it.</p>
-<div class="say">This is the Priority Queue. It puts the most urgent clients first and explains why each one is here. For Northwind, I'll open a reminder. <br><br>This message comes from a ready-made template. NoChase chose the template for this situation and filled in the client, the invoice number, the amount and the due date from our records. It also checks that every fact matches. We've built an AI option to make the wording friendlier, but it isn't switched on yet, so I won't show it today.</div>
+<p><b>Open:</b> Priority Queue.</p><p><b>Do:</b> scroll to <b>Northwind Consulting</b> and point at "Why". Press <b>Prepare reminder</b>. If the button says <b>Open reminder</b>, press that: the morning check has already prepared it. Then press <b>Suggest friendlier wording (AI)</b>, wait about five seconds, point at the suggestion, and press <b>Keep mine</b>.</p><p><b>If the AI is busy:</b> don't press it again on camera. Say the line marked "If AI is busy" and go on.</p>
+<div class="say">This is the Priority Queue. It puts the most urgent clients first and explains why each one is here. For Northwind, I'll open a reminder. <br><br>This message comes from a ready-made template. NoChase chose the template for this situation and filled in the client, the invoice number, the amount and the due date from our records. It also checks that every fact matches. <br><br>If I want a warmer tone, I can ask AI. It can't change the names, amounts, dates or invoice numbers, and NoChase checks its wording too. It's only a suggestion, so I decide. This time, I'll keep the original.</div>
+<p><b>If AI is busy, say instead:</b> "There's also an AI option for a warmer tone. It uses a free AI service that's busy right now, and NoChase works fine without it."</p>
 <p><b>You should see:</b> a first reminder for NC-1004 with $2,500.00, and "Checks passed: ready to approve".</p></div>
 
 <div class="s"><h3><span class="t">4:10–5:00</span>Reviewing and approving</h3>
@@ -102,15 +103,14 @@ p{margin:7px 0}li{margin:4px 0}.m{color:#59637a}ul.c{list-style:none;padding-lef
 
 <h2>5. What not to show</h2>
 <table><tr><th>Feature</th><th>Real state</th><th>What you can honestly say or do</th></tr>
-<tr><td>All three AI buttons</td><td>Built, no key, never run for real</td><td>"AI help is built but not switched on yet."</td></tr>
+<tr><td>AI for replies and new invoices</td><td>Works, but the free AI is sometimes busy</td><td>"AI can also suggest details for replies and new invoices."</td></tr>
 <tr><td>Sign-up</td><td>No sign-up page</td><td>"We create accounts for customers for now."</td></tr>
 <tr><td>Scheduled sending</td><td>Doesn't exist. Only drafts are prepared each morning</td><td>"Drafts are prepared every morning. A person sends them."</td></tr>
 <tr><td>Send now, for made-up clients</td><td>Refused on purpose: the demo only emails approved test inboxes</td><td>Show the Orion reminder that was already sent</td></tr>
 <tr><td>Real WhatsApp messages</td><td>Blocked by Meta, and not connected on this site</td><td>Leave it out. If asked: "It's built, and we're waiting for Meta."</td></tr>
 <tr><td>WhatsApp simulator</td><td>Works, but it's a simulation</td><td>Leave it out of the 7 minutes. If you ever show it, say "simulated"</td></tr>
-<tr><td>Sending invoices to Xero</td><td>Switched off here. Not proved from start to finish yet</td><td>Show only reading from Xero</td></tr>
+<tr><td>Sending invoices to Xero</td><td>Switched off here. Passed one full trial on the test site</td><td>Show only reading from Xero</td></tr>
 <tr><td>Sending payments to Xero</td><td>Works: one ₹1 test payment went through</td><td>Leave it out. The Kite Design payment does <b>not</b> go to Xero</td></tr>
 <tr><td>A reports page</td><td>There isn't one</td><td>Call it "the dashboard"</td></tr>
-<tr><td>Opening the Orion reminder</td><td>Shows "Invalid Date" beside the client's reply: a small display bug</td><td>Show it only in the Approvals list</td></tr>
-<tr><td>Redwood Labs client page</td><td>Shows emails with your name and address</td><td>Don't open it</td></tr></table>
+<tr><td>Read emails for Orion Analytics or Redwood Labs</td><td>Works, but shows your name and Gmail address</td><td>Skip it, or blur the name and address</td></tr></table>
 </body></html>

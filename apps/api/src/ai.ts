@@ -22,37 +22,67 @@ export interface AiAnswer { text: string; model?: string | null; tokensIn?: numb
 
 export interface AiConfig { provider: AiProvider | null }
 
-/** OpenRouter (free model). Settings: OPENROUTER_API_KEY, OPENROUTER_MODEL (a ":free" model). */
+/** Why the AI gave no answer. status: OpenRouter's HTTP status; 0 = no answer in time, or nothing readable. Never the body. */
+export class AiServiceError extends Error {
+  constructor(public status: number, message = `AI service answered ${status}`) { super(message); }
+  /** the key, the credit, the model name or the privacy rule: trying again doesn't help */
+  get needsSetup() { return [400, 401, 402, 403, 404].includes(this.status); }
+}
+/** What to tell the person; `instead` says what they can do without AI. */
+export const aiFailureText = (e: unknown, instead: string) => (e instanceof AiServiceError && e.needsSetup
+  ? `AI help isn't working: the AI service refused the request (code ${e.status}). An Admin needs to check the AI settings. ${instead}`
+  : `The free AI service is busy right now. Try again in a minute. ${instead}`);
+
+/**
+ * OpenRouter. Settings: OPENROUTER_API_KEY, OPENROUTER_MODEL (":free" models, up to three, separated by commas).
+ * A free model is often overloaded, so OpenRouter tries the listed models in order; if all fail, one more request starts
+ * from the next model. Every request, whichever model answers, carries the same privacy rule.
+ */
 export class OpenRouterAi implements AiProvider {
-  constructor(private key: string, private model: string, private timeoutMs = 45_000) {}
+  private models: string[];
+  constructor(private key: string, model: string, private timeoutMs = 45_000, private pauseMs = 1_000) {
+    this.models = [...new Set(model.split(",").map((m) => m.trim()).filter(Boolean))].slice(0, 3);
+  }
   async complete(system: string, user: string): Promise<AiAnswer> {
     const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), this.timeoutMs);
+    const t = setTimeout(() => ctrl.abort(), this.timeoutMs); // for both requests together
     try {
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        signal: ctrl.signal,
-        headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json", "x-title": "NoChase demo" },
-        body: JSON.stringify({
-          model: this.model,
-          messages: [{ role: "system", content: system }, { role: "user", content: user }],
-          temperature: 0.2,
-          // Some free models always think before they answer, and the thinking counts here: ask for little of it and leave
-          // room for the answer. Models that don't think ignore "reasoning".
-          max_tokens: 4000,
-          reasoning: { effort: "low" },
-          response_format: { type: "json_object" },
-          provider: { data_collection: "deny" },
-        }),
-      });
-      if (!res.ok) throw new Error(`AI service answered ${res.status}`); // the body is not logged (it may echo the prompt)
-      const json = (await res.json()) as { model?: string; usage?: { prompt_tokens?: number; completion_tokens?: number }; choices?: Array<{ message?: { content?: string } }> };
-      const text = json.choices?.[0]?.message?.content;
-      if (typeof text !== "string" || !text.trim()) throw new Error("AI service gave an empty answer");
-      return { text, model: json.model ?? this.model, tokensIn: json.usage?.prompt_tokens ?? null, tokensOut: json.usage?.completion_tokens ?? null };
+      try { return await this.ask(this.models, system, user, ctrl.signal); } catch (e) {
+        if (ctrl.signal.aborted || !(e instanceof AiServiceError) || [401, 402, 403].includes(e.status)) throw e;
+        if (e.needsSetup && this.models.length < 2) throw e;
+        await new Promise((r) => setTimeout(r, this.pauseMs));
+        return await this.ask([...this.models.slice(1), this.models[0]!], system, user, ctrl.signal);
+      }
+    } catch (e) {
+      const err = e instanceof AiServiceError ? e : new AiServiceError(0, "AI service didn't answer");
+      console.warn(`AI help failed: ${err.status || "no answer"}`); // the status only: no text, no key
+      throw err;
     } finally {
       clearTimeout(t);
     }
+  }
+  private async ask(models: string[], system: string, user: string, signal: AbortSignal): Promise<AiAnswer> {
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      signal,
+      headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json", "x-title": "NoChase demo" },
+      body: JSON.stringify({
+        ...(models.length > 1 ? { models } : { model: models[0] }),
+        messages: [{ role: "system", content: system }, { role: "user", content: user }],
+        temperature: 0.2,
+        // Some free models always think before they answer, and the thinking counts here: ask for little of it and leave
+        // room for the answer. Models that don't think ignore "reasoning".
+        max_tokens: 4000,
+        reasoning: { effort: "low" },
+        response_format: { type: "json_object" },
+        provider: { data_collection: "deny" },
+      }),
+    });
+    if (!res.ok) throw new AiServiceError(res.status); // the body is not logged (it may echo the prompt)
+    const json = (await res.json()) as { model?: string; usage?: { prompt_tokens?: number; completion_tokens?: number }; choices?: Array<{ message?: { content?: string } }> };
+    const text = json.choices?.[0]?.message?.content;
+    if (typeof text !== "string" || !text.trim()) throw new AiServiceError(0, "AI service gave an empty answer");
+    return { text, model: json.model ?? models[0]!, tokensIn: json.usage?.prompt_tokens ?? null, tokensOut: json.usage?.completion_tokens ?? null };
   }
 }
 
@@ -69,7 +99,7 @@ export class FakeAi implements AiProvider {
 /** AI is off (the manual forms work as always) until both settings are present. */
 export function aiConfigFromEnv(get: (k: string) => string | undefined): AiConfig {
   const key = get("OPENROUTER_API_KEY")?.trim();
-  const model = get("OPENROUTER_MODEL")?.trim();
+  const model = get("OPENROUTER_MODEL")?.replace(/^[\s,]+|[\s,]+$/g, "");
   return { provider: key && model ? new OpenRouterAi(key, model) : null };
 }
 
