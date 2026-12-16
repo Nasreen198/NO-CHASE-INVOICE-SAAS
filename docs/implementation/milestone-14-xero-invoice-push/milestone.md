@@ -50,7 +50,7 @@ These facts are from Xero's developer documentation, as read for M12 (2026-12-09
 | Idempotency | The same `Idempotency-Key` header as payments: 6 minutes, 128 characters at most. It's proven for payments (E7, E8). For invoices: **(to check, E10)** |
 | Invoice number | Xero uses the number it's given. Whether Xero refuses a duplicate number through the API: **(to check, E11)**. NoChase looks the number up before creating anyway (§4.4) |
 | Contacts | `GET /Contacts?where=Name=="…"`, `PUT /Contacts` (`Name`, `EmailAddress`, `Addresses`). Xero requires contact names to be unique. Creating an existing name: **(to check, E12)** |
-| Tax | `GET /TaxRates` lists the organisation's own tax types (they differ by country), each with an effective rate. By default Xero rounds tax per line; NoChase rounds once on the subtotal. So a total can differ by a cent: **(to check, E13)** |
+| Tax | `GET /TaxRates` lists the organisation's own tax types (they differ by country), each with an effective rate. By default Xero rounds tax per line; NoChase rounds once on the subtotal. So totals can differ: **confirmed by E13** |
 | Accounts | `GET /Accounts`: sales lines need an account of class REVENUE |
 | Currencies | An invoice may only use a currency the organisation has added. Foreign currencies need Xero's multi-currency feature, which depends on the plan: **(to check, E14)** |
 | Status changes | DRAFT → SUBMITTED, AUTHORISED or DELETED; AUTHORISED → VOIDED (unpaid). Payments apply only to AUTHORISED invoices |
@@ -204,7 +204,7 @@ Every prepare, approve, send, link, block and cancel is written to the audit log
 | E10 | **PASS.** Same key twice: 200 both times, same InvoiceID, one invoice | Reuse the stored key on every retry |
 | E11 | **Refused:** "Invoice # must be unique." Still one invoice | Show a clear message; link to the existing invoice only after the checks in this plan, never blindly |
 | E12 | **Refused:** "The contact name must be unique across all active contacts." Still one contact | Look the contact up first; on this answer, look again instead of failing |
-| E13 | **Not run:** the script took one-part tax rates only, and found none (script error, fixed). Run it with mode `e13` | Open |
+| E13 | **Xero rounds per line** (11:28 UTC): 3 x 1.01 at 8.25% (City 4% + State 4.25%) gave tax 0.08 + 0.08 + 0.08 = 0.24, total 3.27; NoChase's way gives 3.28. Not tried at 18% (the Demo Company has no such rate) | Decision 10 stands. The gap can grow with the number of lines (up to about half a cent each), so compare exact totals, never "within one cent", and show the expected difference when preparing, before approval |
 | E14 | **Refused:** "Organisation is not subscribed to currency KWD" | Check `/Currencies` before preparing |
 | E15 | **PASS.** Invoice and contact created; BankTransactions and ManualJournals refused (401) | Keep the scopes as they are |
 
