@@ -99,6 +99,12 @@ async function timeline(tx: Tx, invoiceId: string, businessId: string) {
     switch (`${r.entity}:${r.action}`) {
       case "invoice:imported": text = "Imported"; break;
       case "invoice:updated_by_import": text = `Updated by import: ${Object.keys(a).map((k) => `${k} ${String((r.before ?? {})[k] ?? "–")} → ${String(a[k] ?? "–")}`).join(", ")}`; break;
+      case "invoice:invoice_created": text = "Draft invoice made in NoChase"; break;
+      case "invoice:invoice_draft_updated": text = "Draft invoice changed"; break;
+      case "invoice:invoice_issued": text = "Invoice issued"; break;
+      case "invoice:invoice_voided": text = "Invoice voided"; break;
+      case "invoice:synced_in": text = "Added by an accounting sync"; break;
+      case "invoice:updated_by_sync": text = "Changed by an accounting sync"; break;
       case "invoice:settled": text = "Marked paid (balance reached zero)"; break;
       case "invoice:reopened": text = "Reopened (balance owed again)"; break;
       case "payment:recorded": text = `${KIND[String(a.kind)] ?? "Payment"}: ${a.currency} ${a.amount}${a.reference ? ` (ref ${a.reference})` : ""}, on ${a.paid_on}`; break;

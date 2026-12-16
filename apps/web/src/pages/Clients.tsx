@@ -342,7 +342,7 @@ export function ClientDetail() {
               ))}
             </ul>
           ) : <p className="text-[12.5px] text-muted">No tasks.</p>}
-          {d.tasks.some((t) => !t.done_at) ? <p className="mt-2 text-[11.5px] text-dim">Close tasks from "Needs you today" on the dashboard.</p> : null}
+          {d.tasks.some((t) => !t.done_at) ? <p className="mt-2 text-[11.5px] text-dim">Close tasks from "To do" on the dashboard.</p> : null}
         </Panel>
       </div>
     </div>

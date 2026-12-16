@@ -665,8 +665,8 @@ export async function syncLifecycle(tx: Tx, businessId: string, actor: string, i
   // FR-04: an overpaid invoice is settled and flagged for a person to review (one open task per invoice; V2-12).
   await tx.query(
     `insert into public.followup_tasks (business_id, invoice_id, kind, note)
-     select $1, b.invoice_id, 'overpaid_review', 'Overpaid by ' || (-b.balance_minor)::text || ' minor units (' || b.currency || '). Check and refund or credit.'
-       from public.invoice_balances b
+     select $1, b.invoice_id, 'overpaid_review', 'Overpaid by ' || b.currency || ' ' || round((-b.balance_minor)::numeric / power(10::numeric, i.currency_exponent), i.currency_exponent)::text || '. Check and refund or credit.'
+       from public.invoice_balances b join public.invoices i on i.id = b.invoice_id
       where b.business_id = $1 and b.invoice_id = any($2::uuid[]) and b.balance_minor < 0
         and not exists (select 1 from public.followup_tasks f where f.invoice_id = b.invoice_id and f.kind = 'overpaid_review' and f.done_at is null)`,
     [businessId, invoiceIds],

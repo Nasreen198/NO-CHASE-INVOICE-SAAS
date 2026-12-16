@@ -107,7 +107,7 @@ async function saveBatch(tx: Tx, businessId: string, actor: string, type: "invoi
 const LIST_SQL = `
   select i.id, i.invoice_number, i.customer_id, c.name as customer_name, k.email as contact_email, i.currency, i.currency_exponent,
          i.total_minor::text, b.paid_minor::text, b.credit_minor::text, b.reversed_minor::text, b.credit_reversed_minor::text, b.balance_minor::text,
-         i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text as lifecycle
+         i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text as lifecycle, i.external_provider
     from public.invoices i
     join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
     join public.invoice_balances b on b.invoice_id = i.id

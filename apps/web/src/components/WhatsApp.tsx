@@ -104,7 +104,7 @@ function ItemCard({ item, canWrite, onDone }: { item: WaItem; canWrite: boolean;
         <p className="text-[12px] text-muted">
           {item.invoices.map((i) => `${i.number} (${formatMoney(i.balance_minor, i.currency, i.exponent)} owed${i.due_date ? `, due ${day(i.due_date)}` : ""})`).join(" · ")}
         </p>
-      ) : <p className="text-[12px] text-muted">NoChase could not tell which invoice this is about. Choose it below; nothing is guessed.</p>}
+      ) : <p className="text-[12px] text-muted">NoChase could not tell which invoice this is about{needsInvoices ? ". Choose it below; nothing is guessed" : "; nothing is guessed"}.</p>}
       {item.detail ? <blockquote className="rounded-lg bg-card px-3 py-2 text-[12.5px]">“{item.detail}”</blockquote> : null}
       {item.reference ? <p className="text-[12px] text-muted">Reference: {item.reference}</p> : null}
 

@@ -297,9 +297,9 @@ describe("M1-T13 accessibility (axe-core)", () => {
       const pr = q.getByRole("heading", { name: "Priority follow-ups" }).closest("section, div")!.parentElement!;
       expect(within(pr).getByText("no reminder sent yet")).toBeTruthy();
       expect(within(pr).getByRole("button", { name: /Remind Kite Studio/ })).toBeTruthy();
-      fireEvent.click(within(pr).getByRole("button", { name: /Draft waiting/ }));
+      fireEvent.click(within(pr).getByRole("button", { name: /Reminder waiting/ }));
       expect(within(pr).getByText("Nothing in this view")).toBeTruthy();
-      fireEvent.click(within(pr).getByRole("button", { name: /No draft yet/ }));
+      fireEvent.click(within(pr).getByRole("button", { name: /No reminder yet/ }));
       expect(within(pr).getByText("Kite Studio")).toBeTruthy();
       expect(await violations(container)).toEqual([]);
     } finally {

@@ -99,6 +99,8 @@ export interface InvoiceListItem {
   invoice_number: string;
   /** M6: the client, for grouping (e.g. the reply form's client picker) */
   customer_id?: string;
+  /** set when the invoice comes from the books (Xero, QuickBooks): its payments are recorded there */
+  external_provider?: string | null;
   customer_name: string;
   contact_email: string | null;
   currency: string;
@@ -268,4 +270,11 @@ export function gmailSearchUrl(email: string | null, invoiceNumbers: string[] = 
 }
 
 /** Postgres timestamps come as "2026-11-27 01:30:04.12+00"; browsers need "T" and a "+00:00" offset. */
+/** Where a To do item is handled: old payment data on the import page (for those who may import), everything else on the invoice. */
+export const needsLink = (i: { id: string; next_step: string }, canWrite: boolean): string =>
+  canWrite && i.next_step === "Import payments or confirm they are up to date" ? "/payments/import" : `/invoices/${i.id}`;
+/** What a person does next with an open reminder. */
+export const draftStep = (d: { status: string; block_reason?: string | null }): string =>
+  d.status === "blocked" ? `Needs fixing: ${d.block_reason ?? "a check failed"}` : d.status === "approved" ? "Approved: press Send"
+    : d.status === "queued" ? `Waiting: ${d.block_reason ?? "press Send again"}` : d.status === "failed" ? `Not sent: ${d.block_reason ?? "open it to see why"}` : "Ready to approve";
 export const pgTime = (s: string): Date => new Date(s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00"));

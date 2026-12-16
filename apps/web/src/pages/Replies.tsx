@@ -95,7 +95,7 @@ export function Replies() {
         <PanelTitle>Client replies</PanelTitle>
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <p className="max-w-3xl text-[12.5px] text-muted">
-            Clients reply to your own mailbox (the accounts email in Settings → Your company). Read the reply there, then record here what they said: NoChase
+            Clients reply to your own mailbox (the accounts email in Settings → Business profile). Read the reply there, then record here what they said: NoChase
             takes the next step and won't chase where it shouldn't. If an Admin connects the business mailbox (Settings &gt; Integrations),
             new client emails are also listed above, ready to record.
           </p>

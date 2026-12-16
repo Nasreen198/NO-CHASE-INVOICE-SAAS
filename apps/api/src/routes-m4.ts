@@ -75,7 +75,8 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
                 i.due_date::text, i.reminder_count,
                 (select p.promised_date::text from (select q.promised_date, q.status from public.promises q where q.invoice_id = i.id
                    order by (q.status = 'open') desc, q.created_at desc limit 1) p where p.status in ('open', 'broken')) as promise_date,
-                (select r.id from public.reminders r where r.customer_id = i.customer_id and r.status in ('draft', 'blocked')) as draft_id
+                (select r.id from public.reminders r where r.business_id = i.business_id and r.customer_id = i.customer_id and r.status in ('draft', 'blocked', 'approved', 'queued', 'failed')
+                   order by r.created_at desc limit 1) as draft_id
            from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
            join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
           where i.business_id = $1 and i.id = any($2::uuid[]) order by c.name, i.due_date`, [mm.businessId, readyIds]);

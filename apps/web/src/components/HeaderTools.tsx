@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as 
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AlertTriangle, Bell, ChevronDown, CornerDownLeft, FilePlus2, FileText, Inbox, LayoutGrid, ListOrdered, MailCheck, MessageSquare, Search, Settings, Upload, CreditCard, Users, CheckSquare } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
-import { api, type Draft } from "../lib/api";
+import { api, draftStep, needsLink, type Draft } from "../lib/api";
 import { formatMoney } from "../lib/money";
 import { cn } from "../lib/cn";
 import { useRefresh } from "./Activity";
@@ -213,7 +213,7 @@ export function Notifications() {
     setFailed(false);
     // D76: plain "ready to chase" belongs to Who to remind next, not To do today
     const t = api<{ items: NeedsItem[] }>("/needs-you-today").then((r) => (r.items ?? []).filter((i) => !(i.chase?.allowed && i.next_step.startsWith("Ready to chase"))));
-    const d = api<{ open: Draft[] }>("/reminders").then((r) => (r.open ?? []).filter((x) => x.status === "draft" || x.status === "blocked"));
+    const d = api<{ open: Draft[] }>("/reminders").then((r) => r.open ?? []);
     // new client emails: only when a mailbox is connected (an error here just means there are none to show)
     const m = canMail ? api<{ emails: MailItem[] }>("/mail/new").then((r) => (Array.isArray(r?.emails) ? r.emails : [])).catch((): MailItem[] => []) : Promise.resolve(null);
     const y = api<{ connection: { provider: string } | null; runs?: Array<{ id: string; provider: string; status: string; error: string | null }> }>("/accounting/connection")
@@ -304,9 +304,9 @@ export function Notifications() {
               </section>
             ) : null}
             <Section title="To do today" to="/" empty={todo ? "Nothing unusual today." : "Loading…"}
-              items={(todo ?? []).map((i) => ({ key: i.id, to: `/invoices/${i.id}`, icon: <Inbox size={14} />, title: i.customer_name, sub: `${i.invoice_number} · ${i.next_step}` }))} />
-            <Section title="Approvals waiting" to="/approvals" empty={drafts ? "No drafts waiting." : "Loading…"}
-              items={(drafts ?? []).map((d) => ({ key: d.id, to: `/approvals/${d.id}`, icon: <MailCheck size={14} />, title: d.customer_name, sub: d.status === "blocked" ? `Needs fixing: ${d.block_reason ?? "a check failed"}` : "Ready to approve" }))} />
+              items={(todo ?? []).map((i) => ({ key: i.id, to: needsLink(i, canMail), icon: <Inbox size={14} />, title: i.customer_name, sub: `${i.invoice_number} · ${i.next_step}` }))} />
+            <Section title="Approvals waiting" to="/approvals" empty={drafts ? "No reminders waiting." : "Loading…"}
+              items={(drafts ?? []).map((d) => ({ key: d.id, to: `/approvals/${d.id}`, icon: <MailCheck size={14} />, title: d.customer_name, sub: draftStep(d) }))} />
             {wa?.length ? (
               <Section title="WhatsApp replies waiting" to="/replies" empty=""
                 items={wa.map((x) => ({ key: x.id, to: "/replies", icon: <MessageSquare size={14} />, title: x.customer_name, sub: WA_WHAT[x.kind] ?? "WhatsApp reply" }))} />

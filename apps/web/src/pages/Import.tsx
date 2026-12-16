@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { FileUp } from "lucide-react";
 import { Button, ErrorNote, Input, Panel, PanelTitle, Pill } from "../components/ui";
 import { api, ApiError, type InvoicePreview, type PaymentPreview, type RowError } from "../lib/api";
+import { refreshAll } from "../components/Activity";
 import { cn } from "../lib/cn";
 
 type Kind = "invoices" | "payments";
@@ -69,6 +70,7 @@ function UpToDate() {
     try {
       const r = await api<{ payments_fresh_on: string | null }>("/payments/up-to-date", { method: "POST", body: {} });
       setMsg(`Thanks. Payment data counts as up to date as of ${r.payments_fresh_on}.`);
+      refreshAll();
     } catch (e) {
       setMsg(e instanceof ApiError ? e.message : "Could not save that.");
     } finally { setBusy(false); }
@@ -127,6 +129,7 @@ export function Import({ kind }: { kind: Kind }) {
         ? `Imported: ${r.created ?? 0} new invoice(s), ${r.updated ?? 0} updated, ${r.customers ?? 0} new client(s).`
         : `Recorded ${r.created ?? 0} payment row(s).`);
       setPreview(null);
+      refreshAll();
       if (fileRef.current) fileRef.current.value = "";
     } catch (e) {
       // Any refusal means the preview is out of date: clear it and ask for a fresh upload (V2-08).

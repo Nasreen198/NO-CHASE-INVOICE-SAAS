@@ -72,7 +72,7 @@ export function Priority() {
               h.last_reply_on ? `last reply ${day(h.last_reply_on)}` : "no reply recorded",
               h.open_tasks ? `${h.open_tasks} open task${h.open_tasks === 1 ? "" : "s"}` : null,
             ].filter(Boolean).join(" · ") : null;
-            const next = c.draft_id ? "A reminder draft is waiting: review and approve it." : canWrite ? "Prepare a reminder, then approve it." : "An Admin or the Accounts team prepares the reminder.";
+            const next = c.draft_id ? "A reminder is already waiting: open it to approve or send it." : canWrite ? "Prepare a reminder, then approve it." : "An Admin or the Accounts team prepares the reminder.";
             return (
               <li key={c.customer_id} className="rounded-xl border border-edge bg-raised p-3.5 transition-colors hover:border-accent/50">
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -84,7 +84,7 @@ export function Priority() {
                     </div>
                   </div>
                   {c.draft_id ? (
-                    <Link to={`/approvals/${c.draft_id}`} className="inline-flex items-center rounded-xl border border-edge px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-card">Open draft</Link>
+                    <Link to={`/approvals/${c.draft_id}`} className="inline-flex items-center rounded-xl border border-edge px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-card">Open reminder</Link>
                   ) : canWrite ? (
                     <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={busy === c.customer_id} onClick={() => void prepare(c.customer_id)}>
                       {busy === c.customer_id ? "Preparing…" : "Prepare reminder"}

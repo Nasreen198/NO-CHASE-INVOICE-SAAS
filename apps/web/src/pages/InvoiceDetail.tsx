@@ -24,7 +24,7 @@ const HOLD_TYPES: Array<[string, string]> = [
 ];
 const HOLD_LABEL: Record<string, string> = {
   manual: "Paused", claimed_paid: "Client says paid", missing_po: "Missing PO", awaiting_client_approval: "Awaiting client approval",
-  wrong_contact: "Wrong contact", reopened_needs_review: "Reopened: needs review",
+  wrong_contact: "Wrong contact", reopened_needs_review: "Reopened: needs review", customer_query: "Client has a question",
 };
 type Action = "payment" | "claim" | "promise" | "hold" | "dispute" | "resolve" | "optout" | "contact" | "overpaid" | "void" | "issue" | "discard" | null;
 
@@ -166,15 +166,18 @@ export function InvoiceDetail() {
   const [f, setF] = useState<Record<string, string>>({});
   const nav = useNavigate();
   const [drafting, setDrafting] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
   const [replying, setReplying] = useState(false);
   const [replied, setReplied] = useState<ReplyAction[] | null>(null);
   async function prepareReminder() {
     if (!d) return;
-    setDrafting(true); setNotice(null);
+    setDrafting(true); setDraftError(null);
     try {
       const x = await api<{ id: string }>("/reminders/generate", { method: "POST", body: { customer_id: d.customer_id } });
       nav(`/approvals/${x.id}`);
-    } catch (e) { setNotice(e instanceof ApiError ? e.message : "Could not prepare a reminder."); }
+    } catch (e) { const waiting = e instanceof ApiError && e.code === "reminder_waiting" ? (e.details as { reminder_id?: string } | undefined)?.reminder_id : undefined;
+      if (waiting) { nav(`/approvals/${waiting}`); return; } // one is already waiting: open it
+      setDraftError(e instanceof ApiError ? e.message : "Could not prepare a reminder."); }
     finally { setDrafting(false); }
   }
   const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -290,6 +293,7 @@ export function InvoiceDetail() {
               </a>
             ) : null}
           </div>
+          {draftError ? <div className="mt-3"><ErrorNote>{draftError}</ErrorNote></div> : null}
           <ReplyNotice actions={replied} />
         </Panel>
       </div>
@@ -418,7 +422,7 @@ export function InvoiceDetail() {
         <ol className="flex flex-col gap-2 text-[12.5px]">
           {d.timeline.map((t, i) => (
             <li key={i} className="grid gap-0.5 border-l-2 border-line pl-3 sm:grid-cols-[150px_1fr] sm:gap-3">
-              <span className="tabular-nums text-dim">{t.at.slice(0, 16).replace("T", " ")}</span>
+              <span className="tabular-nums text-dim">{pgTime(t.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: me?.business?.time_zone })}</span>
               <span>{t.text}{t.reason ? <span className="text-muted"> · {t.reason}</span> : null}</span>
             </li>
           ))}

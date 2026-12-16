@@ -8,7 +8,7 @@ import { EmptyState, ErrorState, LoadingNote, Panel, PanelTitle, Skeleton, Skele
 import { DailyCheckLine, TaskList, useRefresh } from "../components/Activity";
 import { Spark, Wave, type WavePoint } from "../components/charts";
 import { useAuth } from "../auth/AuthProvider";
-import { api, ApiError, REPLY_LABEL, type Activity, type ClientReply, type Draft, type PriorityClientRow } from "../lib/api";
+import { api, ApiError, draftStep, needsLink, REPLY_LABEL, type Activity, type ClientReply, type Draft, type PriorityClientRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
 import type { WaItem } from "../components/WhatsApp";
 import { ISO_CURRENCIES } from "../lib/currencies";
@@ -262,16 +262,17 @@ export function Dashboard() {
   const expectedTotal = ci ? ci.weeks.reduce((s, w) => s + BigInt(w.promised_minor) + BigInt(w.due_minor), 0n) : 0n;
   const ciMoney = (v: string | bigint) => `${ci?.approximate ? "≈ " : ""}${formatMoney(v.toString(), ci?.currency ?? home, ci?.exponent ?? 2)}`;
   const change = previousTotal !== null && previousTotal > 0n ? Number(((receivedTotal - previousTotal) * 1000n) / previousTotal) / 10 : null;
-  const waiting = drafts?.filter((d) => d.status === "draft" || d.status === "blocked") ?? null;
+  const waiting = drafts ?? null; // every open reminder: an approved one still needs a person to press Send
 
   // ---- Follow-up workspace (2026-12-09): what waits for a person, in one place ----
   const isPromise = (i: NeedsYou["items"][number]) => /promis/i.test(`${i.next_step} ${i.status.label}`);
   const promiseTodo = todo.filter(isPromise);
-  const otherTodo = todo.filter((i) => !isPromise(i));
+  // an overpayment is also a task (with its amount and a Done button), so it is listed once
+  const otherTodo = todo.filter((i) => !isPromise(i) && !(tasks !== null && i.next_step.startsWith("Review the overpayment")));
   const promisedWeek = (ci?.weeks[0]?.items ?? []).filter((i) => i.kind === "promise");
   const blockedCount = waiting?.filter((d) => d.status === "blocked").length ?? 0;
   const tiles2: Array<{ key: WorkTile; label: string; count: number | null; sub: string; icon: ReactNode }> = [
-    { key: "approvals", label: "Approvals", count: waiting ? waiting.length : null, sub: blockedCount ? `${blockedCount} need fixing` : "ready to review", icon: <MailCheck size={17} /> },
+    { key: "approvals", label: "Approvals", count: waiting ? waiting.length : null, sub: blockedCount ? `${blockedCount} need fixing` : "to approve or send", icon: <MailCheck size={17} /> },
     { key: "promises", label: "Promises", count: needs ? promiseTodo.length : null, sub: ci ? `${promisedWeek.length} due this week` : "to follow up", icon: <Hand size={17} /> },
     { key: "replies", label: "Replies", count: canRemind ? (mail ? mail.length + (wa?.length ?? 0) : null) : (responses ? responses.length : null), sub: canRemind ? (wa?.length ? "emails and WhatsApp replies" : "new client emails") : "latest recorded", icon: <MessageSquare size={17} /> },
     { key: "todo", label: "To do", count: needs && tasks !== null ? otherTodo.length + tasks : needs ? otherTodo.length : null, sub: "checks, calls, tasks", icon: <ListChecks size={17} /> },
@@ -440,7 +441,7 @@ export function Dashboard() {
           {shownTile === "approvals" ? (
             errors.drafts ? <ErrorState message={`Couldn't load drafts: ${errors.drafts}`} onRetry={loadToday} />
               : !waiting ? <SkeletonRows rows={3} label="Loading drafts…" />
-              : waiting.length === 0 ? <WorkEmpty text="No drafts waiting for approval." />
+              : waiting.length === 0 ? <WorkEmpty text="No reminders waiting." />
               : (
                 <>
                   <ul className="flex flex-col">
@@ -451,15 +452,15 @@ export function Dashboard() {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-[13px] font-semibold">{d.customer_name}</span>
-                          <span className="block truncate text-[11.5px] text-muted">{d.status === "blocked" ? `Needs fixing: ${d.block_reason ?? "a check failed"}` : d.template_label}</span>
+                          <span className="block truncate text-[11.5px] text-muted">{d.status === "draft" ? d.template_label : draftStep(d)}</span>
                         </span>
-                        <Link to={`/approvals/${d.id}`} aria-label={`${d.status === "blocked" ? "Fix" : "Review"} the reminder to ${d.customer_name}`} className={cn("shrink-0 rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-opacity hover:opacity-90", d.status === "blocked" ? "border border-edge hover:bg-card" : "bg-ink text-panel")}>
-                          {d.status === "blocked" ? "Fix" : "Review"}
+                        <Link to={`/approvals/${d.id}`} aria-label={`${d.status === "blocked" ? "Fix" : d.status === "draft" ? "Review" : "Open"} the reminder to ${d.customer_name}`} className={cn("shrink-0 rounded-lg px-3 py-1.5 text-[12px] font-semibold transition-opacity hover:opacity-90", d.status === "blocked" ? "border border-edge hover:bg-card" : "bg-ink text-panel")}>
+                          {d.status === "blocked" ? "Fix" : d.status === "draft" ? "Review" : "Open"}
                         </Link>
                       </li>
                     ))}
                   </ul>
-                  <WorkMore to="/approvals" text={waiting.length > 6 ? `All ${waiting.length} drafts` : "Open Approvals"} />
+                  <WorkMore to="/approvals" text={waiting.length > 6 ? `All ${waiting.length} reminders` : "Open Approvals"} />
                 </>
               )
           ) : shownTile === "promises" ? (
@@ -527,7 +528,7 @@ export function Dashboard() {
                   {otherTodo.length === 0 && !tasks ? <WorkEmpty text={hasInvoices ? "You're all caught up." : "No invoices yet."} /> : null}
                   {otherTodo.length ? (
                     <ul id="needs-list" className="flex flex-col">
-                      {(allNeeds ? otherTodo : otherTodo.slice(0, 6)).map((i) => <WorkItem key={i.id} who={i.customer_name} what={`${i.invoice_number} · ${i.status.label}`} to={`/invoices/${i.id}`} action={i.next_step} strong />)}
+                      {(allNeeds ? otherTodo : otherTodo.slice(0, 6)).map((i) => <WorkItem key={i.id} who={i.customer_name} what={`${i.invoice_number} · ${i.status.label}`} to={needsLink(i, canRemind)} action={i.next_step} strong />)}
                     </ul>
                   ) : null}
                   {otherTodo.length > 6 ? (
@@ -549,7 +550,7 @@ export function Dashboard() {
           <h2 id="priority-title" className="scroll-mt-24 text-[16px] font-bold tracking-tight">Priority follow-ups</h2>
           <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label="Show" className="flex gap-1 rounded-xl bg-card p-1">
-              {([["all", "All", prRows.length], ["nodraft", "No draft yet", prRows.filter((c) => !c.draft_id).length], ["draft", "Draft waiting", prRows.filter((c) => c.draft_id).length]] as const).map(([k, words, n]) => (
+              {([["all", "All", prRows.length], ["nodraft", "No reminder yet", prRows.filter((c) => !c.draft_id).length], ["draft", "Reminder waiting", prRows.filter((c) => c.draft_id).length]] as const).map(([k, words, n]) => (
                 <button key={k} type="button" aria-pressed={prFilter === k} onClick={() => setPrFilter(k)}
                   className={cn("rounded-lg px-2.5 py-1 text-[12px] transition-colors", prFilter === k ? "bg-panel font-semibold text-ink shadow-sm" : "text-muted hover:text-ink")}>
                   {words} <span className="num text-dim">{n}</span>
@@ -724,7 +725,7 @@ export function Dashboard() {
 
   /** Remind (NoChase drafts the email; a person approves it) or Review the draft that's already waiting. */
   function PrAction({ c }: { c: PriorityClientRow }) {
-    if (c.draft_id) return <Link to={`/approvals/${c.draft_id}`} aria-label={`Review the draft for ${c.customer_name}`} className="inline-block min-w-[84px] rounded-lg border border-edge px-3 py-1.5 text-center text-[12px] font-semibold transition-colors hover:bg-card">Review</Link>;
+    if (c.draft_id) return <Link to={`/approvals/${c.draft_id}`} aria-label={`Open the reminder for ${c.customer_name}`} className="inline-block min-w-[84px] rounded-lg border border-edge px-3 py-1.5 text-center text-[12px] font-semibold transition-colors hover:bg-card">Review</Link>;
     if (!canRemind) return null;
     return (
       <button type="button" disabled={reminding !== null} onClick={() => void remind(c.customer_id)} aria-label={reminding === c.customer_id ? `Drafting the reminder to ${c.customer_name}` : `Remind ${c.customer_name}`}
