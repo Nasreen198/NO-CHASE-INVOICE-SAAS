@@ -16,7 +16,9 @@ import type { PushInfo } from "./XeroPush";
 // older Zoho connection or sync run still reads correctly.
 export type Provider = "quickbooks" | "xero" | "zoho_books";
 export const NAMES: Record<Provider, string> = { quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" };
-export interface Connection { provider: Provider; org_name: string | null; status: "pending" | "connected" | "failed" | "disconnected"; connected_at: string | null }
+export interface Connection { provider: Provider; org_name: string | null; status: "pending" | "connected" | "failed" | "disconnected"; connected_at: string | null;
+  /** the last sync failed because the tool refused the sign-in: only signing in again helps (V14-27) */
+  sign_in_ended?: boolean }
 export interface Run {
   id: string; provider: Provider; trigger: "daily" | "manual"; status: "running" | "ok" | "partial" | "failed"; started_at: string; finished_at: string | null;
   customers_added: number; invoices_added: number; invoices_updated: number; invoices_voided: number; payments_recorded: number;
@@ -50,7 +52,7 @@ export function runSummary(r: Run): string {
 
 /** One sign-in reaches several companies: which one is this business's? (V14-25) */
 export interface CompanyChoice { provider: Provider; companies: Array<{ id: string; name: string }>; previous: string | null }
-interface Confirmed { status: string; provider: Provider; org_name: string | null; companies?: Array<{ id: string; name: string }>; previous_company?: string | null }
+interface Confirmed { status: string; provider: Provider; org_name: string | null; companies?: Array<{ id: string; name: string }>; previous_company?: string | null; sign_in_unfinished?: boolean }
 export type Busy = "" | "opening" | "checking" | "syncing" | "disconnecting";
 
 /** The accounting connection and its actions. `handleReturn`: finish a sign-in when the page opens with ?accounting=back. */
@@ -76,6 +78,13 @@ export function useBooks({ handleReturn = false }: { handleReturn?: boolean } = 
     return r;
   };
   const connectedText = (r: Confirmed) => `${NAMES[r.provider]} connected${r.org_name ? `: ${r.org_name}` : ""}. Press Sync now to bring in your invoices.`;
+  /** What a check or a return from sign-in says: the new sign-in, or (not finished) what is true of the earlier one. */
+  const tell = (r: Confirmed, works: string) => {
+    if (r.status === "choose_company") return;
+    const left = r.sign_in_unfinished ? "The new sign-in wasn't finished. " : "";
+    if (r.status === "connected") setNotice(left ? `${left}The earlier one still works.` : works, Boolean(left));
+    else setNotice(`${left}${NAMES[r.provider]} isn't connected now. Sign in again.`, true);
+  };
   const load = useCallback(() => api<Info>("/accounting/connection").then((i) => {
     setInfo(i); setLoadError(null);
     const c = i.connection;
@@ -96,9 +105,7 @@ export function useBooks({ handleReturn = false }: { handleReturn?: boolean } = 
     if (back && isAdmin) {
       setBusy("checking");
       confirm()
-        .then((r) => (r.status === "choose_company" ? undefined : r.status === "connected"
-          ? setNotice(connectedText(r))
-          : setNotice(`${NAMES[r.provider]} didn't connect. Try again.`, true)))
+        .then((r) => tell(r, connectedText(r)))
         .catch((e) => setError(errText(e, "Could not confirm the connection.")))
         .finally(() => { setBusy(""); tidy(); void load(); });
     } else {
@@ -108,10 +115,10 @@ export function useBooks({ handleReturn = false }: { handleReturn?: boolean } = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function connect() {
-    setBusy("opening"); setError(null); setNotice(null);
+  async function connect(provider: Provider = choice) {
+    setBusy("opening"); setError(null); setNotice(null); setCompanies(null);
     try {
-      const r = await api<{ redirect_url: string }>("/accounting/connect", { method: "POST", body: { provider: choice } });
+      const r = await api<{ redirect_url: string }>("/accounting/connect", { method: "POST", body: { provider } });
       if (!composioUrl(r.redirect_url)) throw new Error("Unexpected sign-in address.");
       window.location.assign(r.redirect_url);
     } catch (e) { setError(errText(e, "Could not start the connection.")); setBusy(""); }
@@ -120,8 +127,10 @@ export function useBooks({ handleReturn = false }: { handleReturn?: boolean } = 
     setBusy("checking"); setError(null); setNotice(null);
     try {
       const r = await confirm();
-      if (r.status === "connected") setNotice("The connection works."); else if (r.status !== "choose_company") setNotice("The connection needs reconnecting.", true);
+      tell(r, "The connection works.");
       await load();
+      // newer than the failed sync: the page stops saying the sign-in has ended
+      if (r.status === "connected") setInfo((i) => (i?.connection ? { ...i, connection: { ...i.connection, sign_in_ended: false } } : i));
     }
     catch (e) { setError(errText(e, "Could not check the connection.")); } finally { setBusy(""); }
   }
@@ -177,7 +186,7 @@ export function BooksLinkCard() {
           <p className="text-[12px] text-muted">Synced every morning and on Sync now. {info?.push?.available && info.push.enabled && info.push.status === "connected" ? "Pushes only payments an Admin approves." : "Read only."}</p>
         </div>
         {!info ? <Pill>{loadError ? "Couldn't check" : "Checking…"}</Pill> : !info.available.length ? <Pill>Not set up yet</Pill>
-          : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
+          : connected ? (c?.sign_in_ended ? <Pill tone="warn">Sign in again</Pill> : <Pill tone="ok">Connected</Pill>) : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
           : c?.status === "failed" ? <Pill tone="warn">Needs reconnecting</Pill> : <Pill>Not connected</Pill>}
       </div>
       <p className="text-[12.5px]">
