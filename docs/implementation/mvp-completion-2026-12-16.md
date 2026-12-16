@@ -27,10 +27,10 @@ No real message was sent and no invoice was created in Xero in this work.
 
 ## Update, 2026-12-17
 - **Xero trial (M14-L01): passed** on the Xero Demo Company, from the test project. NC-2001 was sent once as a draft with the same total, approved in Xero and linked, a 10.00 USD payment was pushed and not counted twice, then both were cancelled and NoChase marked the invoice void. The test database shows 1 send, invoice void, payment reversed.
-- **Left over on the test project:** NC-1002 (Brightline Media) is in SVT Logistics. It came from the wrong Xero organisation during the trial.
+- **Trial clean-up: done.** NC-1002 and Brightline Media, which came from the wrong Xero organisation, were deleted from SVT Logistics on the test project.
 - **Released after this report:** PR #18 (client emails open inside NoChase) and PR #19 (the Xero fixes from the trial). `main` is `c652362`; the demo API is v30. Sending invoices to Xero is still off on the demo site.
-- **Open, demo site:** the Xero sync of 19:23 UTC on 2026-12-16 failed with "TokenExpired", while the page still says "Connected". Xero must be signed in to again.
-- **Open, AI:** the OpenRouter key is not on the demo project yet, so no AI feature has been tried with a real model.
+- **Open, demo site:** the Xero sign-in has expired. The syncs of 19:23 and 19:40 UTC on 2026-12-16 failed, while the page still said "Connected". Next: Check the connection, Reconnect, choose "Nochase", Sync now.
+- **Open, AI:** the key is on the demo project since 19:37 UTC on 2026-12-16. With the free model `z-ai/glm-5.3:free`, 4 of 5 requests failed; the one answer (invoice details) was right. Reply suggestions got no answer, and friendlier wording has not been tried. A paid model needs OpenRouter credit, which Razeen must approve.
 
 ## 4. Blocked outside NoChase
 | What | Needs |
