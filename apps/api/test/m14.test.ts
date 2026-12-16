@@ -10,7 +10,7 @@ import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
 import { FakeBooks, type BookInvoice } from "../src/accounting.js";
 import { ComposioXeroWriter, FakePushConnector, FakeXeroWriter, PUSH_TIMING, type ConfigWithPush } from "../src/accounting-push.js";
-import { runInvoicePushJob } from "../src/invoice-push.js";
+import { makePushJob, runInvoicePushJob } from "../src/invoice-push.js";
 import { createUser, localStack, ownerPool } from "./local.js";
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 180_000 });
@@ -150,6 +150,23 @@ describe("settings and switches (T06, D82 #9 and #13)", () => {
     expect((await runInvoicePushJob({ ...cfg, push: undefined }, db, biz)).processed).toBe(0);
     await settings({ enabled: true });
     expect(await job()).toMatchObject({ sent: 1 });
+  });
+});
+
+describe("a send job that was lost (V14-24, found in M14-L01)", () => {
+  const queued = async () => Number((await owner.query("select count(*) as n from pgmq.q_nochase_jobs where message->>'name' = 'accounting_push' and message->>'business_id' = $1", [biz])).rows[0].n);
+  it("a server without the push settings doesn't finish the job; a sync queues it again only when something waits", async () => {
+    const i = await make(); const id = await approved(i.id);
+    await expect(makePushJob({ ...cfg, push: undefined })({}, { msgId: "1", attempt: 1, businessId: biz, db })).rejects.toThrow(/off on this server/);
+    expect(await row(id)).toMatchObject({ status: "approved", sends: 0 });
+    await owner.query("delete from pgmq.q_nochase_jobs where message->>'name' = 'accounting_push' and message->>'business_id' = $1", [biz]); // lost
+    await settings({ enabled: false }); await owner.query("delete from pgmq.q_nochase_jobs where message->>'name' = 'accounting_push' and message->>'business_id' = $1", [biz]);
+    await sync(); expect(await queued()).toBe(0); // the switch is off: it waits
+    await owner.query("update public.accounting_connections set invoice_push_enabled = true where business_id = $1", [biz]);
+    await sync(); expect(await queued()).toBe(1);
+    expect(await job()).toMatchObject({ sent: 1 });
+    await owner.query("delete from pgmq.q_nochase_jobs where message->>'name' = 'accounting_push' and message->>'business_id' = $1", [biz]);
+    await sync(); expect(await queued()).toBe(0); // nothing waits
   });
 });
 
