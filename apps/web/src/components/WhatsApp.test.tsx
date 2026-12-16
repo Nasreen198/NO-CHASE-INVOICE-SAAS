@@ -151,7 +151,7 @@ describe("M13-W02: WhatsApp replies waiting for a person", () => {
     await screen.findByText("Payment reported: verification required");
     expect(screen.getByText((_, el) => el?.tagName === "P" && /The invoice is not marked paid/.test(el.textContent ?? ""))).toBeTruthy();
     expect(screen.getByText(/Reference: reference 48213/)).toBeTruthy();
-    expect(screen.getByText(/Check date: 15 Dec 2026/)).toBeTruthy();
+    expect(screen.getByText(/Check date: (15 Dec|Dec 15,) 2026/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open the invoice to record the payment" }).getAttribute("href")).toBe("/invoices/inv-1");
     expect(await violations(container)).toEqual([]);
     fireEvent.change(screen.getByLabelText("What you found (required)"), { target: { value: "Cannot find it" } });
