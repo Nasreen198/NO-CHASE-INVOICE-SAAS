@@ -3,7 +3,7 @@
 Branch `xero-invoice-push-plan`, written 2026-12-15. Builds on M9 (invoices made in NoChase), M11 (the Xero pull) and M12 (payment push, branch `milestone-12-xero-two-way`, PR #14, live test M12-L01 passed on 2026-12-15).
 The number 14 is used because `milestone-13-whatsapp` is already taken.
 
-> **Status: plan only. Nothing is built or deployed.**
+> **Status (2026-12-16): built on branch `milestone-14-xero-invoice-push`, tested on TEST with a stand-in for Xero; not audited, not deployed, not live.** See `implementation-report.md`, including where the build differs from this plan.
 >
 > **Approvals so far:** Razeen approved, as relayed by Nasreen in chat on 2026-12-15:
 > - **D82 #1:** NoChase-made invoices may be created in Xero. This replaces D79 #7.
@@ -106,6 +106,7 @@ The one-page version for Razeen is `d82-decision-review.md`.
 6. The accountant approves the draft in Xero. The next pull sees it as AUTHORISED and keeps it up to date (Xero is the master). From then on, payments recorded in NoChase on it can be pushed (M12, unchanged).
 
 ### 4.2 Database (one new migration, test project first)
+> **Changed in the build:** invoices have tables of their own (`accounting_invoice_pushes`, `accounting_invoice_push_attempts`) instead of a new `kind` in `accounting_push_items`, so M12's tested payment rules stay untouched. The rest of this section is the original plan.
 - `accounting_push_items`:
   - `kind` allows `'invoice'`;
   - `payment_id` and `external_invoice_id` may be null for `kind = 'invoice'` (checks: payment rows still need both; invoice rows need `invoice_id`);

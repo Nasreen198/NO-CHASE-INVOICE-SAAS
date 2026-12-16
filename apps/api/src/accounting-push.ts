@@ -12,7 +12,11 @@
  *   GET  /Payments?where=Invoice.InvoiceID==guid  every payment on that invoice, deleted ones included
  *   GET  /Accounts                                bank accounts that can take payments
  *   PUT  /Payments                                create ONE payment (with Idempotency-Key)
- * Never: deleting or changing a payment, changing an invoice, contact or anything else.
+ * and for invoices made in NoChase (M14, D82; the rules are in invoice-push.ts):
+ *   GET  /Invoices?InvoiceNumbers=, /Contacts?searchTerm=, /Contacts/{id}, /TaxRates, /Currencies
+ *   PUT  /Invoices                                create ONE invoice, always Status DRAFT (with Idempotency-Key)
+ *   PUT  /Contacts                                create ONE contact, when the approval said so (with Idempotency-Key)
+ * Never: deleting or changing a payment, an invoice, a contact or anything else; never an approved (AUTHORISED) invoice.
  *
  * Guards against paying twice (plan 4.4 and 4.6): one row per NoChase payment; one send at a time per row; Xero's
  * Idempotency-Key (kept 6 minutes by Xero, reused here for 5); the "NoChase P-<code>" marker at the start of the payment's
@@ -50,7 +54,30 @@ export type XeroResult<T> =
   | { kind: "auth"; status: number; message: string }
   | { kind: "no_answer"; status: number | null; message: string };
 
+// ---- M14: invoices made in NoChase ----
+export interface XeroSalesInvoice { id: string; number: string; status: string; contactId: string; currency: string; total: string; date: string | null; dueDate: string | null }
+export interface XeroContact { id: string; name: string; status: string; email: string | null; address: string | null }
+export interface XeroSalesAccount { code: string; name: string }
+export interface XeroTaxRate { type: string; name: string; rate: string }
+export interface NewContact { name: string; email: string | null; address: string | null }
+export interface NewInvoice {
+  contactId: string; number: string; reference: string | null; date: string; dueDate: string; currency: string; exponent: number;
+  lines: Array<{ description: string; quantity: string; unitPrice: string; accountCode: string; taxType: string }>;
+}
+
 export interface BooksWriter {
+  /** live (not deleted or voided) sales invoices with exactly this number; strict: no list is "no_answer" */
+  invoicesByNumber(cid: string, bid: string, tenant: string, number: string): Promise<XeroResult<XeroSalesInvoice[]>>;
+  readSalesInvoice(cid: string, bid: string, tenant: string, invoiceId: string): Promise<XeroResult<XeroSalesInvoice>>;
+  readContact(cid: string, bid: string, tenant: string, contactId: string): Promise<XeroResult<XeroContact>>;
+  /** active contacts with this name (letter case and repeated spaces ignored); strict */
+  contactsByName(cid: string, bid: string, tenant: string, name: string): Promise<XeroResult<XeroContact[]>>;
+  listSalesAccounts(cid: string, bid: string, tenant: string): Promise<XeroResult<XeroSalesAccount[]>>;
+  listTaxRates(cid: string, bid: string, tenant: string): Promise<XeroResult<XeroTaxRate[]>>;
+  listCurrencies(cid: string, bid: string, tenant: string): Promise<XeroResult<string[]>>;
+  createContact(cid: string, bid: string, tenant: string, c: NewContact, idempotencyKey: string): Promise<XeroResult<{ contactId: string }>>;
+  /** always a DRAFT */
+  createInvoice(cid: string, bid: string, tenant: string, i: NewInvoice, idempotencyKey: string): Promise<XeroResult<XeroSalesInvoice>>;
   readInvoice(cid: string, bid: string, tenant: string, invoiceId: string): Promise<XeroResult<XeroInvoiceNow>>;
   /** strict: an answer without a Payments list is "no_answer", never "none" */
   paymentsForInvoice(cid: string, bid: string, tenant: string, invoiceId: string): Promise<XeroResult<XeroPaymentSeen[]>>;
@@ -88,15 +115,26 @@ const headerOf = (h: Record<string, unknown>, name: string) => {
   return Array.isArray(v) ? str(v[0]) : str(v);
 };
 const intOrNull = (s: string) => (/^\d+$/.test(s) ? Number(s) : null);
+/** The validation errors Xero put on the one payment, invoice or contact a request was about (also with HTTP 200, E11, E12, E14). */
+function itemErrors(body: unknown): string[] {
+  const b = obj(body);
+  for (const k of ["Payments", "Invoices", "Contacts"]) {
+    const first = Array.isArray(b[k]) ? obj((b[k] as unknown[])[0]) : {};
+    if (Array.isArray(first.ValidationErrors) && first.ValidationErrors.length) return first.ValidationErrors.map((e) => str(obj(e).Message)).filter(Boolean).concat("Xero refused it").slice(0, 3);
+  }
+  return [];
+}
 /** Xero's own short error text: { Message } or { Elements: [{ ValidationErrors: [{ Message }] }] } */
 function xeroMessage(body: unknown): string {
   const b = obj(body);
   const el = Array.isArray(b.Elements) ? obj(b.Elements[0]) : {};
   const ve = Array.isArray(el.ValidationErrors) ? obj(el.ValidationErrors[0]) : {};
-  const pay = Array.isArray(b.Payments) ? obj(b.Payments[0]) : {};
-  const pve = Array.isArray(pay.ValidationErrors) ? obj(pay.ValidationErrors[0]) : {};
-  return (str(ve.Message) || str(pve.Message) || str(b.Message) || str(b.Detail) || str(b.message) || "Xero refused it").slice(0, 280);
+  return (str(ve.Message) || itemErrors(body)[0] || str(b.Message) || str(b.Detail) || str(b.message) || "Xero refused it").slice(0, 280);
 }
+/** Xero answers a refused item with an all-zero id (E12): that is never a created one. */
+const realId = (v: unknown) => { const s = str(v); return s && !/^[0-]+$/.test(s) ? s : ""; };
+/** One name for comparing clients and contacts: letter case, outer and repeated spaces don't count (D82 #8). */
+export const contactKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
 
 /**
  * Xero through Composio's raw-request route. The answer's wrapping isn't fully documented (plan, next-steps.md §3
@@ -149,9 +187,8 @@ export class ComposioXeroWriter implements BooksWriter {
     if (status >= 400) return { kind: "refused", status, message: xeroMessage(body), limits };
     const v = read(body);
     if (v === null) {
-      // a 200 whose payment carries validation errors is a refusal, not a success
-      const pay = Array.isArray(obj(body).Payments) ? obj((obj(body).Payments as unknown[])[0]) : {};
-      if (Array.isArray(pay.ValidationErrors) && pay.ValidationErrors.length) return { kind: "refused", status, message: xeroMessage(body), limits };
+      // a 200 whose payment, invoice or contact carries validation errors is a refusal, not a success
+      if (itemErrors(body).length) return { kind: "refused", status, message: xeroMessage(body), limits };
       return { kind: "no_answer", status, message: "Xero's answer couldn't be read" };
     }
     return { kind: "ok", value: v, status, limits };
@@ -190,6 +227,78 @@ export class ComposioXeroWriter implements BooksWriter {
       return id && !(Array.isArray(pay!.ValidationErrors) && pay!.ValidationErrors.length) ? { paymentId: id } : null;
     });
   }
+
+  // ---- M14: invoices made in NoChase ----
+  async invoicesByNumber(cid: string, bid: string, tenant: string, number: string) {
+    const r = await this.raw(cid, bid, tenant, "GET", `/Invoices?InvoiceNumbers=${encodeURIComponent(number)}`);
+    return this.classify(r, (b) => {
+      const list = findListOrNull(b, "Invoices"); // no list at all: unreadable, never "none"
+      return list ? list.filter((i) => (str(i.Type) || "ACCREC") === "ACCREC").map(readXeroSales)
+        .filter((i) => i.id && i.number.toLowerCase() === number.toLowerCase() && i.status !== "DELETED" && i.status !== "VOIDED") : null;
+    });
+  }
+  async readSalesInvoice(cid: string, bid: string, tenant: string, invoiceId: string) {
+    const r = await this.raw(cid, bid, tenant, "GET", `/Invoices/${encodeURIComponent(invoiceId)}`);
+    return this.classify(r, (b) => { const i = (findListOrNull(b, "Invoices") ?? [])[0]; const x = i ? readXeroSales(i) : null; return x?.id ? x : null; });
+  }
+  async readContact(cid: string, bid: string, tenant: string, contactId: string) {
+    const r = await this.raw(cid, bid, tenant, "GET", `/Contacts/${encodeURIComponent(contactId)}`);
+    return this.classify(r, (b) => { const c = (findListOrNull(b, "Contacts") ?? [])[0]; const x = c ? readXeroContact(c) : null; return x?.id ? x : null; });
+  }
+  async contactsByName(cid: string, bid: string, tenant: string, name: string) {
+    const r = await this.raw(cid, bid, tenant, "GET", `/Contacts?searchTerm=${encodeURIComponent(name.trim().replace(/\s+/g, " "))}&page=1&pageSize=1000`);
+    return this.classify(r, (b) => {
+      const list = findListOrNull(b, "Contacts");
+      return list ? list.map(readXeroContact).filter((c) => c.id && c.status === "ACTIVE" && contactKey(c.name) === contactKey(name)) : null;
+    });
+  }
+  async listSalesAccounts(cid: string, bid: string, tenant: string) {
+    const r = await this.raw(cid, bid, tenant, "GET", "/Accounts");
+    return this.classify(r, (b) => {
+      const list = findListOrNull(b, "Accounts");
+      return list ? list.filter((a) => str(a.Status).toUpperCase() !== "ARCHIVED" && str(a.Class).toUpperCase() === "REVENUE" && str(a.Code))
+        .map((a) => ({ code: str(a.Code).slice(0, 50), name: str(a.Name).slice(0, 200) })) : null;
+    });
+  }
+  async listTaxRates(cid: string, bid: string, tenant: string) {
+    const r = await this.raw(cid, bid, tenant, "GET", "/TaxRates");
+    return this.classify(r, (b) => {
+      const list = findListOrNull(b, "TaxRates");
+      return list ? list.filter((t) => (str(t.Status).toUpperCase() || "ACTIVE") === "ACTIVE" && t.CanApplyToRevenue !== false && str(t.TaxType))
+        .map((t) => ({ type: str(t.TaxType).slice(0, 50), name: str(t.Name).slice(0, 100) || str(t.TaxType), rate: decimalOf(t.EffectiveRate) ?? "" })).filter((t) => t.rate) : null;
+    });
+  }
+  async listCurrencies(cid: string, bid: string, tenant: string) {
+    const r = await this.raw(cid, bid, tenant, "GET", "/Currencies");
+    return this.classify(r, (b) => { const list = findListOrNull(b, "Currencies"); return list ? list.map((c) => str(c.Code).toUpperCase()).filter(Boolean) : null; });
+  }
+  async createContact(cid: string, bid: string, tenant: string, c: NewContact, idempotencyKey: string) {
+    const body = { Contacts: [{ Name: c.name, ...(c.email ? { EmailAddress: c.email } : {}),
+      ...(c.address ? { Addresses: [{ AddressType: "POBOX", AddressLine1: c.address.replace(/\s*\r?\n\s*/g, ", ").slice(0, 500) }] } : {}) }] };
+    const r = await this.raw(cid, bid, tenant, "PUT", "/Contacts?SummarizeErrors=false", body, { "Idempotency-Key": idempotencyKey });
+    return this.classify(r, (b) => { const id = realId((findListOrNull(b, "Contacts") ?? [])[0]?.ContactID); return id && !itemErrors(b).length ? { contactId: id } : null; });
+  }
+  async createInvoice(cid: string, bid: string, tenant: string, i: NewInvoice, idempotencyKey: string) {
+    const body = { Invoices: [{
+      Type: "ACCREC", Status: "DRAFT", Contact: { ContactID: i.contactId }, InvoiceNumber: i.number, ...(i.reference ? { Reference: i.reference } : {}),
+      Date: i.date, DueDate: i.dueDate, CurrencyCode: i.currency, LineAmountTypes: "Exclusive",
+      LineItems: i.lines.map((l) => ({ Description: l.description, Quantity: Number(l.quantity), UnitAmount: Number(l.unitPrice), AccountCode: l.accountCode, TaxType: l.taxType })),
+    }] };
+    // unitdp=4: prices with 3 decimals (KWD) aren't cut to 2
+    const r = await this.raw(cid, bid, tenant, "PUT", `/Invoices?SummarizeErrors=false${i.exponent > 2 ? "&unitdp=4" : ""}`, body, { "Idempotency-Key": idempotencyKey });
+    return this.classify(r, (b) => { const x = (findListOrNull(b, "Invoices") ?? [])[0]; const v = x ? readXeroSales(x) : null; return v?.id && !itemErrors(b).length ? v : null; });
+  }
+}
+export function readXeroSales(i: Record<string, unknown>): XeroSalesInvoice {
+  return {
+    id: realId(i.InvoiceID), number: str(i.InvoiceNumber).trim(), status: str(i.Status).toUpperCase(), contactId: str(obj(i.Contact).ContactID),
+    currency: str(i.CurrencyCode).toUpperCase(), total: decimalOf(i.Total) ?? "", date: xeroDay(i.DateString ?? i.Date), dueDate: xeroDay(i.DueDateString ?? i.DueDate),
+  };
+}
+export function readXeroContact(c: Record<string, unknown>): XeroContact {
+  const list = (Array.isArray(c.Addresses) ? c.Addresses : []).map(obj);
+  const lines = (a: Record<string, unknown>) => ["AddressLine1", "AddressLine2", "AddressLine3", "AddressLine4", "City", "Region", "PostalCode", "Country"].map((k) => str(a[k]).trim()).filter(Boolean).join(", ");
+  return { id: realId(c.ContactID), name: str(c.Name).trim(), status: str(c.ContactStatus).toUpperCase() || "ACTIVE", email: str(c.EmailAddress).trim() || null, address: list.map(lines).find(Boolean)?.slice(0, 300) ?? null };
 }
 export function readXeroInvoice(i: Record<string, unknown>): XeroInvoiceNow {
   return {
@@ -232,11 +341,12 @@ const ROW_COLS = `id, business_id, org_id, code, payment_id, invoice_id, externa
 export interface PushConn {
   provider: string; status: string; org_id: string | null; push_enabled: boolean; push_status: string; push_connected_account_id: string | null;
   push_pending_account_id: string | null; push_account_id: string | null; push_account_name: string | null; push_account_currency: string | null;
+  invoice_push_enabled: boolean; sales_account_code: string | null; sales_account_name: string | null; // M14
 }
 export async function pushConnection(tx: Tx, businessId: string, lock = false): Promise<PushConn | null> {
   const { rows } = await tx.query<PushConn>(
     `select provider, status, org_id, push_enabled, push_status, push_connected_account_id, push_pending_account_id, push_account_id,
-            push_account_name, push_account_currency from public.accounting_connections where business_id = $1 ${lock ? "for update" : ""}`, [businessId]);
+            push_account_name, push_account_currency, invoice_push_enabled, sales_account_code, sales_account_name from public.accounting_connections where business_id = $1 ${lock ? "for update" : ""}`, [businessId]);
   return rows[0] ?? null;
 }
 
@@ -663,7 +773,96 @@ export class FakeXeroWriter implements BooksWriter {
     const i = this.invoices.get(p.invoiceId)!;
     p.status = "DELETED"; i.due = Math.round((i.due + p.amount) * 100) / 100; i.paid = Math.round((i.paid - p.amount) * 100) / 100; i.status = "AUTHORISED"; i.updated += 1;
   }
-  expireKeys() { this.keys.clear(); }
+  expireKeys() { this.keys.clear(); this.saleKeys.clear(); }
+
+  // ---- M14: invoices made in NoChase ----
+  sales: XeroSalesInvoice[] = [];
+  contacts: XeroContact[] = [];
+  salesAccounts: XeroSalesAccount[] = [{ code: "200", name: "Sales" }];
+  taxRates: XeroTaxRate[] = [{ type: "NONE", name: "Tax Exempt", rate: "0" }, { type: "OUTPUT", name: "Tax on Sales", rate: "8.25" }, { type: "OUTPUT18", name: "GST on Income", rate: "18" }];
+  currencies = ["USD", "JPY", "KWD"];
+  saleKeys = new Map<string, { at: number; body: string; result: XeroResult<unknown> }>();
+  /** every invoice and contact asked for, as it was sent */
+  saleBodies: NewInvoice[] = [];
+  contactBodies: NewContact[] = [];
+  /** the next createInvoice calls: "ok" | "lost" (made, answer lost) | "timeout" (not made) | "429" | "401" | "refused" */
+  salePlan: string[] = [];
+  contactPlan: string[] = []; // createContact: the same words
+  numberPlan: string[] = [];  // invoicesByNumber: "ok" | "unreadable" | "401"
+  duringSale: Array<() => Promise<void>> = [];
+  addContact(name: string, opts: Partial<XeroContact> = {}) { const c = { id: randomUUID(), name, status: "ACTIVE", email: null, address: null, ...opts }; this.contacts.push(c); return c.id; }
+  private plan<T>(p: string): XeroResult<T> | null {
+    if (p === "429") return { kind: "rate_limited", status: 429, retryAfter: 30, problem: "minute", limits: this.lim };
+    if (p === "401") return { kind: "auth", status: 401, message: "Xero refused the connection (reconnect it)" };
+    if (p === "timeout") return { kind: "no_answer", status: null, message: "No answer in 25 s" };
+    if (p === "unreadable") return { kind: "no_answer", status: 200, message: "Xero's answer couldn't be read" };
+    if (p === "refused") return { kind: "refused", status: 200, message: "Account code '200' is not a valid code for this document.", limits: this.lim };
+    return null;
+  }
+  private ok<T>(value: T): XeroResult<T> { return { kind: "ok", status: 200, limits: this.lim, value }; }
+  async invoicesByNumber(_c: string, _b: string, _t: string, number: string): Promise<XeroResult<XeroSalesInvoice[]>> {
+    this.calls.push({ op: "byNumber" });
+    return this.plan<XeroSalesInvoice[]>(this.numberPlan.shift() ?? "ok")
+      ?? this.ok(this.sales.filter((i) => i.number.toLowerCase() === number.toLowerCase() && !["DELETED", "VOIDED"].includes(i.status)).map((i) => ({ ...i })));
+  }
+  async readSalesInvoice(_c: string, _b: string, _t: string, id: string): Promise<XeroResult<XeroSalesInvoice>> {
+    this.calls.push({ op: "readSale" });
+    const i = this.sales.find((x) => x.id === id);
+    return i ? this.ok({ ...i }) : { kind: "not_found", status: 404, limits: this.lim };
+  }
+  async readContact(_c: string, _b: string, _t: string, id: string): Promise<XeroResult<XeroContact>> {
+    this.calls.push({ op: "readContact" });
+    const c = this.contacts.find((x) => x.id === id);
+    return c ? this.ok({ ...c }) : { kind: "not_found", status: 404, limits: this.lim };
+  }
+  async contactsByName(_c: string, _b: string, _t: string, name: string): Promise<XeroResult<XeroContact[]>> {
+    this.calls.push({ op: "contactsByName" });
+    return this.ok(this.contacts.filter((c) => c.status === "ACTIVE" && contactKey(c.name) === contactKey(name)).map((c) => ({ ...c })));
+  }
+  async listSalesAccounts(): Promise<XeroResult<XeroSalesAccount[]>> { this.calls.push({ op: "salesAccounts" }); return this.ok(this.salesAccounts); }
+  async listTaxRates(): Promise<XeroResult<XeroTaxRate[]>> { this.calls.push({ op: "taxRates" }); return this.ok(this.taxRates); }
+  async listCurrencies(): Promise<XeroResult<string[]>> { this.calls.push({ op: "currencies" }); return this.ok(this.currencies); }
+  private async once<T>(key: string, body: unknown, plan: string, make: () => XeroResult<T>): Promise<XeroResult<T>> {
+    const early = plan === "lost" ? null : this.plan<T>(plan);
+    if (early) return early;
+    const text = JSON.stringify(body);
+    const cached = this.saleKeys.get(key);
+    if (cached && this.clock() - cached.at < 6 * 60_000) {
+      return cached.body === text ? cached.result as XeroResult<T> : { kind: "refused", status: 400, message: `Idempotency Key: ${key} is used with a different request.`, limits: this.lim };
+    }
+    const result = make();
+    this.saleKeys.set(key, { at: this.clock(), body: text, result });
+    return plan === "lost" ? { kind: "no_answer", status: null, message: "No answer in 25 s" } : result;
+  }
+  async createContact(_c: string, _b: string, _t: string, c: NewContact, key: string): Promise<XeroResult<{ contactId: string }>> {
+    this.calls.push({ op: "createContact", key }); this.contactBodies.push(c);
+    return this.once(key, c, this.contactPlan.shift() ?? "ok", () =>
+      this.contacts.some((x) => x.status === "ACTIVE" && x.name.toLowerCase() === c.name.toLowerCase())
+        ? { kind: "refused", status: 200, message: `The contact name ${c.name} is already assigned to another contact. The contact name must be unique across all active contacts.`, limits: this.lim }
+        : this.ok({ contactId: this.addContact(c.name, { email: c.email, address: c.address }) }));
+  }
+  async createInvoice(_c: string, _b: string, _t: string, i: NewInvoice, key: string): Promise<XeroResult<XeroSalesInvoice>> {
+    this.calls.push({ op: "createInvoice", key }); this.saleBodies.push(i);
+    const during = this.duringSale.shift();
+    if (during) await during();
+    return this.once(key, i, this.salePlan.shift() ?? "ok", () => {
+      if (this.sales.some((x) => x.number === i.number && !["DELETED", "VOIDED"].includes(x.status))) return { kind: "refused", status: 200, message: "Invoice # must be unique.", limits: this.lim };
+      if (!this.currencies.includes(i.currency)) return { kind: "refused", status: 200, message: `Organisation is not subscribed to currency ${i.currency}`, limits: this.lim };
+      // like Xero (E13): tax is rounded on every line, then added up
+      const f = 10 ** i.exponent;
+      let total = 0;
+      for (const l of i.lines) {
+        const net = Math.round(Number(l.quantity) * Number(l.unitPrice) * f + 1e-6);
+        total += net + Math.round((net * Number(this.taxRates.find((t) => t.type === l.taxType)?.rate ?? 0)) / 100 + 1e-9);
+      }
+      const inv: XeroSalesInvoice = { id: randomUUID(), number: i.number, status: "DRAFT", contactId: i.contactId, currency: i.currency, total: (total / f).toFixed(i.exponent), date: i.date, dueDate: i.dueDate };
+      this.sales.push(inv);
+      this.addInvoice(inv.id, total / f, { status: "DRAFT", currency: i.currency });
+      return this.ok({ ...inv });
+    });
+  }
+  /** the accountant approves the draft in Xero */
+  approveSale(id: string) { this.sales.find((x) => x.id === id)!.status = "AUTHORISED"; const i = this.invoices.get(id)!; i.status = "AUTHORISED"; i.updated += 1; }
   private lim: Limits = { min: 55, day: 990 };
   async readInvoice(_c: string, _b: string, _t: string, id: string): Promise<XeroResult<XeroInvoiceNow>> {
     this.calls.push({ op: "readInvoice" });

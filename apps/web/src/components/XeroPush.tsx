@@ -18,7 +18,7 @@ import { refreshAll } from "./Activity";
 import { cn } from "../lib/cn";
 import { when } from "./Accounting";
 
-export interface PushInfo { available: boolean; enabled: boolean; status: "none" | "pending" | "connected" | "failed"; account_name: string | null; account_currency: string | null }
+export interface PushInfo { available: boolean; enabled: boolean; status: "none" | "pending" | "connected" | "failed"; account_name: string | null; account_currency: string | null; invoices_enabled?: boolean }
 type Status = "waiting_approval" | "approved" | "sending" | "sent" | "failed" | "blocked" | "unknown" | "cancelled";
 interface Call { at: string; step: "check" | "lookup" | "send"; http_status: number | null; outcome: string; detail: string | null }
 export interface PushItem {
@@ -40,10 +40,10 @@ const STATUS: Record<Status, { label: string; tone: "ok" | "warn" | "neutral" | 
   cancelled: { label: "Cancelled", tone: "neutral" },
 };
 const STEP: Record<Call["step"], string> = { check: "Read the invoice", lookup: "Looked for the payment", send: "Sent the payment" };
-const OUTCOME: Record<string, string> = { ok: "OK", refused: "Refused", rate_limited: "Asked to slow down", auth: "Connection refused", no_answer: "No clear answer", conflict: "Conflict", duplicate_found: "Already there", not_found: "Not found" };
+export const OUTCOME: Record<string, string> = { ok: "OK", refused: "Refused", rate_limited: "Asked to slow down", auth: "Connection refused", no_answer: "No clear answer", conflict: "Conflict", duplicate_found: "Already there", not_found: "Not found" };
 const LIMIT = 20;
 const errText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
-const composioUrl = (u: string) => { try { const x = new URL(u); return x.protocol === "https:" && (x.hostname === "composio.dev" || x.hostname.endsWith(".composio.dev")); } catch { return false; } };
+export const composioUrl = (u: string) => { try { const x = new URL(u); return x.protocol === "https:" && (x.hostname === "composio.dev" || x.hostname.endsWith(".composio.dev")); } catch { return false; } };
 const pushes = (n: number) => (n === 1 ? "1 push" : `${n} pushes`);
 /** Pushing can actually happen: the server switch, the business switch and a working push access (V12-W P3-1). */
 export const pushLive = (p: PushInfo | undefined) => Boolean(p?.available && p.enabled && p.status === "connected");

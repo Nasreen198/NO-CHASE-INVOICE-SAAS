@@ -21,7 +21,9 @@ import { registerM9 } from "./routes-m9.js";
 import { registerM10 } from "./routes-m10.js";
 import { registerM11 } from "./routes-m11.js";
 import { registerM12 } from "./routes-m12.js";
-import { makeAccountingPushJob, type ConfigWithPush } from "./accounting-push.js";
+import { registerM14 } from "./routes-m14.js";
+import type { ConfigWithPush } from "./accounting-push.js";
+import { makePushJob } from "./invoice-push.js";
 import { registerPromises } from "./routes-promises.js";
 import { makeAccountingSyncJob } from "./accounting-sync.js";
 import type { MailConfig } from "./mail.js";
@@ -436,7 +438,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.accounting) HANDLERS.accounting_sync = makeAccountingSyncJob(deps.accounting);
   // M12 (D79): push approved payments to Xero; the job does nothing without the server flag ACCOUNTING_PUSH_ENABLED=true
   registerM12(app, { asUser, requireRole, accounting });
-  if (deps.accounting) HANDLERS.accounting_push = makeAccountingPushJob(deps.accounting);
+  // M14 (D82): create invoices made in NoChase in Xero, as drafts; the same job, its own switch per business
+  registerM14(app, { asUser, requireRole, accounting });
+  if (deps.accounting) HANDLERS.accounting_push = makePushJob(deps.accounting);
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>

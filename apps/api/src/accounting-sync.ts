@@ -50,7 +50,7 @@ export function minorOf(dec: string, exponent: Exponent): bigint | null {
 
 export interface Row {
   ext: string; number: string; customerExt: string; customerName: string; email: string | null;
-  currency: string; exponent: Exponent; total: bigint; received: bigint; issue: string | null; due: string; voided: boolean;
+  currency: string; exponent: Exponent; total: bigint; received: bigint; issue: string | null; due: string; voided: boolean; deleted?: boolean;
 }
 
 /** Checks one invoice from the books; a Row (ids not yet prefixed with the company), or a Problem saying why it can't come in. */
@@ -81,7 +81,7 @@ export function checkBookInvoice(i: BookInvoice, provider: BooksProvider): Row |
   const email = i.email && EMAIL.test(i.email) && i.email.length <= 254 ? i.email : null;
   return {
     ext: i.id, number, customerExt: i.customerId, customerName: i.customerName, email, currency: cur.code, exponent: cur.exponent,
-    total: voided ? 0n : total, received: voided ? 0n : total - balance, issue: i.issueDate, due, voided,
+    total: voided ? 0n : total, received: voided ? 0n : total - balance, issue: i.issueDate, due, voided, ...(i.deleted ? { deleted: true } : {}),
   };
 }
 const isProblem = (r: Row | Problem): r is Problem => "reason" in r;
@@ -98,6 +98,8 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
   const label = PROVIDER_NAMES[provider];
   const problems: Problem[] = [];
   const counts: SyncCounts = { customers_added: 0, invoices_added: 0, invoices_updated: 0, invoices_voided: 0, payments_recorded: 0 };
+  // M14: an issued invoice made in NoChase is frozen in the database, except for this sync once it's linked (its own transaction only)
+  await tx.query("select set_config('nochase.books_sync', 'on', true)");
   const today = await businessToday(tx, businessId);
   const link = (id: string) => `${org}:${id}`;
   if (snap.truncated) problems.push({ kind: "sync", ref: label, reason: "More invoices than one sync reads; the rest come in at the next syncs" });
@@ -142,12 +144,18 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
   const numberTaken = new Set(taken.map((t) => t.invoice_number));
 
   const matched: Array<{ r: Row; e: Existing }> = [];
+  const draftsGone: Existing[] = []; // M14: created in Xero by NoChase as a draft, then deleted there
   const fresh: Row[] = [];
   const usedIds = new Set<string>();
   for (const r of rows) {
     const e = byExt.get(r.ext) ?? byNumber.get(r.number) ?? (r.voided ? undefined : takeover.get(r.number));
     if (e && !usedIds.has(e.id)) {
-      if (e.source === "created") { problems.push({ kind: "invoice", ref: r.number, reason: "This number is used by an invoice made in NoChase; nothing was changed" }); continue; }
+      if (e.source === "created" && e.external_id !== r.ext) {
+        // not the one NoChase sent (a void or deleted one is nothing to look at)
+        if (!r.voided) problems.push({ kind: "invoice", ref: r.number, reason: "This number is used by an invoice made in NoChase; nothing was changed" });
+        continue;
+      }
+      if (e.source === "created" && r.deleted) { usedIds.add(e.id); if (e.lifecycle !== "void") draftsGone.push(e); continue; }
       if (e.currency !== r.currency) { problems.push({ kind: "invoice", ref: r.number, reason: `The currency differs (${e.currency} in NoChase, ${r.currency} in ${label})` }); continue; }
       if (e.invoice_number !== r.number && numberTaken.has(r.number)) {
         problems.push({ kind: "invoice", ref: r.number, reason: `Renumbered in ${label}, but NoChase already has an invoice ${r.number}` }); continue;
@@ -304,6 +312,27 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
       [businessId, actor, gone.map((e) => e.id), label, `deleted in ${label}`, gone.map((e) => e.lifecycle)]);
     voidedIds.push(...gone.map((e) => e.id));
     counts.invoices_voided += gone.length;
+  }
+
+  // ---- M14: invoices NoChase created in Xero ----
+  // the push keeps what Xero shows now (approved, voided, its total)
+  const mine = matched.filter((m) => m.e.source === "created");
+  if (mine.length) {
+    await tx.query(
+      `update public.accounting_invoice_pushes p set xero_status = x.st, xero_total_minor = coalesce(x.total, p.xero_total_minor)
+         from unnest($2::uuid[], $3::text[], $4::bigint[]) as x(id, st, total)
+        where p.business_id = $1 and p.invoice_id = x.id and p.status = 'sent' and (p.xero_status is distinct from x.st or p.xero_total_minor is distinct from coalesce(x.total, p.xero_total_minor))`,
+      [businessId, mine.map((m) => m.e.id), mine.map((m) => (m.r.voided ? "VOIDED" : m.r.received === m.r.total ? "PAID" : "AUTHORISED")), mine.map((m) => (m.r.voided ? null : m.r.total.toString()))]);
+  }
+  // a draft deleted in Xero: nothing is voided here; the invoice is unlinked (it can be sent again) and listed for a person (D82 #12)
+  for (const e of [...draftsGone, ...existing.filter((x) => x.source === "created" && x.external_id && deleted.includes(x.external_id) && x.lifecycle !== "void" && !usedIds.has(x.id))]) {
+    if (BigInt(e.sync_net_minor) !== 0n) { problems.push({ kind: "invoice", ref: e.invoice_number, reason: `Not in ${label} any more, though payments came in from there; nothing was changed` }); continue; }
+    await tx.query(`update public.accounting_invoice_pushes set status = 'deleted_in_xero', xero_status = 'DELETED', last_error = $3
+                     where business_id = $1 and invoice_id = $2 and status = 'sent'`, [businessId, e.id, `Deleted in ${label}. The invoice is still open in NoChase: send it again, or void it`]);
+    await tx.query("update public.invoices set external_provider = null, external_id = null, total_minor = subtotal_minor + tax_minor where business_id = $1 and id = $2", [businessId, e.id]);
+    await tx.query(`insert into public.audit_events (business_id, actor, entity, entity_id, action, before, after) values ($1, $2, 'invoice', $3, 'updated_by_sync', $4, $5)`,
+      [businessId, actor, e.id, JSON.stringify({ in_books: true }), JSON.stringify({ in_books: false, from: label, reason: `deleted in ${label}` })]);
+    problems.push({ kind: "invoice", ref: e.invoice_number, reason: `Deleted in ${label}. It's still open in NoChase: send it again, or void it` });
   }
 
   // ---- payments: the difference between the books and NoChase (V11-A2) ----

@@ -6,6 +6,7 @@
  *     notes count through the amount due); there's no sync of one kind on its own, so the page doesn't offer one;
  *   - pushing to the books (M12, D79): approved payments only, in XeroPushPanel; while the server switch is off (the
  *     default) that group says nothing is pushed and has no buttons;
+ *   - sending invoices made in NoChase (M14, D82): XeroInvoicePanel, its own switch; hidden while the server switch is off;
  *   - sync activity: the last syncs the API returns (5), with what each changed and what couldn't come in.
  * Xero stays the system of record; NoChase follows its amounts and keeps its own items (holds, promises, reminders).
  */
@@ -14,7 +15,8 @@ import { Link } from "react-router-dom";
 import { ArrowDownToLine, CalendarClock, CircleCheck, CreditCard, FileText, History, Lock, PlugZap, ReceiptText, RefreshCw, TriangleAlert, Users } from "lucide-react";
 import { Button, EmptyState, ErrorNote, ErrorState, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { changesIn, NAMES, plural, runSummary, useBooks, when, type Run } from "../components/Accounting";
-import { ImportedPanel, pushLive, XeroPushPanel } from "../components/XeroPush";
+import { ImportedPanel, XeroPushPanel } from "../components/XeroPush";
+import { XeroInvoicePanel } from "../components/XeroInvoicePush";
 import { cn } from "../lib/cn";
 
 const RESULT: Record<Run["status"], { label: string; tone: "ok" | "warn" | "neutral" | "accent" }> = {
@@ -65,7 +67,8 @@ export function XeroPage() {
             <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent2"><PlugZap size={20} /></span>
             <div className="min-w-0">
               <h2 className="text-[17px] font-semibold tracking-tight text-ink">{name}</h2>
-              <p className="max-w-2xl text-[12.5px] text-muted">{pushLive(info.push) && connected ? "Reads your books. Pushes only payments an Admin approves; never anything else." : "Read only. NoChase never changes your books."}</p>
+              <p className="max-w-2xl text-[12.5px] text-muted">{connected && info.push?.available && info.push.status === "connected" && (info.push.enabled || info.push.invoices_enabled)
+                ? `Reads your books. Pushes only ${[info.push.enabled ? "payments" : "", info.push.invoices_enabled ? "draft invoices" : ""].filter(Boolean).join(" and ")} an Admin approves; never anything else.` : "Read only. NoChase never changes your books."}</p>
             </div>
           </div>
           {!setUp ? <Pill>Not set up yet</Pill> : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
@@ -145,6 +148,8 @@ export function XeroPage() {
 
         <XeroPushPanel push={c?.provider === "xero" || !c ? info.push : undefined} connected={connected && c?.provider === "xero"} onChanged={() => void b.load()} />
       </div>
+
+      {connected && c?.provider === "xero" && info.push?.available ? <XeroInvoicePanel connected /> : null}
 
       {/* ---- needs attention ---- */}
       {connected || problems.length ? (
