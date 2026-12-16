@@ -47,9 +47,10 @@ interface DraftRow {
   id: string; customer_id: string; customer_name: string; recipient: string; subject: string; body: string; template_name: string;
   facts_snapshot: FactsSnapshot; status: string; block_reason: string | null; checks: { ok: boolean; problems: string[]; warnings?: string[] } | null;
   created_at: string; updated_at: string; content_hash: string; sent_at: string | null; approval_expires_at: string | null;
+  channel: "email" | "whatsapp";
 }
 const DRAFT_SQL = `
-  select r.id, r.customer_id, c.name as customer_name, r.recipient, r.subject, r.body, r.template_name, r.facts_snapshot,
+  select r.id, r.customer_id, c.name as customer_name, r.channel::text as channel, r.recipient, r.subject, r.body, r.template_name, r.facts_snapshot,
          r.status::text, r.block_reason, r.checks, r.created_at::text, r.updated_at::text, r.content_hash, r.sent_at::text,
          (select a.expires_at::text from public.approvals a where a.reminder_id = r.id and a.invalidated_at is null) as approval_expires_at
     from public.reminders r join public.customers c on c.id = r.customer_id and c.business_id = r.business_id`;
@@ -74,7 +75,8 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
                 i.due_date::text, i.reminder_count,
                 (select p.promised_date::text from (select q.promised_date, q.status from public.promises q where q.invoice_id = i.id
                    order by (q.status = 'open') desc, q.created_at desc limit 1) p where p.status in ('open', 'broken')) as promise_date,
-                (select r.id from public.reminders r where r.customer_id = i.customer_id and r.status in ('draft', 'blocked')) as draft_id
+                (select r.id from public.reminders r where r.business_id = i.business_id and r.customer_id = i.customer_id and r.status in ('draft', 'blocked', 'approved', 'queued', 'failed')
+                   order by r.created_at desc limit 1) as draft_id
            from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
            join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
           where i.business_id = $1 and i.id = any($2::uuid[]) order by c.name, i.due_date`, [mm.businessId, readyIds]);
@@ -153,6 +155,8 @@ export function registerM4(app: FastifyInstance, h: M4Helpers) {
       const { rows } = await tx.query<DraftRow>(`${DRAFT_SQL} where r.id = $1 and r.business_id = $2 for update of r`, [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
       const d = rows[0]!;
+      // M13: a WhatsApp reminder must match the approved template word for word, so its wording is not edited.
+      if (d.channel === "whatsapp") throw new ApiError(409, "whatsapp_fixed_wording", "A WhatsApp reminder uses fixed wording and can't be edited. Change the channel to email to write your own text.");
       if (!["draft", "blocked", "approved", "queued", "failed"].includes(d.status)) throw new ApiError(409, "not_editable", "Only an open draft can be edited.");
       // FR-14 AC1: editing after approval sends it back to draft (the approval no longer counts).
       // Called for every status: a draft can also have an earlier send whose outcome is unknown (a paused or

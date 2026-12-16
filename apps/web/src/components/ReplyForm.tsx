@@ -19,8 +19,8 @@ const NEXT: Record<ReplyCategory, string> = {
   dispute: "A dispute is opened. No reminders until it is resolved.",
   missing_po: "The invoices wait for the PO number. No reminders meanwhile.",
   opt_out: "The billing contact is opted out. No reminder goes to them again; only an Admin can assign another billing contact.",
-  question: "A task is added under \"Needs you today\" so someone answers the client.",
-  other: "A task is added under \"Needs you today\" so someone follows up.",
+  question: "A task is added under \"To do\" so someone answers the client.",
+  other: "A task is added under \"To do\" so someone follows up.",
 };
 const DAY = 86_400_000;
 const plusDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);

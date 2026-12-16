@@ -6,7 +6,7 @@
    - AC-01–AC-15 (Task 2)
    - US-01–US-15 and the 35 AT tests in groups AT-DD, AT-LP, AT-DS, AT-CU, AT-XT, AT-FC, AT-AU (payments-acceptance-criteria.md)
    - AT-F1, AT-F7, AT-F8, AT-F9, AT-SND, AT-JOB and AT-ESC (Complete PRD chapter 38)
-3. **Fake providers by default.** Resend, OpenRouter and Composio (mailbox and accounting tools) run behind interfaces, with stand-ins in unit, API and E2E tests. Live tests run only with test accounts: the account inbox and Resend simulation addresses, Nasreen's test Gmail or Outlook mailbox, and the QuickBooks sandbox, Xero Demo Company or Zoho Books test organisation. WhatsApp (Twilio, then Kapso) is on hold.
+3. **Fake providers by default.** Resend, OpenRouter and Composio (mailbox and accounting tools) run behind interfaces, with stand-ins in unit, API and E2E tests. Live tests run only with test accounts: the account inbox and Resend simulation addresses, Nasreen's test Gmail or Outlook mailbox, and the QuickBooks sandbox, Xero Demo Company or Zoho Books test organisation. WhatsApp (Meta Cloud API, D79) runs behind an interface with a fake provider in tests; Twilio and Kapso are dropped.
 4. **Every claim is backed by output.** A test is PASS only with evidence (command output, screenshot or log).
 5. **Statuses:** NOT RUN, PASS, FAIL, BLOCKED. A milestone cannot pass with a critical test that is FAIL or BLOCKED.
 

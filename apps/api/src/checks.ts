@@ -189,11 +189,12 @@ export function factCheck(s: FactsSnapshot, subject: string, body: string, other
 }
 
 /** Both checks together, as stored on the draft. */
-export function runChecks(s: FactsSnapshot, subject: string, body: string, otherNumbers: string[]) {
+export function runChecks(s: FactsSnapshot, subject: string, body: string, otherNumbers: string[], opts: { needsSubject?: boolean } = {}) {
   const fact = factCheck(s, subject, body, otherNumbers);
   const policy = policyCheck(subject, body);
   const problems = [...fact.problems, ...policy.problems];
-  if (!subject.trim()) problems.push("The subject is empty");
+  // A WhatsApp message has no subject (M13); an email always needs one.
+  if (opts.needsSubject !== false && !subject.trim()) problems.push("The subject is empty");
   return { ok: problems.length === 0, problems, fact_ok: fact.ok, policy_ok: policy.ok };
 }
 

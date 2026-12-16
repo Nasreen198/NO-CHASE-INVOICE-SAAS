@@ -17,7 +17,7 @@ const me = {
 const settings = {
   name: "Orbit Digital (test)", time_zone: "Europe/London", home_currency: "USD", reply_to_email: null,
   grace_days: 3, min_gap_days: 7, claim_check_days: 5, freshness_days: 3, escalation_after: 3,
-  admin_only_approval: false, sending_enabled: false,
+  admin_only_approval: false, sending_enabled: false, whatsapp_auto_replies: true,
 };
 
 const outstanding = {
@@ -135,15 +135,26 @@ const pushList = { available: true, counts: {}, items: [pushItem({}),
   pushItem({ id: "p3", status: "blocked", invoice_number: "INV-0029", possible_match_in_xero: "x-1", last_error: "Xero may already have this payment (same amount and date)" }),
   pushItem({ id: "p4", status: "sent", invoice_number: "INV-0030", sends: 1, xero_payment_id: "x-2" })] };
 const pushCands = { candidates: [{ payment_id: "pay-9", invoice_id: "i9", invoice_number: "INV-0031", customer_name: "Ridgeway University", amount: "120.00", currency: "USD", paid_on: "2026-12-02", reference: "BACS 991", source: "manual", balance: "880.00" }] };
+// M14: invoices made in NoChase, created in Xero as drafts (sample data)
+const salePush = (over: Record<string, unknown> = {}) => ({ id: "s-1", status: "waiting_approval", invoice_id: "i-1", invoice_number: "NC-1007", customer_name: "Cedar & Co", currency: "USD", total: "3.28", expected_xero_total: "3.27", rounding_differs: true,
+  contact_mode: "create", prepared_by: "someone-else", approved_by: null, sends: 0, next_attempt_at: null, xero_invoice_id: null, xero_status: null, xero_total: null, total_differs: false, possible_match_in_xero: null, last_error: null, calls: [],
+  content: { reference: "PO-77", issue_date: "2026-12-01", due_date: "2026-12-31", subtotal: "3.03", tax: "0.25", tax_rate: "8.25", tax_name: "Tax on Sales", account_code: "200", account_name: "Sales",
+    lines: [{ description: "Design", quantity: "3", unit_price: "1.01", line_total: "3.03" }], contact: { name: "Cedar & Co", email: "ap@cedar.example.com", address: "1 Quay St" } }, ...over });
+const sales: { list: { available: boolean; ready: boolean; items: unknown[] }; settings: Record<string, unknown> } = { list: { available: false, ready: false, items: [] }, settings: { available: false } };
+const salesOff = () => { sales.list = { available: false, ready: false, items: [] }; sales.settings = { available: false }; };
+const salesOptions = { accounts: [{ code: "200", name: "Sales" }], tax_rates: [{ type: "OUTPUT", name: "Tax on Sales", rate: "8.25" }, { type: "NONE", name: "Tax Exempt", rate: "0" }] };
 const imported = { invoices: [{ id: "i1", invoice_number: "INV-0027", customer_name: "Ridgeway University", currency: "USD", total: "1250.50", balance: "250.50", issue_date: "2026-11-01", due_date: "2026-12-09", status: "open", provider: "xero" }] };
 const importedContacts = { contacts: [{ id: "c1", name: "Ridgeway University", provider: "xero", billing_email: "ap@ridgeway.example.com", invoices: 1 }] };
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
+const simulator = { simulation: true, phones: [{ contact_id: "ct1", contact_name: "Asha", customer_id: "c1", customer_name: "Nova Studios", phone: "+919000000001", opted_out: false, messages: [
+  { id: "m1", direction: "to_client", body: "Reminder: INV-1 is overdue.", options: [{ id: "nc1.pay.r1", title: "I will pay" }, { id: "nc1.more.r1", title: "More options" }], at: "2026-12-16T10:00:00Z" },
+  { id: "m2", direction: "from_client", body: "hello", options: [], at: "2026-12-16T10:01:00Z" }] }] };
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/accounting/push" ? pushList : path === "/accounting/push/candidates" ? pushCands : path === "/accounting/imported/invoices" ? imported
+  api: vi.fn(async (path: string) => (path === "/whatsapp/simulator" ? simulator : path === "/whatsapp/simulator/messages" ? { ok: true } : path.endsWith("/match") ? { number: "NC-1008", status: "DRAFT", contact_name: "Zed Ltd", same_contact: false, total: "3.28", currency: "USD", date: "2026-12-01", due_date: "2026-12-31" } : path.startsWith("/accounting/push/invoices") ? sales.list : path === "/accounting/push/invoice-settings/options" ? salesOptions : path === "/accounting/push/invoice-settings" ? sales.settings : path === "/accounting/push" ? pushList : path === "/accounting/push/candidates" ? pushCands : path === "/accounting/imported/invoices" ? imported
     : path === "/accounting/imported/contacts" ? importedContacts : path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : path === "/clients" ? clientsByPath : path === "/invoices" ? { id: "new-1" } : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
     : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/payments?") ? paymentsList : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path.startsWith("/dashboard/overview") ? overview : path.startsWith("/dashboard/recent") ? recent : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
@@ -163,6 +174,7 @@ const { InvoiceDetail } = await import("./InvoiceDetail");
 const { Priority } = await import("./Priority");
 const { Drafts, DraftReview } = await import("./Drafts");
 const { Replies } = await import("./Replies");
+const { WhatsAppSimulator } = await import("./WhatsAppSimulator");
 const { Audit } = await import("./Audit");
 const { Team } = await import("./Team");
 const { Clients, ClientDetail } = await import("./Clients");
@@ -285,9 +297,9 @@ describe("M1-T13 accessibility (axe-core)", () => {
       const pr = q.getByRole("heading", { name: "Priority follow-ups" }).closest("section, div")!.parentElement!;
       expect(within(pr).getByText("no reminder sent yet")).toBeTruthy();
       expect(within(pr).getByRole("button", { name: /Remind Kite Studio/ })).toBeTruthy();
-      fireEvent.click(within(pr).getByRole("button", { name: /Draft waiting/ }));
+      fireEvent.click(within(pr).getByRole("button", { name: /Reminder waiting/ }));
       expect(within(pr).getByText("Nothing in this view")).toBeTruthy();
-      fireEvent.click(within(pr).getByRole("button", { name: /No draft yet/ }));
+      fireEvent.click(within(pr).getByRole("button", { name: /No reminder yet/ }));
       expect(within(pr).getByText("Kite Studio")).toBeTruthy();
       expect(await violations(container)).toEqual([]);
     } finally {
@@ -345,6 +357,45 @@ describe("M1-T13 accessibility (axe-core)", () => {
       expect(await violations(container), section).toEqual([]);
       unmount();
     }
+  }, 30_000);
+
+  it("settings: the Sending panel has the automatic WhatsApp replies switch (D82); an Admin turns it off, and it says what stays", async () => {
+    const { api } = await import("../lib/api");
+    const view = render(atSettings("sending"));
+    await view.findByText("Automatic WhatsApp replies");
+    expect(view.container.textContent).toMatch(/The confirmation of a STOP is always sent/);
+    expect(within(view.container).getByText("On")).toBeTruthy();
+    vi.mocked(api).mockClear();
+    fireEvent.click(within(view.container).getByRole("button", { name: "Turn automatic replies off" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/settings", expect.objectContaining({ method: "PATCH", body: { whatsapp_auto_replies: false } })));
+    view.unmount();
+  });
+
+  it("settings: an Admin turns WhatsApp simulation on from the Sending panel, which says what stays real", async () => {
+    const { api } = await import("../lib/api");
+    const view = render(atSettings("sending"));
+    await view.findByText("WhatsApp simulation mode");
+    expect(view.container.textContent).toMatch(/Emails are not simulated/);
+    vi.mocked(api).mockClear();
+    fireEvent.click(within(view.container).getByRole("button", { name: "Turn simulation on" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/settings", expect.objectContaining({ method: "PATCH", body: { whatsapp_simulation: true } })));
+    view.unmount();
+  });
+
+  it("the WhatsApp simulator says nothing is sent, has no violations, and a button and a text go to the simulator only", async () => {
+    const { api } = await import("../lib/api");
+    const view = render(inShell(<WhatsAppSimulator />, "/whatsapp-simulator"));
+    const q = within(view.container);
+    await q.findByText("Nothing here is sent to WhatsApp.");
+    expect(await violations(view.container)).toEqual([]);
+    fireEvent.click(q.getByRole("button", { name: "I will pay" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/whatsapp/simulator/messages", { method: "POST", body: { contact_id: "ct1", option: "nc1.pay.r1" } }));
+    const box = q.getByRole("textbox", { name: "Write as the client" });
+    await vi.waitFor(() => expect((q.getByRole("button", { name: "I will pay" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(box, { target: { value: " 20 December " } });
+    fireEvent.click(q.getByRole("button", { name: "Send" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/whatsapp/simulator/messages", { method: "POST", body: { contact_id: "ct1", text: "20 December" } }));
+    view.unmount();
   }, 30_000);
 
   it("settings: the notification sound can be turned off and previewed; a browser that can't play says so", async () => {
@@ -664,6 +715,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
     // push: shown as not available, with no buttons (NoChase never writes to the books, D69)
     const push = q.getByRole("heading", { name: /Push to Xero/ }).closest("section")!;
     expect(within(push).getAllByText("Not available")).toHaveLength(2);
+    expect(within(push).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Invoices", "Payments"]);
     expect(within(push).queryAllByRole("button")).toHaveLength(0);
     // needs attention and sync activity
     expect(q.getByText("1041").closest("li")!.textContent).toMatch(/1041: No currency/);
@@ -700,7 +752,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
       expect(prep.textContent).toMatch(/\(1\)/);
       // waiting for approval: an Admin approves, after a confirm that names the amount, the invoice, the account and the marker
       const waiting = q.getByRole("heading", { name: "Waiting for approval (1)" }).closest("section")!;
-      const approveBtn = within(waiting).getByRole("button", { name: "Approve 400.00 USD on INV-0027" });
+      const approveBtn = within(waiting).getByRole("button", { name: "Review and approve 400.00 USD on INV-0027" });
       expect(waiting.textContent).toMatch(/Xero owing when prepared: 1000\.00 USD/);
       fireEvent.click(approveBtn);
       // the facts side by side: NoChase's payment and Xero as it was when prepared
@@ -713,14 +765,17 @@ describe("M1-T13 accessibility (axe-core)", () => {
       expect(q.queryByRole("group", { name: /Confirm recording/ })).toBeNull();
       await waitFor(() => expect(document.activeElement).toBe(approveBtn));
       // the others: an uncertain one can't be cancelled; a blocked one can be retried or marked; a sent one has no buttons
-      const rows = within(q.getByRole("list", { name: "Pushes, newest first" })).getAllByRole("listitem");
-      expect(rows.map((r) => r.querySelector("b")!.textContent)).toEqual(["INV-0028", "INV-0029", "INV-0030"]);
+      const rows = within(q.getByRole("list", { name: "Payments on the way or to fix" })).getAllByRole("listitem");
+      expect(rows.map((r) => r.querySelector("b")!.textContent)).toEqual(["INV-0028", "INV-0029"]);
       expect(rows[0]!.textContent).toMatch(/Checking Xero.*can't be paid twice/);
       expect(within(rows[0]!).queryAllByRole("button")).toHaveLength(0);
       expect(within(rows[1]!).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Retry 400.00 USD on INV-0029", "Mark 400.00 USD on INV-0029 as already in Xero", "Cancel the push of 400.00 USD on INV-0029"]);
-      expect(within(rows[2]!).queryAllByRole("button")).toHaveLength(0);
+      // the finished one is in the history, which has no actions
+      const history = q.getByRole("list", { name: "Pushes, newest first" });
+      expect(within(history).getByText("INV-0030").closest("li")!.textContent).toMatch(/In Xero/);
+      expect(within(history).queryAllByRole("button")).toHaveLength(0);
       // set-up: the account and the switch
-      expect(q.getByRole("button", { name: "Switch pushing off" })).toBeTruthy();
+      expect(q.getByRole("button", { name: "Switch payments off" })).toBeTruthy();
       // what came in from Xero: two tabs, arrow keys move between them
       const tabs = await q.findByRole("tablist", { name: "What came in from Xero" });
       await q.findByText("1250.50 USD");
@@ -736,7 +791,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
       await qv.findByText("Payments that can be pushed");
       await qv.findByText("INV-0031");
       expect(qv.queryAllByRole("checkbox")).toHaveLength(0);
-      expect(qv.queryByRole("button", { name: /Prepare for approval|^Approve|^Retry|^Cancel|Set up push|Switch pushing/ })).toBeNull();
+      expect(qv.queryByRole("button", { name: /Prepare for approval|pprove|^Retry|^Cancel|Set up push|Sign in again|Remove push access|Switch (payments|invoices)/ })).toBeNull();
       w.unmount();
     } finally { delete conn.push; me.membership.role = "admin"; }
   }, 30_000);
@@ -856,6 +911,182 @@ describe("M1-T13 accessibility (axe-core)", () => {
       on.unmount();
     } finally { delete det.external_provider; delete conn.push; }
   });
+
+  it("M14-W01: an invoice made in NoChase: send to Xero, see what Xero will get, approve; then it's in Xero", async () => {
+    const det = detail as Record<string, unknown>;
+    const { api } = await import("../lib/api");
+    const was = { ...det };
+    Object.assign(det, { source: "created", lifecycle: "open", subtotal_minor: "303", tax_minor: "25", tax_rate: "8.25", total_minor: "328", lines: [{ position: 1, description: "Design", quantity: "3", unit_price_minor: "101", line_total_minor: "303" }] });
+    const page = () => { const v = render(
+      <MemoryRouter initialEntries={["/invoices/11111111-1111-1111-1111-111111111111"]}>
+        <Routes><Route element={<AppShell />}><Route path="invoices/:id" element={<InvoiceDetail />} /></Route></Routes>
+      </MemoryRouter>); return { ...v, q: within(v.container) }; };
+    try {
+      // the server switch is off: nothing about sending is shown
+      const off = page();
+      await off.q.findByRole("button", { name: "Void the invoice" });
+      expect(off.q.queryByRole("button", { name: "Send to Xero" })).toBeNull();
+      off.unmount();
+      // on: prepare
+      sales.list = { available: true, ready: true, items: [] };
+      const a = page();
+      fireEvent.click(await a.q.findByRole("button", { name: "Send to Xero" }));
+      await waitFor(() => expect(vi.mocked(api).mock.calls.some(([p, i]) => p === "/accounting/push/invoices" && i?.method === "POST")).toBe(true));
+      a.unmount();
+      // waiting: the facts, the rounding difference, and a question before anything is sent
+      sales.list = { available: true, ready: true, items: [salePush()] };
+      const w = page();
+      await w.q.findByText("Waiting for approval");
+      expect(w.container.textContent).toMatch(/a new contact is added/);
+      expect(w.container.textContent).toMatch(/its total will be 3\.27 USD instead of 3\.28 USD/);
+      expect(await violations(w.container)).toEqual([]);
+      const review = w.q.getByRole("button", { name: "Review and approve NC-1007" });
+      fireEvent.click(review);
+      const group = w.q.getByRole("group", { name: "Confirm sending NC-1007 to Xero" });
+      expect(document.activeElement).toBe(within(group).getByRole("button", { name: "Approve and send" }));
+      expect(await violations(w.container)).toEqual([]);
+      fireEvent.keyDown(group, { key: "Escape" });
+      await waitFor(() => expect(document.activeElement?.id).toBe("approve-s-1"));
+      fireEvent.click(w.q.getByRole("button", { name: "Review and approve NC-1007" }));
+      fireEvent.click(w.q.getByRole("button", { name: "Approve and send" }));
+      await waitFor(() => expect(vi.mocked(api).mock.calls.some(([p]) => p === "/accounting/push/invoices/s-1/approve")).toBe(true));
+      w.unmount();
+      // no clear answer yet: it may be in Xero, so Void isn't offered (V14-12)
+      sales.list = { available: true, ready: true, items: [salePush({ status: "unknown", sends: 1 })] };
+      const u = page();
+      await u.q.findByText("Checking Xero");
+      await waitFor(() => expect(u.q.queryByRole("button", { name: "Void the invoice" })).toBeNull());
+      u.unmount();
+      // in Xero with another total: said so; no Void here, and no PDF whose lines don't add up
+      Object.assign(det, { external_provider: "xero", total_minor: "327" });
+      sales.list = { available: true, ready: true, items: [salePush({ status: "sent", sends: 1, xero_status: "AUTHORISED", xero_total: "3.27", total_differs: true })] };
+      const s = page();
+      await s.q.findByText("In Xero, approved");
+      expect(s.container.textContent).toMatch(/In Xero, total differs: 3\.27 USD there, 3\.28 USD when it was sent/);
+      expect(s.container.textContent).toMatch(/Made in NoChase, now in Xero/);
+      expect(s.q.queryByRole("button", { name: "Void the invoice" })).toBeNull();
+      expect((s.q.getByRole("button", { name: "Download PDF" }) as HTMLButtonElement).disabled).toBe(true);
+      expect(await violations(s.container)).toEqual([]);
+      s.unmount();
+    } finally { for (const k of Object.keys(det)) if (!(k in was)) delete det[k]; Object.assign(det, was); salesOff(); }
+  });
+
+  it("M14-W02: the Xero page: set up sending invoices (account, tax rates, switch) and see what was sent", async () => {
+    const conn = booksConn as Record<string, unknown>;
+    const { api } = await import("../lib/api");
+    conn.push = { available: true, enabled: false, status: "connected", account_name: null, account_currency: null, invoices_enabled: true };
+    sales.settings = { available: true, enabled: true, push_status: "connected", sales_account: { code: "200", name: "Sales" }, tax_map: [{ rate: "0", tax_type: "NONE", tax_name: "Tax Exempt" }], rates_in_use: ["0", "8.25"] };
+    sales.list = { available: true, ready: true, items: [salePush({ id: "s-2", status: "unknown", sends: 1 }), salePush({ id: "s-3", status: "blocked", sends: 1, possible_match_in_xero: "x-9", invoice_number: "NC-1008" }), salePush({ id: "s-4", status: "deleted_in_xero", sends: 1, invoice_number: "NC-1009" })] };
+    try {
+      const { XeroPage } = await import("./Xero");
+      const v = render(inShell(<XeroPage />, "/integrations/xero"));
+      const q = within(v.container);
+      const panel = within(await q.findByRole("region", { name: "Invoices" }));
+      await panel.findByText("Not matched: 8.25%");
+      expect(q.getByText(/Pushes only draft invoices an Admin approves/)).toBeTruthy();
+      const rows = within(panel.getByRole("list", { name: "Invoices on the way or to fix" })).getAllByRole("link").map((x) => x.textContent);
+      expect(rows).toEqual(["NC-1007", "NC-1008"]);
+      expect(within(q.getByRole("list", { name: "Pushes, newest first" })).getByRole("link", { name: "NC-1009" })).toBeTruthy(); // finished: in the history
+      expect(panel.getByText(/can.t be created twice/)).toBeTruthy();
+      expect(panel.queryByRole("button", { name: "Cancel sending NC-1007" })).toBeNull(); // it may be in Xero
+      // linking asks first, next to what Xero has (V14-07)
+      const link = panel.getByRole("button", { name: "Link NC-1008 to the invoice in Xero" });
+      fireEvent.click(link);
+      const ask = await panel.findByRole("group", { name: "Confirm linking NC-1008" });
+      await within(ask).findByText("Xero: Zed Ltd");
+      expect(ask.textContent).toMatch(/It belongs to another contact in Xero/);
+      expect(vi.mocked(api).mock.calls.some(([p]) => String(p).endsWith("/mark-in-xero"))).toBe(false);
+      expect(await violations(v.container)).toEqual([]);
+      fireEvent.keyDown(ask, { key: "Escape" });
+      await waitFor(() => expect(document.activeElement?.id).toBe("link-s-3"));
+      fireEvent.click(panel.getByRole("button", { name: "Change account and tax rates" }));
+      const form = await panel.findByRole("form", { name: "Sales account and tax rates" });
+      expect((within(form).getByLabelText("Tax 8.25% is") as HTMLSelectElement).value).toBe("OUTPUT"); // the only one with that percentage is filled in
+      expect(await violations(v.container)).toEqual([]);
+      fireEvent.submit(form);
+      await waitFor(() => expect(vi.mocked(api).mock.calls.find(([p, i]) => p === "/accounting/push/invoice-settings" && i?.method === "PUT")?.[1]?.body)
+        .toEqual({ sales_account_code: "200", tax_map: [{ rate: "0", tax_type: "NONE" }, { rate: "8.25", tax_type: "OUTPUT" }] }));
+      panel.getByRole("button", { name: "Switch invoices off" });
+      v.unmount();
+    } finally { delete conn.push; salesOff(); }
+  });
+
+  // 2026-12-16 (Nasreen's brief): invoices and payments under one "Push to Xero", still two separate workflows
+  it("M14-W03: one Push to Xero section: each workflow has its own switch, approval and retry; one history for both", async () => {
+    const conn = booksConn as Record<string, unknown>;
+    const { api, ApiError } = await import("../lib/api");
+    const calls = () => vi.mocked(api).mock.calls;
+    const sentTo = (path: string, method = "POST") => calls().filter(([p, i]) => p === path && i?.method === method);
+    const wasItems = pushList.items;
+    conn.push = { available: true, enabled: false, status: "connected", account_name: "Business Bank Account", account_currency: null, invoices_enabled: true };
+    sales.settings = { available: true, enabled: true, push_status: "connected", sales_account: { code: "200", name: "Sales" }, tax_map: [{ rate: "8.25", tax_type: "OUTPUT", tax_name: "Tax on Sales" }], rates_in_use: ["8.25"] };
+    sales.list = { available: true, ready: true, items: [salePush({ prepared_at: "2026-12-16T09:00:00.000Z" }),
+      salePush({ id: "s-5", status: "failed", invoice_number: "NC-1011", last_error: "Xero refused it: no such account", prepared_at: "2026-12-14T09:00:00.000Z" }),
+      salePush({ id: "s-6", status: "blocked", invoice_number: "NC-1012", last_error: "Xero already has an invoice NC-1012", prepared_at: "2026-12-13T09:00:00.000Z" }),
+      salePush({ id: "s-7", status: "sent", sends: 1, invoice_number: "NC-1013", xero_status: "AUTHORISED", prepared_at: "2026-12-11T09:00:00.000Z" })] };
+    pushList.items = [pushItem({ prepared_at: "2026-12-15T09:00:00.000Z" }), pushItem({ id: "p5", status: "failed", invoice_number: "INV-0032", last_error: "Xero refused it", prepared_at: "2026-12-12T09:00:00.000Z" }),
+      pushItem({ id: "p4", status: "sent", invoice_number: "INV-0030", sends: 1, xero_payment_id: "x-2", prepared_at: "2026-12-10T09:00:00.000Z" })];
+    try {
+      const { XeroPage } = await import("./Xero");
+      const v = render(inShell(<XeroPage />, "/integrations/xero"));
+      const q = within(v.container);
+      const inv = within(await q.findByRole("region", { name: "Invoices" }));
+      const pay = within(q.getByRole("region", { name: "Payments" }));
+      await inv.findByRole("button", { name: "Switch invoices off" });
+      // one section, in this order; Pull stays a section of its own
+      const push = q.getByRole("heading", { level: 2, name: /Push to Xero/ }).closest("section")!;
+      expect(within(push).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Access to write in Xero", "Invoices", "Payments", "Push history"]);
+      expect(q.getByRole("heading", { level: 2, name: /Pull from Xero/ }).closest("section")).not.toBe(push);
+      expect(q.queryByRole("heading", { name: /Send invoices to Xero/ })).toBeNull();
+      // separate switches: invoices on, payments off; so an invoice can be approved and a payment can't
+      const payment = await pay.findByRole("button", { name: "Review and approve 400.00 USD on INV-0027" }) as HTMLButtonElement;
+      expect(payment.disabled).toBe(true);
+      expect(pay.getByText(/Payments are switched off/)).toBeTruthy();
+      expect((inv.getByRole("button", { name: "Review and approve NC-1007" }) as HTMLButtonElement).disabled).toBe(false);
+      expect(await violations(v.container)).toEqual([]);
+      fireEvent.click(pay.getByRole("button", { name: "Switch payments on" }));
+      await pay.findByText("Payments are on.");
+      expect(sentTo("/accounting/push/settings", "PUT").at(-1)![1]!.body).toEqual({ enabled: true });
+      expect(sentTo("/accounting/push/invoice-settings", "PUT").filter(([, i]) => i?.body && "enabled" in (i.body as object))).toHaveLength(0);
+      // one history for both, newest first, every status, no actions; it can show one kind
+      const history = () => within(q.getByRole("list", { name: "Pushes, newest first" })).getAllByRole("listitem").filter((l) => l.parentElement!.getAttribute("aria-label")).map((l) => l.textContent!);
+      expect(history().map((t) => /(NC|INV)-\d+/.exec(t)![0])).toEqual(["NC-1007", "INV-0027", "NC-1011", "NC-1012", "INV-0032", "NC-1013", "INV-0030"]);
+      expect(history()[2]).toMatch(/Failed.*Xero refused it: no such account/);
+      expect(history()[5]).toMatch(/In Xero, approved/);
+      fireEvent.click(q.getByRole("button", { name: "Payments (3)" }));
+      expect(history()).toHaveLength(3);
+      // retry: each goes to its own route; a blocked invoice is prepared again instead
+      fireEvent.click(pay.getByRole("button", { name: "Retry 400.00 USD on INV-0032" }));
+      await waitFor(() => expect(sentTo("/accounting/push/p5/retry")).toHaveLength(1));
+      await pay.findByText("Checked Xero again. It waits for approval.");
+      fireEvent.click(inv.getByRole("button", { name: "Retry NC-1011" }));
+      await waitFor(() => expect(sentTo("/accounting/push/invoices/s-5/retry")).toHaveLength(1));
+      expect(inv.queryByRole("button", { name: "Retry NC-1012" })).toBeNull();
+      inv.getByRole("button", { name: "Prepare NC-1012 again" });
+      // approving an invoice: asks first, its own route; a refusal is shown in its own workflow only
+      await waitFor(() => expect((inv.getByRole("button", { name: "Review and approve NC-1007" }) as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(inv.getByRole("button", { name: "Review and approve NC-1007" }));
+      const ask = inv.getByRole("group", { name: "Confirm sending NC-1007 to Xero" });
+      expect(sentTo("/accounting/push/invoices/s-1/approve")).toHaveLength(0);
+      const real = vi.mocked(api).getMockImplementation()!;
+      vi.mocked(api).mockImplementation(async (...a) => { if (a[0] === "/accounting/push/invoices/s-1/approve") throw new ApiError(409, "push_blocked", "Not approved: Xero already has an invoice NC-1007."); return real(...a); });
+      try {
+        fireEvent.click(within(ask).getByRole("button", { name: "Approve and send" }));
+        await inv.findByText("Not approved: Xero already has an invoice NC-1007.");
+      } finally { vi.mocked(api).mockImplementation(real); }
+      expect(pay.queryByText(/Not approved/)).toBeNull();
+      expect(sentTo("/accounting/push/p1/approve")).toHaveLength(0);
+      // one sign-in for both: removing it asks first and says what stops
+      fireEvent.click(q.getByRole("button", { name: "Remove push access" }));
+      const off = q.getByRole("group", { name: "Confirm removing push access" });
+      expect(off.textContent).toMatch(/Invoices and payments both switch off/);
+      fireEvent.keyDown(off, { key: "Escape" });
+      await waitFor(() => expect(document.activeElement?.id).toBe("push-access-off"));
+      expect(sentTo("/accounting/push/connection", "DELETE")).toHaveLength(0);
+      expect(await violations(v.container)).toEqual([]);
+      v.unmount();
+    } finally { pushList.items = wasItems; delete conn.push; salesOff(); }
+  }, 30_000);
 
   it("priority page has no violations", async () => {
     const { container, findByText } = render(inShell(<Priority />));

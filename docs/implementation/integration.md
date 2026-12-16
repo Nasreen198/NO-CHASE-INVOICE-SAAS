@@ -86,19 +86,23 @@
 | Fallback | Daily limit → "Waiting for quota" until the next day |
 | Lock-in | Low: behind `EmailProvider`; Amazon SES later |
 
-## Twilio (WhatsApp): ON HOLD
-**On hold (Razeen, 2026-11-23):** WhatsApp is not core and is not built in the MVP; it is a post-MVP extra. Nothing below is set up or built; kept for later.
+## WhatsApp (Meta Cloud API): built in M13, test mode only (D79, D81, D82)
+Replaces the Twilio and Kapso options (Twilio was not approved; **Kapso was dropped on 2026-12-16**, D79 point 5). **Nothing has been sent to Meta**: every test uses the fake provider, and the Meta test message did not arrive because the business account is locked (error 131031).
 | Item | Detail |
 |---|---|
-| Purpose | Demo WhatsApp reminders to joined testers; replies and delivery status |
-| Data sent | Tester phone (E.164), message text, idempotency key |
-| Auth | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, sandbox number; signature check on webhooks |
-| Limits (official) | Sandbox: **custom templates not allowed**; free-form only within 24 h after the tester's last message; session expires 3 days after joining; 1 message every 3 s; testing only, not production; trial 100 WhatsApp messages; sandbox activated in the legacy Console |
-| Webhooks | Inbound messages (replies, STOP) and status callbacks, signature-verified |
-| Failure behaviour | Error 63015 (not joined) → `failed` "Tester not joined"; outside window → blocked "Window closed: ask tester to message the sandbox" |
-| Fallback | Email |
-| Lock-in | Medium: behind `WhatsAppProvider`; Meta Cloud API later |
-| Cost if real | Registered sender + per-message charges: founder approval |
+| Purpose | Send approved payment reminders to opted-in contacts; receive taps, replies, STOP and delivery status |
+| Data sent | The reminder text (business name, invoice numbers, amounts, dates) or the approved template's variables; our fixed replies; the client's phone (E.164). **Message text passes through Meta**; NoChase's database stays in Ireland |
+| Auth | `WHATSAPP_ACCESS_TOKEN` (permanent system-user token), `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET` (signs every webhook), `WHATSAPP_VERIFY_TOKEN` (the one-time handshake). All function secrets; never in the browser or git. Without a token and a phone number id there is no real provider at all |
+| Settings | `WHATSAPP_ALLOWLIST` (test phones, E.164, empty = nothing is sent), `WHATSAPP_TEMPLATE_REMINDER` + `WHATSAPP_TEMPLATE_LANGUAGE`, `WHATSAPP_DISPLAY_NUMBER` (shown in Settings), `WHATSAPP_GRAPH_VERSION` (default v21.0). The **daily limit is one number for email and WhatsApp together** (`DAILY_SEND_LIMIT`, or the old `DAILY_EMAIL_LIMIT`) |
+| Safety order | kill switch (default off) → allowlist → provider present → the one daily limit → a delivery row **before** the call. Meta gives no duplicate protection, so an unclear outcome is **never** retried: a person checks the phone |
+| Message forms | Inside the 24-hour window: interactive list (4 options) and reply buttons (2 options, max 3 allowed). Outside: the approved utility template with quick-reply buttons. Nothing else is assumed. The template wording is in `templates.ts` (`WHATSAPP_TEMPLATE_BODY`) and in milestone.md for submission |
+| Webhook | `GET /webhooks/whatsapp` (handshake, constant-time token check) and `POST` (HMAC-SHA256 of the raw body, `X-Hub-Signature-256`; 401 if wrong; up to 100 events per call). Repeats are skipped by message id; a failure answers 500 so Meta retries |
+| Statuses | sent → delivered → read, never backwards; `failed` keeps Meta's code. 131026 (not on WhatsApp): contact moved to email, reminder cancelled. 131031 (account locked) and others: shown in Settings, never retried, reminder window given back |
+| Limits (Meta, to re-check at go-live) | New numbers have small daily and recipient limits; the test number reaches a handful of verified recipients (the Meta screen said 5); utility messages are charged per message from 1 Oct 2026; business verification and template approval take time |
+| Failure behaviour | no provider: the reminder waits "not set up"; no template and the client has not written in 24 h: waits with a plain reason; window closed for our reply: skipped and recorded |
+| Fallback | Email (always) |
+| Lock-in | Low: behind `WhatsAppProvider` |
+| Cost if real | Meta's per-message fees, **paid by NoChase and recovered through the subscription** (Razeen, relayed by Nasreen, 2026-12-15; amends D79 point 3, which said "paid by each business"). The price and per-business limits are still to be set; founder approval before any pilot |
 
 ## OpenRouter (AI, P1)
 | Item | Detail |

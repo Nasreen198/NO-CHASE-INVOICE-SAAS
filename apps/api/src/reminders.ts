@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import type { Tx } from "./db.js";
 import { ApiError } from "./errors.js";
 import { runChecks } from "./checks.js";
-import { render, type FactsSnapshot, type SnapshotInvoice, type TemplateName } from "./templates.js";
+import { render, renderWhatsApp, type FactsSnapshot, type SnapshotInvoice, type TemplateName } from "./templates.js";
 import { businessContext, evaluateInvoices, type BusinessContext } from "./status.js";
 
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>".]+(\.[^\s@,;<>".]+)+$/;
@@ -44,8 +44,11 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
   const po = invs.filter((i) => ev.get(i.id)?.chase.reason === "Missing PO");
 
   // ---- FR-13: the right recipient ----
-  const { rows: contacts } = await tx.query<{ id: string; name: string | null; email: string | null; opted_out: boolean; customer_id: string }>(
-    "select id, name, email, opted_out, customer_id from public.contacts where business_id = $1 and customer_id = $2 and is_billing", [businessId, customerId]);
+  const { rows: contacts } = await tx.query<{ id: string; name: string | null; email: string | null; opted_out: boolean; customer_id: string;
+    phone_e164: string | null; preferred_channel: string; wa_opt_in: boolean; wa_opted_out: boolean }>(
+    `select id, name, email, opted_out, customer_id, phone_e164, preferred_channel::text as preferred_channel,
+            whatsapp_opt_in_at is not null as wa_opt_in, (whatsapp_opted_out_at is not null or private.whatsapp_phone_suppressed(phone_e164)) as wa_opted_out
+       from public.contacts where business_id = $1 and customer_id = $2 and is_billing`, [businessId, customerId]);
   const k = contacts[0];
   if (!k) return { ok: false, reason: "No billing contact" };
   const email = (k.email ?? "").trim().toLowerCase();
@@ -74,6 +77,9 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
     return { ok: false, reason: `Nothing is ready to chase for this client (${reasons.join("; ")})` };
   }
 
+  // M13: WhatsApp only when the person chose it, there is a phone and a recorded opt-in, the contact has not said STOP,
+  // and this is a payment reminder (a PO request needs a typed answer). Otherwise: email, the default and the fallback.
+  const viaWhatsApp = k.preferred_channel === "whatsapp" && !!k.phone_e164 && k.wa_opt_in && !k.wa_opted_out && template !== "po_request";
   const invoices: SnapshotInvoice[] = chosen.map((i) => ({
     id: i.id, number: i.invoice_number, currency: i.currency, exponent: i.currency_exponent, total_minor: i.total_minor,
     received_minor: (BigInt(i.paid_minor) - BigInt(i.reversed_minor)).toString(),
@@ -92,7 +98,7 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
     snapshot: {
       business: { id: businessId, name: cust[0].business_name },
       customer: { id: customerId, name: cust[0].name },
-      recipient: { contact_id: k.id, name: k.name, email },
+      recipient: { contact_id: k.id, name: k.name, email, ...(viaWhatsApp ? { channel: "whatsapp" as const, phone: k.phone_e164! } : {}) },
       template, today: c.today, invoices,
       // FR-12: one total per currency, never summed across currencies
       totals: [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency))
@@ -103,7 +109,9 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
 
 /** What must be identical for a draft to stay valid. */
 export function factsKey(s: FactsSnapshot): string {
-  return JSON.stringify([s.template, s.recipient.email, s.invoices.map((i) => [i.id, i.balance_minor, i.received_minor, i.credit_minor, i.due_date, i.promise_date])]);
+  // WhatsApp words say how many days overdue it is, so a new day means new words (V13-07); email keys are unchanged
+  const wa = s.recipient.channel === "whatsapp" ? [s.recipient.channel, s.recipient.phone, s.invoices.map((i) => i.days_late)] : [];
+  return JSON.stringify([s.template, s.recipient.email, s.invoices.map((i) => [i.id, i.balance_minor, i.received_minor, i.credit_minor, i.due_date, i.promise_date]), ...wa]);
 }
 export function contentHash(recipient: string, subject: string, body: string, s: FactsSnapshot): string {
   return createHash("sha256").update(JSON.stringify([recipient, subject, body, s.invoices.map((i) => [i.id, i.balance_minor])])).digest("hex");
@@ -117,7 +125,7 @@ async function otherNumbers(tx: Tx, businessId: string, s: FactsSnapshot): Promi
 }
 
 export async function checkDraft(tx: Tx, businessId: string, s: FactsSnapshot, subject: string, body: string) {
-  return runChecks(s, subject, body, await otherNumbers(tx, businessId, s));
+  return runChecks(s, subject, body, await otherNumbers(tx, businessId, s), { needsSubject: s.recipient.channel !== "whatsapp" });
 }
 
 async function audit(tx: Tx, businessId: string, actor: string, id: string, action: string, after: Record<string, unknown>, reason?: string) {
@@ -133,20 +141,25 @@ export async function cancelDraft(tx: Tx, businessId: string, actor: string, id:
 
 export async function insertDraft(tx: Tx, businessId: string, actor: string, cand: Extract<Candidate, { ok: true }>, action: string, note?: string): Promise<string> {
   const s = cand.snapshot;
-  const { subject, body } = render(s);
+  const wa = s.recipient.channel === "whatsapp";
+  const out = wa ? renderWhatsApp(s) : { ...render(s), vars: {} };
+  const { subject, body } = out;
+  // the recipient column holds the address (email) or the E.164 number (WhatsApp); the hash binds it, so editing it voids the approval
+  const recipient = wa ? s.recipient.phone! : s.recipient.email;
   const checks = await checkDraft(tx, businessId, s, subject, body);
   const { rows } = await tx.query<{ id: string }>(
     `insert into public.reminders (business_id, customer_id, channel, recipient, subject, body, template_name, template_vars, source,
                                    facts_snapshot, content_hash, status, block_reason, checks, created_by)
-     values ($1, $2, 'email', $3, $4, $5, $6, '{}'::jsonb, 'template', $7, $8, $9, $10, $11, $12) returning id`,
-    [businessId, s.customer.id, s.recipient.email, subject, body, s.template, JSON.stringify(s), contentHash(s.recipient.email, subject, body, s),
-     checks.ok ? "draft" : "blocked", checks.ok ? null : checks.problems[0], JSON.stringify({ ...checks, warnings: cand.warnings }), actor]);
+     values ($1, $2, $13::public.channel, $3, $4, $5, $6, $14::jsonb, 'template', $7, $8, $9, $10, $11, $12) returning id`,
+    [businessId, s.customer.id, recipient, subject, body, s.template, JSON.stringify(s), contentHash(recipient, subject, body, s),
+     checks.ok ? "draft" : "blocked", checks.ok ? null : checks.problems[0], JSON.stringify({ ...checks, warnings: cand.warnings }), actor,
+     wa ? "whatsapp" : "email", JSON.stringify(out.vars)]);
   const id = rows[0]!.id;
   await tx.query(
     "insert into public.reminder_invoices (reminder_id, invoice_id, business_id) select $1, x, $2 from unnest($3::uuid[]) as x",
     [id, businessId, s.invoices.map((i) => i.id)]);
   await audit(tx, businessId, actor, id, action, {
-    customer_id: s.customer.id, template: s.template, recipient: s.recipient.email, invoices: s.invoices.map((i) => i.number),
+    customer_id: s.customer.id, template: s.template, recipient, channel: wa ? "whatsapp" : "email", invoices: s.invoices.map((i) => i.number),
   }, note);
   return id;
 }
@@ -219,6 +232,8 @@ export async function recheckAllDrafts(tx: Tx, businessId: string, actor: string
 
 /** Explains what changed between the draft and today's facts. */
 function whatChanged(old: FactsSnapshot, now: FactsSnapshot): string {
+  if ((old.recipient.channel ?? "email") !== (now.recipient.channel ?? "email")) return `Channel changed (${old.recipient.channel ?? "email"} → ${now.recipient.channel ?? "email"})`;
+  if (old.recipient.phone !== now.recipient.phone) return "The WhatsApp number changed";
   if (old.recipient.email !== now.recipient.email) return `Recipient changed (${old.recipient.email} → ${now.recipient.email})`;
   const o = new Map(old.invoices.map((i) => [i.id, i]));
   const n = new Map(now.invoices.map((i) => [i.id, i]));

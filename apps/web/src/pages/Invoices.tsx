@@ -6,6 +6,9 @@ import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, download, type InvoiceListItem, type InvoiceRow } from "../lib/api";
 import { formatMoney } from "../lib/money";
 import { cn } from "../lib/cn";
+import { refreshAll } from "../components/Activity";
+import { pushLive } from "../components/XeroPush";
+import type { Info as BooksInfo } from "../components/Accounting";
 
 const selectClass = fieldClass;
 
@@ -120,6 +123,18 @@ export function Invoices() {
   const { me } = useAuth();
   const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
   const [items, setItems] = useState<InvoiceRow[] | null>(null);
+  // the same rule as the invoice page: a payment on an invoice from the books is recorded there, unless push to Xero is on
+  const anyXero = canWrite && !!items?.some((i) => i.external_provider === "xero");
+  const [pushOn, setPushOn] = useState(false);
+  useEffect(() => {
+    if (!anyXero) return;
+    let live = true;
+    api<BooksInfo>("/accounting/connection")
+      .then((b) => { if (live) setPushOn(pushLive(b.push) && b.connection?.provider === "xero" && b.connection.status === "connected"); })
+      .catch(() => { if (live) setPushOn(false); });
+    return () => { live = false; };
+  }, [anyXero]);
+  const recordHere = (i: InvoiceRow) => !i.external_provider || (i.external_provider === "xero" && pushOn);
   const [total, setTotal] = useState(0);
   const [q, setQ] = useState("");
   // the dashboard's key figures link here with ?status= (D77); changing the filter keeps the address in step
@@ -260,12 +275,12 @@ export function Invoices() {
                   <div><dt className="text-dim">Paid</dt><dd>{formatMoney(received, i.currency, i.currency_exponent)}</dd></div>
                 </dl>
                 <div><StatusPill i={i} /><p className="mt-1 text-[11.5px] leading-snug text-muted">{i.next_step}</p></div>
-                {canWrite && issued ? (
+                {canWrite && issued && recordHere(i) ? (
                   <Button variant="outline" className="self-start px-2.5 py-1.5 text-xs" aria-expanded={paying === i.id} onClick={() => setPaying(paying === i.id ? null : i.id)}>
                     Record payment<span className="sr-only"> on {i.invoice_number}</span>
                   </Button>
                 ) : null}
-                {paying === i.id ? <PaymentForm invoice={i} onCancel={() => setPaying(null)} onDone={(msg) => { setPaying(null); setNotice(msg); void load(); }} /> : null}
+                {paying === i.id ? <PaymentForm invoice={i} onCancel={() => setPaying(null)} onDone={(msg) => { setPaying(null); setNotice(msg); void load(); refreshAll(); }} /> : null}
               </li>
             );
           })}
@@ -309,14 +324,14 @@ export function Invoices() {
                       </td>
                       {canWrite ? (
                         <td className="py-2.5 text-right">
-                          {issued ? <Button variant="ghost" className="px-2.5 py-1.5 text-xs" aria-expanded={paying === i.id} onClick={() => setPaying(paying === i.id ? null : i.id)}>Record payment</Button> : null}
+                          {issued && recordHere(i) ? <Button variant="ghost" className="px-2.5 py-1.5 text-xs" aria-expanded={paying === i.id} onClick={() => setPaying(paying === i.id ? null : i.id)}>Record payment</Button> : null}
                         </td>
                       ) : null}
                     </tr>
                     {paying === i.id ? (
                       <tr>
                         <td colSpan={canWrite ? 9 : 8} className="pb-3">
-                          <PaymentForm invoice={i} onCancel={() => setPaying(null)} onDone={(msg) => { setPaying(null); setNotice(msg); void load(); }} />
+                          <PaymentForm invoice={i} onCancel={() => setPaying(null)} onDone={(msg) => { setPaying(null); setNotice(msg); void load(); refreshAll(); }} />
                         </td>
                       </tr>
                     ) : null}

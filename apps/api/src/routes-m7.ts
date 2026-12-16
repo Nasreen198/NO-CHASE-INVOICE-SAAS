@@ -129,7 +129,8 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
 
       const { rows: contacts } = await tx.query(
         `select id, name, email, phone_e164, is_billing, opted_out, opted_out_at::text, opted_out_reason,
-                preferred_channel::text, whatsapp_opt_in_at::text, whatsapp_opted_out_at::text
+                preferred_channel::text, whatsapp_opt_in_at::text, whatsapp_opted_out_at::text, whatsapp_opt_in_source, whatsapp_opt_in_wording,
+                whatsapp_opted_out_source, coalesce(whatsapp_opt_out_message_id, '') like 'sim.%' as whatsapp_opt_out_simulated
            from public.contacts where business_id = $1 and customer_id = $2 order by is_billing desc, created_at`, [mm.businessId, id]);
       const { rows: inv } = await tx.query<{ id: string }>(
         `select i.id, i.invoice_number, i.currency::text as currency, i.currency_exponent, i.total_minor::text, b.balance_minor::text,
@@ -222,6 +223,7 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
            join public.businesses b on b.id = r.business_id
           where r.id = $1 and r.business_id = $2`, [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "reminder_business", id, mm.businessId, user.id);
+      if (rows[0]!.facts_snapshot.recipient?.channel === "whatsapp") throw new ApiError(409, "whatsapp_fixed_wording", "A WhatsApp reminder uses fixed wording; AI can't reword it.");
       if (!["draft", "blocked"].includes(rows[0]!.status)) throw new ApiError(409, "not_editable", "Only an open draft can be reworded.");
       return { ...rows[0]!, businessId: mm.businessId };
     });

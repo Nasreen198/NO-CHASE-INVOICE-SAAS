@@ -2,10 +2,12 @@ import { buildApp } from "./app.js";
 import { createVerifier } from "./auth.js";
 import { loadConfig } from "./config.js";
 import { createPool } from "./db.js";
+import { safeErr } from "./errors.js";
 import { runJobs } from "./jobs.js";
 import { emailConfigFromEnv } from "./email.js";
 import { aiConfigFromEnv } from "./ai.js";
 import { mailConfigFromEnv } from "./mail.js";
+import { whatsappConfigFromEnv } from "./whatsapp.js";
 import { accountingConfigFromEnv } from "./accounting.js";
 import { withPushFromEnv } from "./accounting-push.js";
 
@@ -23,6 +25,8 @@ const app = await buildApp({
   jobsSecret: process.env.JOBS_SECRET || undefined,
   email: emailConfigFromEnv((k) => process.env[k]),
   ai: aiConfigFromEnv((k) => process.env[k]), // OPENROUTER_API_KEY, OPENROUTER_MODEL
+  // WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN, WHATSAPP_ALLOWLIST, WHATSAPP_TEMPLATE_REMINDER (WhatsApp is off without them)
+  whatsapp: whatsappConfigFromEnv((k) => process.env[k]),
   mail: mailConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_GMAIL_AUTH_CONFIG_ID, COMPOSIO_WEBHOOK_SECRET, WEB_APP_URL
   // M12: push to Xero only with ACCOUNTING_PUSH_ENABLED=true and COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID (both unset by default)
   accounting: withPushFromEnv(accountingConfigFromEnv((k) => process.env[k]), (k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)
@@ -41,7 +45,7 @@ try {
     app.log.info(`API database login: ${me.user} (restricted)`);
   }
 } catch (err) {
-  app.log.error({ err }, "could not check the API database login");
+  app.log.error({ error: safeErr(err) }, "could not check the API database login");
 }
 
 // Listen FIRST, so a job-queue problem can never keep the API (and /health) down (finding V1-19).
@@ -55,7 +59,7 @@ if (config.startJobs) {
     if (busy || stopping) return;
     busy = true;
     running = runJobs(db, { log: (m) => app.log.info(m) })
-      .catch((err) => app.log.error({ err }, "job run failed"))
+      .catch((err) => app.log.error({ error: safeErr(err) }, "job run failed"))
       .finally(() => { busy = false; running = undefined; });
   }, 30_000);
 }
@@ -72,7 +76,7 @@ const shutdown = async (signal: string) => {
     try {
       await step();
     } catch (err) {
-      app.log.error({ err }, "shutdown step failed");
+      app.log.error({ error: safeErr(err) }, "shutdown step failed");
     }
   }
   process.exit(0);

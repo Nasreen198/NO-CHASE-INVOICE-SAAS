@@ -75,13 +75,13 @@ describe("title-bar tools", () => {
 
   it("the bell counts only real waiting items and links to each", async () => {
     const view = render(shell(<Notifications />));
-    // 1 to-do (plain "ready to chase" is left to Who to remind next) + 2 drafts waiting (not the approved one) + 1 email
-    const bell = await view.findByRole("button", { name: "4 things waiting for you" });
+    // 1 to-do (plain "ready to chase" is left to Who to remind next) + 3 open reminders (an approved one still needs a person to press Send) + 1 email
+    const bell = await view.findByRole("button", { name: "5 things waiting for you" });
     await act(async () => { fireEvent.click(bell); });
     expect(view.getByText("INV-007 · Check the payment claim").closest("a")?.getAttribute("href")).toBe("/invoices/i-1");
     expect(view.queryByText(/INV-008/)).toBeNull();
     expect(view.getByText("Needs fixing: No billing email").closest("a")?.getAttribute("href")).toBe("/approvals/r-2");
-    expect(view.queryByText("Old Client")).toBeNull();
+    expect(view.getByText("Approved: press Send").closest("a")?.getAttribute("href")).toBe("/approvals/r-3");
     expect(view.getByText("ap@harbor.example.com").closest("a")?.getAttribute("href")).toBe("/clients/c-1");
     expect(await violations(view.container)).toEqual([]);
     view.unmount();
@@ -94,13 +94,13 @@ describe("title-bar tools", () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
       const view = render(shell(<Notifications />));
-      await view.findByRole("button", { name: "4 things waiting for you" });
+      await view.findByRole("button", { name: "5 things waiting for you" });
       expect(chime).not.toHaveBeenCalled(); // what's there on load is only recorded
       await act(async () => { vi.advanceTimersByTime(120_000); });
       expect(chime).not.toHaveBeenCalled(); // nothing new
       reminders.open.push({ id: "r-9", customer_name: "Nova Partners", status: "draft", block_reason: null });
       await act(async () => { vi.advanceTimersByTime(120_000); });
-      await view.findByRole("button", { name: "5 things waiting for you" });
+      await view.findByRole("button", { name: "6 things waiting for you" });
       expect(chime).toHaveBeenCalledTimes(1);
       await act(async () => { vi.advanceTimersByTime(120_000); });
       expect(chime).toHaveBeenCalledTimes(1); // the same draft never chimes again
@@ -122,7 +122,7 @@ describe("title-bar tools", () => {
     navCounts.value = { payments_stale: true };
     try {
       const view = render(shell(<Notifications />));
-      const bell = await view.findByRole("button", { name: "6 things waiting for you" });
+      const bell = await view.findByRole("button", { name: "7 things waiting for you" });
       await act(async () => { fireEvent.click(bell); });
       expect(view.getByText("Xero sync failed").closest("a")?.getAttribute("href")).toBe("/integrations/xero");
       expect(view.getByText("Xero said the sign-in expired")).toBeTruthy();

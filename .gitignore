@@ -39,6 +39,9 @@ supabase/signing_keys.json
 # local debug scripts
 .scratch/
 
+# the test-project-only migration applier (reads .env.test; refuses any other target). Never committed.
+scripts/.apply.tmp.mjs
+
 # Edge Function copy of apps/api/src (scripts/prepare-edge.mjs)
 supabase/functions/api/_app/
 

@@ -50,8 +50,8 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
                 invoices_voided, payments_recorded, problems, error
            from public.sync_runs where business_id = $1 order by started_at desc limit 5`, [mm.businessId]);
       // M12 (D79): push to Xero; "available" is false unless the server flag ACCOUNTING_PUSH_ENABLED=true is set
-      const { rows: pu } = await tx.query<{ push_enabled: boolean; push_status: string; push_account_name: string | null; push_account_currency: string | null }>(
-        "select push_enabled, push_status, push_account_name, push_account_currency from public.accounting_connections where business_id = $1", [mm.businessId]);
+      const { rows: pu } = await tx.query<{ push_enabled: boolean; push_status: string; push_account_name: string | null; push_account_currency: string | null; invoice_push_enabled: boolean }>(
+        "select push_enabled, push_status, push_account_name, push_account_currency, invoice_push_enabled from public.accounting_connections where business_id = $1", [mm.businessId]);
       const p = pu[0];
       return {
         available: PROVIDERS.filter((p) => accounting.adapters[p]),
@@ -60,6 +60,7 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
         push: {
           available: Boolean((accounting as { push?: unknown }).push), enabled: Boolean(p?.push_enabled), status: p?.push_status ?? "none",
           account_name: p?.push_account_name ?? null, account_currency: p?.push_account_currency ?? null,
+          invoices_enabled: Boolean(p?.invoice_push_enabled), // M14 (D82 #13): its own switch
         },
       };
     }),

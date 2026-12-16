@@ -26,7 +26,7 @@ Paths: API code is in `apps/api/src/`, API tests in `apps/api/test/`, web pages 
 | FR-13 | Right-recipient check | F9 | P0 | M4 | AT-F9-01–02; `m4.test.ts` (M4-T07) | `checks.ts` | PASS (audited) |
 | FR-14 | Approval | F3 | P0 | M5 | US-11, US-12; AC-01; M5-T01, T02, T13 (`m5.test.ts`) | `routes-m5.ts`, `Drafts.tsx` | PASS (M5 audit) |
 | FR-15 | Final re-check | F4 | P0 | M5 | US-13; AC-04, AC-06; M5-T03..T05, T11 | `sending.ts` | PASS (M5 audit) |
-| FR-16 | Sending (email P0; WhatsApp on hold) | — | P0 | M5 (email) | AT-SND-01–05; M5-T06..T12; M10-T08 | `sending.ts`, `email.ts` (Resend) | PASS for email, including one real email to the account inbox (M5-T12). WhatsApp on hold (D55, CHG-19) |
+| FR-16 | Sending (email P0; WhatsApp P1) | — | P0 | M5 (email) | AT-SND-01–05; M5-T06..T12; M10-T08 | `sending.ts`, `email.ts` (Resend) | PASS for email, including one real email to the account inbox (M5-T12). WhatsApp: built in M13 (CHG-22, CHG-25); real delivery blocked by Meta (131031) |
 | FR-17 | Response recording + paste a reply | F6 | P0 manual / P1 AI | M6 (manual), M7 (AI), M10 (from the mailbox) | M6-T01; M7-T12, T13 (`m7-unit.test.ts`, `m7.test.ts`); M10-T05 | `routes-m6.ts`, `routes-m7.ts`, `ai.ts`, `ReplyForm.tsx`, `AiHelp.tsx`, `Replies.tsx` | PASS (manual; AI with a stand-in AI). The real AI (OpenRouter key) isn't set yet: M10-T06 NOT RUN |
 | FR-19 | Scheduling and escalation | F5 | P0 | M6 | AC-14; AT-JOB-01; AT-ESC-01; M6-T02..T05, T11 | `daily.ts`, `jobs.ts`, `routes-m6.ts` | PASS (M6) |
 | FR-20 | Audit log | — | P0 | M6 | AT-AU group; M6-T06, T07 | `audit.ts`, `routes-m6.ts`, `Audit.tsx` | PASS (API and screen) |
@@ -35,7 +35,7 @@ Paths: API code is in `apps/api/src/`, API tests in `apps/api/test/`, web pages 
 | FR-24 | Employee invoice assignment | — | P1 | Not planned | — | — | Deferred |
 | FR-25 | Payment-behaviour insight | — | P1 | Not planned | — | — | Deferred |
 | FR-26 | Own-Gmail OAuth | — | P2 | Replaced by M10 | M10 tests | M10 reads the business mailbox through Composio, read only; reminders are still sent by Resend (D67) | Replaced by REQ-MAIL-001..006 |
-| FR-27 | WhatsApp; Tally/Zoho sync | — | P1 / P2 | WhatsApp: M7 part B, **on hold** (D55, CHG-19). Accounting sync: M11 (QuickBooks, Xero, Zoho Books) | M7-T01..T11, T20, T21 DEFERRED; sync: see REQ-ACC | — | WhatsApp NOT BUILT (on hold). Sync: see M11 below |
+| FR-27 | WhatsApp; Tally/Zoho sync | — | P1 / P2 | WhatsApp: **M13** (CHG-22, CHG-25). Accounting sync: M11 (QuickBooks, Xero, Zoho Books) | M7-T01..T11, T20, T21 DEFERRED; sync: see REQ-ACC | — | WhatsApp BUILT (M13), tested with a stand-in and the simulator; real delivery blocked by Meta. Sync: see M11 below |
 
 ## Clients page (M7 part C)
 | Req | Description | Milestone | Tests | Code | Result |
@@ -87,6 +87,10 @@ QuickBooks (gate 🟡) and Xero are built and merged. Zoho Books is being built 
 | REQ-ACC-005 | Daily sync before the daily check, plus Sync now; one at a time; logged | M11-T05 | `jobs.ts`, `routes-m11.ts`, migration 3200 | PASS |
 | REQ-ACC-006 | Problems listed with reasons; the rest still syncs | M11-T06 | `accounting-sync.ts` | PASS |
 | REQ-ACC-007 | Read only: no call writes to the books | M11-T07; `m11-xero.test.ts` | `accounting.ts` (read tools only) | PASS |
+| REQ-ACC-020 | Invoices made in NoChase are created in Xero as drafts, only after an Admin approves exactly what is shown | M14-T01 to T05 (`m14.test.ts`) | `invoice-push.ts`, `routes-m14.ts` | PASS (stand-in); M14-L01 open |
+| REQ-ACC-021 | Nothing is created twice: key, look-up before every new send, stopped workers recovered | M14-T07 to T09, V14-01, V14-02 | `invoice-push.ts`, `accounting-push.ts` | PASS (stand-in); M14-L01 open |
+| REQ-ACC-022 | Once in Xero, Xero is the master: total, dates, payments and void follow; a deleted draft is unlinked | M14-T11, T12, T14, V14-03 | `accounting-sync.ts`, migration 20261216140000 | PASS (stand-in) |
+| REQ-ACC-023 | One Push to Xero section; invoices and payments keep separate switches, settings and approvals; one history | M14-W01 to W03 (`a11y.test.tsx`) | `XeroPush.tsx`, `XeroInvoicePush.tsx`, `XeroPushParts.tsx` | PASS |
 | Live | A real QuickBooks company; Xero's Demo Company; Zoho Books | M11-T10, M11-T11, Zoho test | — | NOT RUN: QuickBooks needs Nasreen's Intuit login, Xero needs the Demo Company connected, Zoho Books isn't built yet |
 
 ## UI and client-details decisions (D72–D77, live)
@@ -133,7 +137,7 @@ QuickBooks (gate 🟡) and Xero are built and merged. Zoho Books is being built 
 | Req | Description | Source | Milestone | Result |
 |---|---|---|---|---|
 | REQ-SEC-001 | Every view `security_invoker = true`; RLS tests through every view | Audit C1 | M1 | PASS 2026-11-22 (M1-T03, T04) |
-| REQ-SEC-002 | Verify webhook signatures before use | PRD §9.7 (made testable) | M5, M7, M10 | PASS for the Composio mail webhook (M10-T04). Resend delivery webhooks not built (V5-13); WhatsApp webhooks on hold |
+| REQ-SEC-002 | Verify webhook signatures before use | PRD §9.7 (made testable) | M5, M7, M10 | PASS for the Composio mail webhook (M10-T04). Resend delivery webhooks not built (V5-13); WhatsApp webhook: `m13-edge`, `m13-unit` |
 | REQ-OPS-001 | `GET /health` + login-page warm-up + loading placeholders | PRD §9.2 | M1 | PASS 2026-11-22 (M1-T10) |
 | REQ-OPS-002 | "Run daily job now" button (Admin) | PRD §9.6 | M6 | PASS (M6-T05) |
 | REQ-OPS-003 | Backend connects through the Supabase session pooler | Audit M2 | M1 | PASS 2026-11-22 (M1-T11) |
@@ -149,3 +153,17 @@ QuickBooks (gate 🟡) and Xero are built and merged. Zoho Books is being built 
 | 2-decimal currency list | All active ISO currencies (D7) |
 | Australia/Sydney (test time zone) | Business time zone; tests keep Sydney where expected results depend on it |
 | "never converted" (D44) | Display-only conversion on the dashboard (D57, CHG-20); stored amounts never converted |
+
+
+## Milestone 13: WhatsApp (D79, D81, D82; plan in milestone-13-whatsapp)
+| Requirement | What | Where | Tests |
+|---|---|---|---|
+| REQ-WA-001/002 | Provider, safety order, one daily limit, no retry of an unclear outcome | `whatsapp.ts`, `sending.ts`, migration `messages_sent_today` | `m13-unit` U01/U07, `m13-edge` E4, E7, E9 |
+| REQ-WA-003/004 | Opt-in record, Remind by, email fallback | `routes-whatsapp.ts`, `reminders.ts`, `WhatsApp.tsx` | `m13` group 1, `m13-edge` E6, E11, W01 |
+| REQ-WA-005/006/007 | Same approval and final re-check; shared 7-day gap; window or template | `sending.ts`, `templates.ts` | `m13` group 1, `m13-edge` E3, E5 |
+| REQ-WA-008 | Signed webhook, handshake, statuses | `routes-whatsapp.ts`, `whatsapp-flow.ts`, `whatsapp_delivery_status` | `m13-unit` U02/U03, `m13-edge` E1, E8, E10 |
+| REQ-WA-009 | Replies are proposals; I will pay / more time / query / already paid | `whatsapp-flow.ts` | `m13` 2A to 2D, `m13-edge` E2, W02 |
+| REQ-WA-010 | STOP at once, WhatsApp only | `whatsapp-flow.ts` | `m13` 2E, `m13-edge` E7 |
+| REQ-WA-011 | 131026 and 131031 | `whatsapp_delivery_status`, `handleStatus` | `m13-edge` E8 |
+| REQ-WA-012 | Settings tile, no secret | `routes-whatsapp.ts`, `WhatsAppTile` | `m13-edge` E10, W03 |
+| REQ-WA-013/014 | Audit trail; email unchanged | `writeAudit` calls; earlier test files | `m13` audit checks, regression run |

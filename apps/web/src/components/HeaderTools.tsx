@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent as 
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AlertTriangle, Bell, ChevronDown, CornerDownLeft, FilePlus2, FileText, Inbox, LayoutGrid, ListOrdered, MailCheck, MessageSquare, Search, Settings, Upload, CreditCard, Users, CheckSquare } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
-import { api, type Draft } from "../lib/api";
+import { api, draftStep, needsLink, type Draft } from "../lib/api";
 import { formatMoney } from "../lib/money";
 import { cn } from "../lib/cn";
 import { useRefresh } from "./Activity";
@@ -181,6 +181,9 @@ export function CommandSearch() {
 
 interface NeedsItem { id: string; invoice_number: string; customer_name: string; next_step: string; chase?: { allowed: boolean } }
 interface MailItem { id: string; customer_id: string; customer_name: string; from_email: string; received_at: string }
+/** M13: a WhatsApp reply waiting for a person (or a query whose pause is still on) */
+interface WaBell { id: string; kind: string; customer_name: string; status: string; pause_active: boolean }
+const WA_WHAT: Record<string, string> = { promise: "Promise to pay: review it", more_time: "Asks for more time: review it", query: "Query: answer it, then resume follow-up", payment_report: "Says they paid: verify it", other: "WhatsApp message: check it" };
 /** The latest accounting sync, when it failed (GET /accounting/connection; every role can read it). */
 interface FailedSync { id: string; provider: string; error: string | null }
 const BOOKS: Record<string, string> = { quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" };
@@ -195,6 +198,7 @@ export function Notifications() {
   const [todo, setTodo] = useState<NeedsItem[] | null>(null);
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [mail, setMail] = useState<MailItem[] | null>(null);
+  const [wa, setWa] = useState<WaBell[] | null>(null);
   const [sync, setSync] = useState<FailedSync | null>(null);
   const [stale, setStale] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -209,7 +213,7 @@ export function Notifications() {
     setFailed(false);
     // D76: plain "ready to chase" belongs to Who to remind next, not To do today
     const t = api<{ items: NeedsItem[] }>("/needs-you-today").then((r) => (r.items ?? []).filter((i) => !(i.chase?.allowed && i.next_step.startsWith("Ready to chase"))));
-    const d = api<{ open: Draft[] }>("/reminders").then((r) => (r.open ?? []).filter((x) => x.status === "draft" || x.status === "blocked"));
+    const d = api<{ open: Draft[] }>("/reminders").then((r) => r.open ?? []);
     // new client emails: only when a mailbox is connected (an error here just means there are none to show)
     const m = canMail ? api<{ emails: MailItem[] }>("/mail/new").then((r) => (Array.isArray(r?.emails) ? r.emails : [])).catch((): MailItem[] => []) : Promise.resolve(null);
     const y = api<{ connection: { provider: string } | null; runs?: Array<{ id: string; provider: string; status: string; error: string | null }> }>("/accounting/connection")
@@ -217,20 +221,24 @@ export function Notifications() {
       .catch((): FailedSync | null => null);
     // payment data out of date (was the menu's "Update" badge): Admins and the Accounts team can import or confirm
     const p = canMail ? api<{ payments_stale?: boolean }>("/nav-counts").then((r) => Boolean(r?.payments_stale)).catch(() => false) : Promise.resolve(false);
-    void Promise.allSettled([t, d, m, y, p]).then(([tr, dr, mr, yr, pr]) => {
+    // M13: WhatsApp replies waiting for a person (on an error the last list stays, and the bell says some of it couldn't load)
+    const w = api<{ items: WaBell[] }>("/whatsapp/items").then((r) => (Array.isArray(r?.items) ? r.items.filter((i) => i.status === "pending" || i.pause_active) : []));
+    void Promise.allSettled([t, d, m, y, p, w]).then(([tr, dr, mr, yr, pr, wr]) => {
       const todoNow = tr.status === "fulfilled" ? tr.value : null;
       const draftsNow = dr.status === "fulfilled" ? dr.value : null;
       if (todoNow) setTodo(todoNow);
       if (draftsNow) setDrafts(draftsNow);
-      if (!todoNow || !draftsNow) setFailed(true);
+      if (!todoNow || !draftsNow || wr.status === "rejected") setFailed(true);
       const mailNow = mr.status === "fulfilled" ? mr.value : null;
       if (mailNow) setMail(mailNow);
+      const waNow = wr.status === "fulfilled" ? wr.value : null;
+      if (waNow) setWa(waNow);
       const syncNow = yr.status === "fulfilled" ? yr.value : null;
       setSync(syncNow);
       setStale(pr.status === "fulfilled" ? pr.value : false);
       // every item is remembered once, so it never chimes twice (in this tab, another tab or after a reload)
       const keys = [...(todoNow ?? []).map((i) => `todo:${i.id}`), ...(draftsNow ?? []).map((x) => `draft:${x.id}`),
-        ...(mailNow ?? []).map((x) => `mail:${x.id}`), ...(syncNow ? [`sync:${syncNow.id}`] : [])];
+        ...(mailNow ?? []).map((x) => `mail:${x.id}`), ...(waNow ?? []).map((x) => `wa:${x.id}:${x.status}`), ...(syncNow ? [`sync:${syncNow.id}`] : [])];
       const fresh = scope ? newSinceLastCheck(scope, keys) : [];
       if (announce && fresh.length) chime();
     });
@@ -248,7 +256,7 @@ export function Notifications() {
     document.addEventListener("visibilitychange", tick);
     return () => { window.clearInterval(id); document.removeEventListener("visibilitychange", tick); };
   }, [load]);
-  const n = (todo?.length ?? 0) + (drafts?.length ?? 0) + (mail?.length ?? 0) + (sync ? 1 : 0) + (stale ? 1 : 0);
+  const n = (todo?.length ?? 0) + (drafts?.length ?? 0) + (mail?.length ?? 0) + (wa?.length ?? 0) + (sync ? 1 : 0) + (stale ? 1 : 0);
   const loading = todo === null || drafts === null;
   const Section = ({ title, to, items, empty }: { title: string; to: string; items: Array<{ key: string; to: string; icon: ReactNode; title: string; sub: string }>; empty: string }) => (
     <section className="border-t border-line px-1.5 py-2 first:border-t-0">
@@ -296,9 +304,13 @@ export function Notifications() {
               </section>
             ) : null}
             <Section title="To do today" to="/" empty={todo ? "Nothing unusual today." : "Loading…"}
-              items={(todo ?? []).map((i) => ({ key: i.id, to: `/invoices/${i.id}`, icon: <Inbox size={14} />, title: i.customer_name, sub: `${i.invoice_number} · ${i.next_step}` }))} />
-            <Section title="Approvals waiting" to="/approvals" empty={drafts ? "No drafts waiting." : "Loading…"}
-              items={(drafts ?? []).map((d) => ({ key: d.id, to: `/approvals/${d.id}`, icon: <MailCheck size={14} />, title: d.customer_name, sub: d.status === "blocked" ? `Needs fixing: ${d.block_reason ?? "a check failed"}` : "Ready to approve" }))} />
+              items={(todo ?? []).map((i) => ({ key: i.id, to: needsLink(i, canMail), icon: <Inbox size={14} />, title: i.customer_name, sub: `${i.invoice_number} · ${i.next_step}` }))} />
+            <Section title="Approvals waiting" to="/approvals" empty={drafts ? "No reminders waiting." : "Loading…"}
+              items={(drafts ?? []).map((d) => ({ key: d.id, to: `/approvals/${d.id}`, icon: <MailCheck size={14} />, title: d.customer_name, sub: draftStep(d) }))} />
+            {wa?.length ? (
+              <Section title="WhatsApp replies waiting" to="/replies" empty=""
+                items={wa.map((x) => ({ key: x.id, to: "/replies", icon: <MessageSquare size={14} />, title: x.customer_name, sub: WA_WHAT[x.kind] ?? "WhatsApp reply" }))} />
+            ) : null}
             {canMail ? (
               <Section title="New client emails" to="/replies" empty={mail ? "No new emails (or no mailbox connected)." : "Loading…"}
                 items={(mail ?? []).map((m) => ({ key: m.id, to: `/clients/${m.customer_id}`, icon: <MessageSquare size={14} />, title: m.customer_name, sub: m.from_email }))} />

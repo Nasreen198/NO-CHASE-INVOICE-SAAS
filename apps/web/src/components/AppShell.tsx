@@ -115,7 +115,7 @@ function pageTitle(pathname: string): string {
   if (/^\/invoices\/[^/]+\/edit$/.test(pathname)) return "Edit draft invoice";
   const titles: Array<[string, string]> = [
     ...NAV_GROUPS.flatMap((g) => g.items.map((n): [string, string] => [n.to, n.title ?? n.label])),
-    ["/invoices/new", "New invoice"], ["/import", "Import invoices"], ["/payments/import", "Import payments"], [SETTINGS_ITEM.to, SETTINGS_ITEM.label], ["/settings/activity", "Activity log"], ["/audit", "Activity log"], ["/team", "Team"], ["/ops", "NoChase health"],
+    ["/invoices/new", "New invoice"], ["/import", "Import invoices"], ["/payments/import", "Import payments"], [SETTINGS_ITEM.to, SETTINGS_ITEM.label], ["/settings/activity", "Activity log"], ["/audit", "Activity log"], ["/team", "Team"], ["/ops", "NoChase health"], ["/whatsapp-simulator", "WhatsApp simulator"],
   ];
   const found = titles.filter(([to]) => to !== "/" && (pathname === to || pathname.startsWith(`${to}/`))).sort((a, b) => b[0].length - a[0].length)[0];
   return found?.[1] ?? "NoChase";
@@ -134,7 +134,7 @@ function badgeFor(to: string, c: NavCounts | null): Badge | null {
     case "/invoices": return { text: String(c.total_invoices), hot: false, words: `${c.total_invoices} invoice${c.total_invoices === 1 ? "" : "s"}, ${c.open_invoices} open` };
     case "/priority": return c.ready_clients ? { text: String(c.ready_clients), hot: true, words: `${c.ready_clients} client${c.ready_clients === 1 ? "" : "s"} ready to chase` } : null;
     case "/payments": return c.payments_stale ? { text: "Update", hot: true, words: "payment data needs updating" } : null;
-    case "/approvals": return { text: String(c.drafts_open), hot: c.drafts_open > 0, words: `${c.drafts_open} draft${c.drafts_open === 1 ? "" : "s"} waiting${c.drafts_blocked ? `, ${c.drafts_blocked} need fixing` : ""}` };
+    case "/approvals": return { text: String(c.drafts_open), hot: c.drafts_open > 0, words: `${c.drafts_open} reminder${c.drafts_open === 1 ? "" : "s"} waiting${c.drafts_blocked ? `, ${c.drafts_blocked} need fixing` : ""}` };
     default: return null;
   }
 }

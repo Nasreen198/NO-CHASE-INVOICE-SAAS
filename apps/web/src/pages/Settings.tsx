@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, NavLink, useLocation, useParams } from "react-router-dom";
 import { Activity, Briefcase, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
 import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { WhatsAppTile } from "../components/WhatsApp";
 import { personName, ThemeSwitch } from "../components/AppShell";
 import { supabase } from "../lib/supabase";
 import { api, ApiError, type Settings as S } from "../lib/api";
@@ -270,6 +271,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
     );
   }
 
+  const autoReplies = s.whatsapp_auto_replies === true; // off until an Admin switches it on
   return (
     <Panel>
       <PanelTitle>Sending (kill switch)</PanelTitle>
@@ -297,6 +299,45 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
       ) : (
         <p className="text-[12px] text-dim">Only Admins can change this.</p>
       )}
+      <div className="mt-6 border-t border-line pt-4">
+        <div className="mb-2 flex items-center gap-2">
+          <h3 className="text-[13px] font-semibold">Automatic WhatsApp replies</h3>
+          {autoReplies ? <Pill tone="ok">On</Pill> : <Pill tone="warn">Off</Pill>}
+        </div>
+        <p className="mb-3 max-w-2xl text-[12px] text-muted">
+          Off until an Admin turns it on. When on and a client taps a button on a WhatsApp reminder, NoChase sends one fixed reply at once (for example "On what date will you pay?").
+          Reminders themselves are never automatic. When this is off, no such reply is sent: the client's tap appears in Replies as a note and you
+          contact them yourself. The confirmation of a STOP is always sent.
+        </p>
+        {isAdmin ? (
+          <Button variant={autoReplies ? "accent" : "ghost"} disabled={busy} onClick={() => void save({ whatsapp_auto_replies: !autoReplies })}>
+            {autoReplies ? "Turn automatic replies off" : "Turn automatic replies on"}
+          </Button>
+        ) : (
+          <p className="text-[12px] text-dim">Only Admins can change this.</p>
+        )}
+      </div>
+      <div className="mt-6 border-t border-line pt-4">
+        <div className="mb-2 flex items-center gap-2">
+          <h3 className="text-[13px] font-semibold">WhatsApp simulation mode</h3>
+          {s.whatsapp_simulation ? <Pill tone="warn">On: nothing goes to WhatsApp</Pill> : <Pill>Off</Pill>}
+        </div>
+        <p className="mb-3 max-w-2xl text-[12px] text-muted">
+          For testing and demonstrations. When on, WhatsApp reminders and replies appear on an on-screen phone and nothing is sent to WhatsApp, even
+          if sending is on. Everything else is real: a simulated reminder still needs approval, is marked as sent and counts for the gap between
+          reminders. Emails are not simulated: they follow the sending switch above.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          {isAdmin ? (
+            <Button variant={s.whatsapp_simulation ? "accent" : "ghost"} disabled={busy} onClick={() => void save({ whatsapp_simulation: !s.whatsapp_simulation })}>
+              {s.whatsapp_simulation ? "Turn simulation off" : "Turn simulation on"}
+            </Button>
+          ) : (
+            <p className="text-[12px] text-dim">Only Admins can change this.</p>
+          )}
+          {s.whatsapp_simulation ? <Link className="text-[12.5px] text-accent2 underline" to="/whatsapp-simulator">Open the simulator</Link> : null}
+        </div>
+      </div>
       {saved ? <p className="mt-3 text-[12px] text-ok" role="status">Saved.</p> : null}
       {error ? <div className="mt-3"><ErrorNote>{error}</ErrorNote></div> : null}
     </Panel>
@@ -367,8 +408,6 @@ function Row({ title, text, children }: { title: string; text: string; children:
 /** What can be connected (D60): the mailbox (M10), the accounting tool (M11), and what is on hold. */
 function Integrations() {
   const items: Array<{ name: string; what: string; state: ReactNode }> = [
-    // gap report A9: not built yet, so nothing here can be connected
-    { name: "WhatsApp", what: "Reminders and replies on WhatsApp. Not available yet: reminders go by email only.", state: <Pill>Coming soon</Pill> },
     { name: "Exchange rates", what: "Daily rates for the dashboard's totals in your home currency. Rates by Exchange Rate API.", state: <Pill tone="ok">On</Pill> },
   ];
   return (
@@ -379,6 +418,7 @@ function Integrations() {
       <ul className="grid gap-2.5 lg:grid-cols-2 [&>li]:!rounded-xl [&>li]:!border [&>li]:!border-edge [&>li]:!bg-raised [&>li]:!px-4 [&>li]:!py-3.5">
         <MailboxCard />
         <BooksLinkCard />
+        <WhatsAppTile />
         {items.map((i) => (
           <li key={i.name} className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 max-w-xl"><p className="text-[13px] font-semibold">{i.name}</p><p className="text-[12px] text-muted">{i.what}</p></div>

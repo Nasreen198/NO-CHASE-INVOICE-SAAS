@@ -17,6 +17,7 @@ import { createPool } from "./_app/db.ts";
 import { emailConfigFromEnv } from "./_app/email.ts";
 import { aiConfigFromEnv } from "./_app/ai.ts";
 import { mailConfigFromEnv } from "./_app/mail.ts";
+import { whatsappConfigFromEnv } from "./_app/whatsapp.ts";
 import { accountingConfigFromEnv } from "./_app/accounting.ts";
 import { withPushFromEnv } from "./_app/accounting-push.ts";
 
@@ -38,6 +39,8 @@ const app = await buildApp({
   jobsSecret: env("JOBS_SECRET") || undefined,
   email: emailConfigFromEnv((k) => Deno.env.get(k)), // RESEND_API_KEY, EMAIL_ALLOWLIST, EMAIL_FROM_ADDRESS, DAILY_EMAIL_LIMIT
   ai: aiConfigFromEnv((k) => Deno.env.get(k)), // OPENROUTER_API_KEY, OPENROUTER_MODEL (AI help is off without them)
+  // WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN, WHATSAPP_ALLOWLIST, WHATSAPP_TEMPLATE_REMINDER (WhatsApp is off without them)
+  whatsapp: whatsappConfigFromEnv((k) => Deno.env.get(k)),
   mail: mailConfigFromEnv((k) => Deno.env.get(k)), // COMPOSIO_API_KEY, COMPOSIO_GMAIL_AUTH_CONFIG_ID, COMPOSIO_WEBHOOK_SECRET, WEB_APP_URL (email is off without them)
   // M12: push to Xero only with ACCOUNTING_PUSH_ENABLED=true and COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID (both unset by default)
   accounting: withPushFromEnv(accountingConfigFromEnv((k) => Deno.env.get(k)), (k) => Deno.env.get(k)), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)

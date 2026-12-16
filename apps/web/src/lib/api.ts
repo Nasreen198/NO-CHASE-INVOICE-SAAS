@@ -66,6 +66,10 @@ export interface Settings {
   escalation_after: number;
   admin_only_approval: boolean;
   sending_enabled: boolean;
+  /** D82: false = no automatic fixed-wording WhatsApp reply (the STOP confirmation always goes) */
+  whatsapp_auto_replies: boolean;
+  /** M13: true = WhatsApp goes to the on-screen simulator, never to Meta */
+  whatsapp_simulation?: boolean;
   // M9 (D63 #2, #4)
   address?: string | null;
   tax_number?: string | null;
@@ -95,6 +99,8 @@ export interface InvoiceListItem {
   invoice_number: string;
   /** M6: the client, for grouping (e.g. the reply form's client picker) */
   customer_id?: string;
+  /** set when the invoice comes from the books (Xero, QuickBooks): its payments are recorded there */
+  external_provider?: string | null;
   customer_name: string;
   contact_email: string | null;
   currency: string;
@@ -187,6 +193,8 @@ export interface Draft {
   id: string;
   customer_id: string;
   customer_name: string;
+  /** M13: how this reminder goes. The recipient is the address (email) or the phone number (WhatsApp). */
+  channel?: "email" | "whatsapp";
   recipient: string;
   subject: string;
   body: string;
@@ -195,7 +203,7 @@ export interface Draft {
   status: "draft" | "blocked" | "cancelled" | "approved" | "queued" | "sent" | "failed";
   block_reason: string | null;
   checks: { ok: boolean; problems: string[]; warnings?: string[] } | null;
-  facts_snapshot: { invoices: DraftSnapshotInvoice[]; totals: Array<{ currency: string; exponent: number; balance_minor: string }>; recipient: { email: string; name: string | null } };
+  facts_snapshot: { invoices: DraftSnapshotInvoice[]; totals: Array<{ currency: string; exponent: number; balance_minor: string }>; recipient: { email: string; name: string | null; channel?: "email" | "whatsapp"; phone?: string } };
   created_at: string;
   updated_at: string;
   replaced_by?: string | null;
@@ -262,4 +270,11 @@ export function gmailSearchUrl(email: string | null, invoiceNumbers: string[] = 
 }
 
 /** Postgres timestamps come as "2026-11-27 01:30:04.12+00"; browsers need "T" and a "+00:00" offset. */
+/** Where a To do item is handled: old payment data on the import page (for those who may import), everything else on the invoice. */
+export const needsLink = (i: { id: string; next_step: string }, canWrite: boolean): string =>
+  canWrite && i.next_step === "Import payments or confirm they are up to date" ? "/payments/import" : `/invoices/${i.id}`;
+/** What a person does next with an open reminder. */
+export const draftStep = (d: { status: string; block_reason?: string | null }): string =>
+  d.status === "blocked" ? `Needs fixing: ${d.block_reason ?? "a check failed"}` : d.status === "approved" ? "Approved: press Send"
+    : d.status === "queued" ? `Waiting: ${d.block_reason ?? "press Send again"}` : d.status === "failed" ? `Not sent: ${d.block_reason ?? "open it to see why"}` : "Ready to approve";
 export const pgTime = (s: string): Date => new Date(s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00"));

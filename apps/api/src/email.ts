@@ -98,6 +98,7 @@ export function emailConfigFromEnv(get: (k: string) => string | undefined): Emai
   return {
     provider: key.startsWith("re_") ? new ResendEmail(key, from) : null,
     allowlist: (get("EMAIL_ALLOWLIST") ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
-    dailyLimit: (() => { const n = Number(get("DAILY_EMAIL_LIMIT") ?? "100"); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 100; })(),
+    // ONE daily limit for the account, shared by email and WhatsApp (M13). DAILY_EMAIL_LIMIT is still read for existing setups.
+    dailyLimit: (() => { const n = Number(get("DAILY_SEND_LIMIT") ?? get("DAILY_EMAIL_LIMIT") ?? "100"); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 100; })(),
   };
 }

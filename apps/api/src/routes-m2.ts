@@ -107,7 +107,7 @@ async function saveBatch(tx: Tx, businessId: string, actor: string, type: "invoi
 const LIST_SQL = `
   select i.id, i.invoice_number, i.customer_id, c.name as customer_name, k.email as contact_email, i.currency, i.currency_exponent,
          i.total_minor::text, b.paid_minor::text, b.credit_minor::text, b.reversed_minor::text, b.credit_reversed_minor::text, b.balance_minor::text,
-         i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text as lifecycle
+         i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text as lifecycle, i.external_provider
     from public.invoices i
     join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
     join public.invoice_balances b on b.invoice_id = i.id
@@ -117,7 +117,7 @@ const LIST_SQL = `
      and ($3::text is null or i.lifecycle::text = $3)`;
 
 /** A foreign id gives 404 like an unknown one, and is logged as a security event (FR-01 AC3; V2-16). */
-export type OwnerLookup = "invoice_business" | "batch_business" | "hold_business" | "dispute_business" | "contact_business" | "customer_business" | "reminder_business" | "mail_message_business";
+export type OwnerLookup = "invoice_business" | "batch_business" | "hold_business" | "dispute_business" | "contact_business" | "customer_business" | "reminder_business" | "mail_message_business" | "whatsapp_item_business" | "invoice_push_business";
 export async function notFoundLogged(tx: Tx, fn: OwnerLookup, id: string, businessId: string, actor: string): Promise<never> {
   const { rows } = await tx.query<{ business_id: string | null }>(`select private.${fn}($1) as business_id`, [id]);
   if (rows[0]?.business_id && rows[0].business_id !== businessId) {

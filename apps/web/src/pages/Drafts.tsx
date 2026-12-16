@@ -3,7 +3,9 @@ import { cn } from "../lib/cn";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, MailCheck } from "lucide-react";
 import { AiWording } from "../components/AiHelp";
+import { ChannelPill, SimulationNotice, WhatsAppOptionsPreview } from "../components/WhatsApp";
 import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
+import { refreshAll } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime, REPLY_LABEL, type Draft, type ReplyCategory } from "../lib/api";
 import { formatMoney } from "../lib/money";
@@ -13,8 +15,8 @@ const NEXT: Record<Draft["status"], string> = {
   draft: "Read the message, change it if you like, then approve it. Sending is a separate step.",
   blocked: "Fix what blocks it (shown here), then approve it.",
   approved: "Check it once more, then press Send.",
-  queued: "Nothing for now: it sends when the waiting reason clears.",
-  failed: "Fix the problem shown, then approve and send again.",
+  queued: "Clear the reason shown, then press Send again. It does not send by itself.",
+  failed: "Fix the problem shown, then press Try sending again, or discard it.",
   sent: "Nothing: it was sent. Replies go under Replies.",
   cancelled: "Nothing: this draft was cancelled.",
 };
@@ -92,6 +94,7 @@ export function Drafts() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const adminOnly = useAdminOnlyApproval();
   const load = useCallback(() => {
     api<{ open: Draft[]; recent: Draft[] }>("/reminders").then(setData).catch((e) => setError(e instanceof Error ? e.message : "Could not load drafts"));
   }, []);
@@ -104,14 +107,15 @@ export function Drafts() {
       const r = await api<{ results: Array<{ status: string }> }>("/reminders/approve-bulk", { method: "POST", body: { ids: clean.map((d) => d.id) } });
       const n = r.results.filter((x) => x.status === "approved").length;
       setNotice(`${n} approved${n < r.results.length ? `, ${r.results.length - n} skipped (open them to see why)` : ""}. Nothing is sent until you press Send.`);
-      load();
+      load(); refreshAll();
     } catch (e) { setError(e instanceof ApiError ? e.message : "Could not approve."); }
     finally { setBusy(false); }
   }
   const row = (d: Draft) => (
     <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-edge bg-raised p-3 text-[12.5px] transition-colors hover:border-accent/50">
       <span className="min-w-0 flex-1">
-        <Link to={`/approvals/${d.id}`} className="font-semibold hover:text-accent2">{d.customer_name}</Link>
+        <Link to={`/approvals/${d.id}`} className="font-semibold hover:text-accent2">{d.customer_name}</Link>{" "}
+        <ChannelPill channel={d.channel} />
         <span className="block break-words text-muted sm:ml-2 sm:inline">{d.template_label} · {d.facts_snapshot.invoices.map((i) => i.number).join(", ")} · to <span className="[overflow-wrap:anywhere]">{d.recipient}</span></span>
         {d.status === "sent" && d.sent_at ? <span className="block text-[11.5px] text-dim">Sent {when(d.sent_at)}</span>
           : d.block_reason ? <span className="block text-[11.5px] text-dim">{d.block_reason}</span> : null}
@@ -124,7 +128,7 @@ export function Drafts() {
       <Panel>
         <PanelTitle aside={<Link to="/priority" className="text-accent2 underline">Priority list</Link>}>Reminder drafts</PanelTitle>
         <p className="mb-3 text-[12.5px] text-muted">Nothing is sent without approval.</p>
-        {canWrite && clean.length > 1 ? (
+        {canWrite && !adminOnly && clean.length > 1 ? (
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => void approveAll()}>Approve all {clean.length} without warnings</Button>
             <span className="text-[11.5px] text-dim">Drafts with warnings are approved one by one.</span>
@@ -146,6 +150,20 @@ export function Drafts() {
   );
 }
 
+/** True for a Member of a company where only Admins approve: the buttons would only be refused. */
+function useAdminOnlyApproval(): boolean {
+  const { me } = useAuth();
+  const member = me?.membership?.role === "member";
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!member) return;
+    let live = true;
+    api<{ admin_only_approval?: boolean }>("/settings").then((s) => { if (live) setOn(s?.admin_only_approval === true); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [member]);
+  return member && on;
+}
+
 /** FR-12/14/15/16: review one reminder: recipient, invoices, the text (editable), the checks, then approve and send. */
 export function DraftReview() {
   // ids go into API paths encoded, so a crafted address can't reach another route (security review S-21)
@@ -164,10 +182,11 @@ export function DraftReview() {
   const [notNowOpen, setNotNowOpen] = useState(false);
   const [notNowReason, setNotNowReason] = useState("");
   const [notNowUntil, setNotNowUntil] = useState("");
+  const adminOnly = useAdminOnlyApproval();
 
   const show = (x: Draft) => { setD(x); setSubject(x.subject); setBody(x.body); };
   const load = useCallback(async () => {
-    try { show(await api<Draft>(`/reminders/${id}`)); setError(null); } catch (e) { setError(e instanceof Error ? e.message : "Could not load the draft"); }
+    try { show(await api<Draft>(`/reminders/${id}`)); } catch (e) { setError(e instanceof Error ? e.message : "Could not load the draft"); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
 
@@ -193,7 +212,7 @@ export function DraftReview() {
     setBusy(true); setError(null); setNotice(null);
     try {
       await api(`/reminders/${id}/approve`, { method: "POST", body: recipientOk ? { confirm_recipient: true } : {} });
-      await load();
+      await load(); refreshAll();
       setNotice("Approved. Check it once more, then press Send.");
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not approve.");
@@ -204,7 +223,7 @@ export function DraftReview() {
     setBusy(true); setError(null); setNotice(null);
     try {
       const r = await api<{ status: string; message: string }>(`/reminders/${id}/send`, { method: "POST", body: {} });
-      await load();
+      await load(); refreshAll();
       if (r.status === "sent") setNotice(r.message); else setError(r.message);
     } catch (e) {
       if (e instanceof ApiError && e.code === "facts_changed" && (e.details as { new_draft_id?: string } | undefined)?.new_draft_id) {
@@ -221,13 +240,13 @@ export function DraftReview() {
     try {
       await api(`/reminders/${id}/not-now`, { method: "POST", body: { reason: notNowReason, until: notNowUntil } });
       setNotNowOpen(false);
-      await load();
+      await load(); refreshAll();
     } catch (e) { setError(e instanceof ApiError ? e.message : "Could not save."); }
     finally { setBusy(false); }
   }
   async function discard() {
     setBusy(true); setError(null);
-    try { await api(`/reminders/${id}/discard`, { method: "POST", body: {} }); void load(); }
+    try { await api(`/reminders/${id}/discard`, { method: "POST", body: {} }); void load(); refreshAll(); }
     catch (e) { setError(e instanceof ApiError ? e.message : "Could not discard."); }
     finally { setBusy(false); }
   }
@@ -235,6 +254,7 @@ export function DraftReview() {
   if (error && !d) return <Panel><ErrorNote>{error}</ErrorNote></Panel>;
   if (!d) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading draft…</p></Panel>;
   const open = ["draft", "blocked", "approved", "queued", "failed"].includes(d.status);
+  const canRebuild = d.status === "draft" || d.status === "blocked"; // the API refuses to replace an approved, waiting or failed one
   const approvedNow = ["approved", "queued", "failed"].includes(d.status);
   const needsRecipientOk = (d.checks?.warnings ?? []).some((w) => w.startsWith("CONFIRM RECIPIENT"));
   const dirty = subject !== d.subject || body !== d.body;
@@ -246,7 +266,7 @@ export function DraftReview() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-[20px] font-semibold tracking-tight">{d.customer_name}</h2>
-            <p className="text-[12.5px] text-muted">{d.template_label} · To: <b className="font-semibold text-ink">{d.recipient}</b></p>
+            <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted">{d.template_label} · <ChannelPill channel={d.channel} /> · To: <b className="font-semibold text-ink">{d.recipient}</b></p>
           </div>
           <DraftStatus d={d} />
         </div>
@@ -267,7 +287,7 @@ export function DraftReview() {
         ) : null}
         {open && d.facts_changed ? (
           <p role="alert" className="mt-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-[12.5px] text-accent2">
-            The records have changed since this draft was made: {d.facts_changed}. Start again from the template before using it.
+            The records have changed since this draft was made: {d.facts_changed}. {canRebuild ? "Start again from the template before using it." : "Discard this reminder and prepare a new one before using it."}
           </p>
         ) : null}
       </Panel>
@@ -309,25 +329,26 @@ export function DraftReview() {
       <Panel>
         <PanelTitle aside={d.template_label}>Message</PanelTitle>
         <div className="flex flex-col gap-3">
-          <Field label="Subject" htmlFor="dr-subject"><Input id="dr-subject" maxLength={200} disabled={!open || !canWrite} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field>
-          <Field label="Message" htmlFor="dr-body">
-            <textarea id="dr-body" rows={14} maxLength={5000} disabled={!open || !canWrite} value={body} onChange={(e) => setBody(e.target.value)}
+          {d.channel !== "whatsapp" ? <Field label="Subject" htmlFor="dr-subject"><Input id="dr-subject" maxLength={200} disabled={!open || !canWrite} value={subject} onChange={(e) => setSubject(e.target.value)} /></Field> : null}
+          <Field label="Message" htmlFor="dr-body" hint={d.channel === "whatsapp" ? "A WhatsApp reminder uses fixed wording (it must match the template Meta approved), so it can't be edited. The facts in it come from your records." : undefined}>
+            <textarea id="dr-body" rows={d.channel === "whatsapp" ? 6 : 14} maxLength={5000} disabled={!open || !canWrite || d.channel === "whatsapp"} value={body} onChange={(e) => setBody(e.target.value)}
               className={cn(fieldClass, "font-mono text-[12.5px] leading-relaxed")} />
           </Field>
+          {d.channel === "whatsapp" ? <WhatsAppOptionsPreview /> : null}
         </div>
         {/* FR-12 P1: AI wording; only fills the box, the person saves */}
-        {open && canWrite && (d.status === "draft" || d.status === "blocked") ? <AiWording key={d.id} reminderId={d.id} dirty={dirty} onStale={() => void load()} onUse={(b) => { setBody(b); setNotice(null); }} /> : null}
+        {open && canWrite && d.channel !== "whatsapp" && (d.status === "draft" || d.status === "blocked") ? <AiWording key={d.id} reminderId={d.id} dirty={dirty} onStale={() => void load()} onUse={(b) => { setBody(b); setNotice(null); }} /> : null}
         <div className="mt-3 rounded-xl bg-card p-3 text-[12.5px]" aria-live="polite">
           <p className="mb-1 font-semibold">Checks</p>
           {d.checks?.ok ? <p className="text-ok">Every amount, date and invoice matches your records; no forbidden wording or links.</p> : (
             <ul className="list-disc pl-5 text-accent2">{(d.checks?.problems ?? []).map((p) => <li key={p}>{p}</li>)}</ul>
           )}
         </div>
-        {notice ? <p role="status" className="mt-3 text-[12.5px] text-ok">{notice}</p> : null}
+        {notice ? <p role="status" className="mt-3 text-[12.5px] text-ok">{notice}{notice.startsWith("Simulated") ? <> <Link className="text-accent2 underline" to="/whatsapp-simulator">Open the simulator</Link></> : null}</p> : null}
         {error ? <div className="mt-3"><ErrorNote>{error}</ErrorNote></div> : null}
         {open && canWrite ? (
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="accent" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Saving…" : "Save and re-check"}</Button>
+            {d.channel !== "whatsapp" ? <Button variant="accent" disabled={busy || !dirty} onClick={() => void save()}>{busy ? "Saving…" : "Save and re-check"}</Button> : null}
             {confirm ? (
               <span className="flex flex-wrap items-center gap-2 rounded-lg bg-card px-2 py-1 text-[12px]">
                 {confirm === "rebuild" ? "Replace this text with a fresh draft from the template?" : "Discard this draft?"}{dirty ? " Your unsaved changes will be lost." : ""}
@@ -336,7 +357,7 @@ export function DraftReview() {
               </span>
             ) : (
               <>
-                <Button variant="ghost" disabled={busy} onClick={() => setConfirm("rebuild")}>Start again from the template</Button>
+                {canRebuild ? <Button variant="ghost" disabled={busy} onClick={() => setConfirm("rebuild")}>Start again from the template</Button> : null}
                 <Button variant="ghost" disabled={busy} onClick={() => setConfirm("discard")}>Discard draft</Button>
               </>
             )}
@@ -348,7 +369,10 @@ export function DraftReview() {
       {open && canWrite ? (
         <Panel>
           <PanelTitle aside="a person approves the exact text">Approve and send</PanelTitle>
-          {d.status === "draft" ? (
+          {d.channel === "whatsapp" ? <div className="mb-3 empty:hidden"><SimulationNotice /></div> : null}
+          {d.status === "draft" && adminOnly ? (
+            <p className="text-[12.5px] text-muted">Only an Admin can approve reminders in your company. This one is waiting for an Admin.</p>
+          ) : d.status === "draft" ? (
             <div className="flex flex-col gap-3 text-[12.5px]">
               {needsRecipientOk ? (
                 <label className="flex items-start gap-2">
@@ -368,7 +392,7 @@ export function DraftReview() {
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant="accent" disabled={busy || dirty} onClick={() => void send()}>{busy ? "Checking and sending…" : d.status === "failed" ? "Try sending again" : "Send now"}</Button>
                 <span className="text-[11.5px] text-dim">
-                  Just before sending, the invoices, holds, disputes and recipient are checked again. Only test inboxes receive emails in the demo.
+                  Just before sending, the invoices, holds, disputes and recipient are checked again. {d.channel === "whatsapp" ? "Only test phones receive WhatsApp messages in the demo." : "Only test inboxes receive emails in the demo."}
                   {d.approval_expires_at ? ` Approval valid until ${when(d.approval_expires_at)}.` : ""}
                 </span>
               </div>

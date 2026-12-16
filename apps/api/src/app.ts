@@ -5,7 +5,7 @@ import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import type { AuthUser } from "./auth.js";
 import { withUser, type Db, type Tx } from "./db.js";
-import { ApiError, conflict, forbidden, notFound } from "./errors.js";
+import { ApiError, conflict, forbidden, notFound, safeErr } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { isMoneyCurrency } from "./currencies.js";
 import { LoggedNotFound, registerM2 } from "./routes-m2.js";
@@ -20,8 +20,12 @@ import { registerAi } from "./routes-ai.js";
 import { registerM9 } from "./routes-m9.js";
 import { registerM10 } from "./routes-m10.js";
 import { registerM11 } from "./routes-m11.js";
+import { m13Debug, NO_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
+import { registerM13 } from "./routes-whatsapp.js";
 import { registerM12 } from "./routes-m12.js";
-import { makeAccountingPushJob, type ConfigWithPush } from "./accounting-push.js";
+import { registerM14 } from "./routes-m14.js";
+import type { ConfigWithPush } from "./accounting-push.js";
+import { makePushJob } from "./invoice-push.js";
 import { registerPromises } from "./routes-promises.js";
 import { makeAccountingSyncJob } from "./accounting-sync.js";
 import type { MailConfig } from "./mail.js";
@@ -64,6 +68,8 @@ export interface AppDeps {
   email?: EmailConfig;
   /** M7: AI help (OpenRouter); off when not configured */
   ai?: AiConfig;
+  /** M13 (D79): WhatsApp through Meta's Cloud API; off (no provider, no secrets) without its settings. */
+  whatsapp?: WhatsAppConfig;
   /** M10 (D67): the business mailbox through Composio; off without its settings. */
   mail?: MailConfig;
   /** M11 (D69): the accounting tool through Composio (read only); off without its settings. */
@@ -96,6 +102,9 @@ const SETTINGS_FIELDS = {
   escalation_after: { type: "integer", minimum: 1, maximum: 10 },
   admin_only_approval: { type: "boolean" },
   sending_enabled: { type: "boolean" },
+  // M13, D82 condition 2: switches off the AUTOMATIC fixed-wording WhatsApp replies for this business (the STOP confirmation always goes)
+  whatsapp_auto_replies: { type: "boolean" },
+  whatsapp_simulation: { type: "boolean" }, // M13: on = WhatsApp goes to the on-screen simulator, never to Meta
   // M9 (D63 #2, #4): shown on created invoices
   address: { anyOf: [{ type: "string", maxLength: 500 }, { type: "null" }] },
   tax_number: { anyOf: [{ type: "string", maxLength: 50 }, { type: "null" }] },
@@ -111,7 +120,7 @@ const FIELD_LABELS: Record<string, string> = {
   name: "Business name", time_zone: "Time zone", home_currency: "Home currency", reply_to_email: "Accounts email",
   grace_days: "Promise grace", min_gap_days: "Minimum gap", claim_check_days: "'Client says paid' check",
   freshness_days: "Payment data freshness", escalation_after: "Escalate after",
-  admin_only_approval: "Admin-only approval", sending_enabled: "Sending",
+  admin_only_approval: "Admin-only approval", sending_enabled: "Sending", whatsapp_auto_replies: "Automatic WhatsApp replies", whatsapp_simulation: "WhatsApp simulation mode",
   address: "Address", tax_number: "Tax number", billing_email: "Email on invoices", invoice_prefix: "Invoice number prefix", phone_e164: "Contact number",
 };
 
@@ -222,6 +231,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // One error shape for everything: { code, message, details } (PRD §9.8; finding V1-07).
   app.setErrorHandler((err, _req, reply) => {
+    if (m13Debug() && !(err instanceof ApiError)) console.error("[unexpected error]", err); // opt-in, for finding a cause in tests
     if (err instanceof ApiError) {
       return reply.status(err.statusCode).send({ code: err.code, message: err.message, details: err.details ?? null });
     }
@@ -248,7 +258,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     const mapped = mapDbError(e.code);
     if (mapped) return reply.status(mapped.statusCode).send({ code: mapped.code, message: mapped.message, details: null });
-    app.log.error(err);
+    app.log.error({ error: safeErr(err) }, "request failed"); // no row values in logs (D9-01)
     return reply.status(500).send({ code: "internal_error", message: "Something went wrong.", details: null });
   });
 
@@ -423,12 +433,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerPayments(app, { asUser, requireRole }); // GET /payments: the payments list, read-only (Phase 2 B2)
 
   // ---- Milestone 5: approval, final re-check, email sending ----
-  registerM5(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 } });
+  registerM5(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 }, whatsapp: deps.whatsapp });
   // ---- Milestone 6: replies, daily job, tasks, audit log, team, dashboard activity, staff health ----
   registerM6(app, { asUser, requireRole });
   registerM7(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } });
   registerAi(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } }); // AI invoice draft: suggestions only
   registerM9(app, { asUser, requireRole });
+  // M13: WhatsApp. Shares ONE daily limit with email.
+  registerM13(app, { asUser, requireRole, db: deps.db, whatsapp: deps.whatsapp ?? NO_WHATSAPP, dailyLimit: () => deps.email?.dailyLimit ?? 100 });
   registerM10(app, { asUser, requireRole, mail: deps.mail ?? { provider: null, webhookSecret: null, appUrl: null }, db: deps.db });
   const accounting = deps.accounting ?? { adapters: {}, appUrl: null };
   registerM11(app, { asUser, requireRole, accounting });
@@ -436,7 +448,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   if (deps.accounting) HANDLERS.accounting_sync = makeAccountingSyncJob(deps.accounting);
   // M12 (D79): push approved payments to Xero; the job does nothing without the server flag ACCOUNTING_PUSH_ENABLED=true
   registerM12(app, { asUser, requireRole, accounting });
-  if (deps.accounting) HANDLERS.accounting_push = makeAccountingPushJob(deps.accounting);
+  // M14 (D82): create invoices made in NoChase in Xero, as drafts; the same job, its own switch per business
+  registerM14(app, { asUser, requireRole, accounting });
+  if (deps.accounting) HANDLERS.accounting_push = makePushJob(deps.accounting);
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>

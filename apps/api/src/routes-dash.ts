@@ -285,7 +285,7 @@ export function registerDashboard(app: FastifyInstance, h: DashHelpers) {
         `select (select count(*)::int from public.invoices where business_id = $1) as total_invoices,
                 (select count(*)::int from public.invoices where business_id = $1 and lifecycle = 'open') as open_invoices,
                 (select count(distinct customer_id)::int from public.invoices where business_id = $1 and id = any($2::uuid[])) as ready_clients,
-                (select count(*)::int from public.reminders where business_id = $1 and status in ('draft', 'blocked')) as drafts_open,
+                (select count(*)::int from public.reminders where business_id = $1 and status in ('draft', 'blocked', 'approved', 'queued', 'failed')) as drafts_open,
                 (select count(*)::int from public.reminders where business_id = $1 and status = 'blocked') as drafts_blocked`,
         [mm.businessId, readyIds],
       );

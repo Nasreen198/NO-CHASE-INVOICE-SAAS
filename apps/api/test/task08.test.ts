@@ -53,7 +53,7 @@ beforeAll(async () => {
   db = createPool(st.apiDbUrl);
   owner = ownerPool();
   app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000,
-    email: { provider: email, allowlist: CLIENTS.map(([c]) => mail(c)), dailyLimit: 100 } });
+    email: { provider: email, allowlist: CLIENTS.map(([c]) => mail(c)), dailyLimit: 1_000_000 } });
   await app.ready();
   admin = await createUser("task08");
   const b = await call("POST", "/businesses", { name: "Northstar Studio", time_zone: "UTC", home_currency: "USD", reply_to_email: "accounts@northstar.example.com" });

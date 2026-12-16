@@ -31,6 +31,22 @@
       "port": 5180
     },
     {
+      "name": "web-local-api",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "node_modules/vite/bin/vite.js",
+        "apps/web",
+        "--port",
+        "5173",
+        "--strictPort"
+      ],
+      "port": 5173,
+      "env": {
+        "VITE_API_URL": "http://127.0.0.1:8787"
+      },
+      "_note": "the site against the LOCAL API (run the `api` config first): shows code that is not deployed yet, e.g. the M13 WhatsApp screens. The local API allows only port 5173."
+    },
+    {
       "name": "web-edge-test",
       "runtimeExecutable": "node",
       "runtimeArgs": [

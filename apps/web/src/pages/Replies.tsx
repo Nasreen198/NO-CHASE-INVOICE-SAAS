@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ExternalLink, MessageSquare } from "lucide-react";
 import { Button, EmptyState, ErrorNote, Field, fieldClass, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { NewClientEmails, useMailboxKind } from "../components/Mailbox";
+import { SimulationNotice, WhatsAppReplies } from "../components/WhatsApp";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { refreshAll, useRefresh } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
@@ -85,13 +86,16 @@ export function Replies() {
 
   return (
     <div className="flex flex-col gap-2.5">
+      <SimulationNotice />
       {/* M10 (D67): new emails from clients, from the connected business mailbox */}
       <NewClientEmails clients={clients} justSaved={justSaved} />
+      {/* M13: what clients answered on WhatsApp: proposals for a person to review */}
+      <WhatsAppReplies />
       <Panel>
         <PanelTitle>Client replies</PanelTitle>
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <p className="max-w-3xl text-[12.5px] text-muted">
-            Clients reply to your own mailbox (the accounts email in Settings → Your company). Read the reply there, then record here what they said: NoChase
+            Clients reply to your own mailbox (the accounts email in Settings → Business profile). Read the reply there, then record here what they said: NoChase
             takes the next step and won't chase where it shouldn't. If an Admin connects the business mailbox (Settings &gt; Integrations),
             new client emails are also listed above, ready to record.
           </p>

@@ -32,7 +32,7 @@ beforeAll(async () => {
   const st = localStack();
   db = createPool(st.apiDbUrl);
   owner = ownerPool();
-  const base = { db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000, email: { provider: new FakeEmail(), allowlist: ["ap@acme.example.com"], dailyLimit: 100 } };
+  const base = { db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000, email: { provider: new FakeEmail(), allowlist: ["ap@acme.example.com"], dailyLimit: 1_000_000 } };
   app = await buildApp({ ...base, ai: { provider: ai } });
   noAi = await buildApp(base);
   await Promise.all([app.ready(), noAi.ready()]);

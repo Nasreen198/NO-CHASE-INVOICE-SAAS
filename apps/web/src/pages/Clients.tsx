@@ -4,6 +4,7 @@ import { ArrowLeft, ExternalLink, Users } from "lucide-react";
 import { Button, EmptyState, ErrorNote, Field, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { ClientEmails, useMailboxKind } from "../components/Mailbox";
+import { WhatsAppContact } from "../components/WhatsApp";
 import { refreshAll } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, gmailSearchUrl, pgTime, REPLY_LABEL, type Evaluated, type ReplyAction, type ReplyCategory } from "../lib/api";
@@ -138,7 +139,8 @@ function ClientAddress({ id, address, canWrite }: { id: string; address: string 
 interface ClientDetailData {
   client: { id: string; name: string; address?: string | null };
   today: string;
-  contacts: Array<{ id: string; name: string | null; email: string | null; phone_e164: string | null; is_billing: boolean; opted_out: boolean; opted_out_at: string | null; opted_out_reason: string | null }>;
+  contacts: Array<{ id: string; name: string | null; email: string | null; phone_e164: string | null; is_billing: boolean; opted_out: boolean; opted_out_at: string | null; opted_out_reason: string | null;
+    preferred_channel?: string; whatsapp_opt_in_at?: string | null; whatsapp_opt_in_source?: string | null; whatsapp_opt_in_wording?: string | null; whatsapp_opted_out_at?: string | null; whatsapp_opted_out_source?: string | null; whatsapp_opt_out_simulated?: boolean }>;
   owed: Array<Owed & { max_days_late: number }>;
   invoices: ClientInvoice[];
   reminders: Array<{ id: string; status: string; channel: string; subject: string; recipient: string; created_at: string; sent_at: string | null; block_reason: string | null; invoice_numbers: string[]; last_result: string | null }>;
@@ -288,6 +290,7 @@ export function ClientDetail() {
                 <p className="font-semibold">{c.name ?? "–"} {c.is_billing ? <span className="text-[11px] font-normal text-dim">(billing contact)</span> : null}</p>
                 <p className="break-all text-[12px] text-muted">{c.email ?? "No email"}{c.phone_e164 ? ` · ${c.phone_e164}` : ""}</p>
                 {c.opted_out ? <p className="mt-1"><Pill tone="warn">Opted out of reminders</Pill></p> : null}
+                <WhatsAppContact c={c} canWrite={canWrite} onChanged={load} />
               </li>
             ))}
             {!d.contacts.length ? <li className="text-muted">No contacts.</li> : null}
@@ -339,7 +342,7 @@ export function ClientDetail() {
               ))}
             </ul>
           ) : <p className="text-[12.5px] text-muted">No tasks.</p>}
-          {d.tasks.some((t) => !t.done_at) ? <p className="mt-2 text-[11.5px] text-dim">Close tasks from "Needs you today" on the dashboard.</p> : null}
+          {d.tasks.some((t) => !t.done_at) ? <p className="mt-2 text-[11.5px] text-dim">Close tasks from "To do" on the dashboard.</p> : null}
         </Panel>
       </div>
     </div>

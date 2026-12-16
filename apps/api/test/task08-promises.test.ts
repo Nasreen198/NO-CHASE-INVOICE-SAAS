@@ -39,7 +39,7 @@ beforeAll(async () => {
   db = createPool(st.apiDbUrl);
   owner = ownerPool();
   app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 10000,
-    email: { provider: email, allowlist: [], dailyLimit: 100 } });
+    email: { provider: email, allowlist: [], dailyLimit: 1_000_000 } });
   await app.ready();
   [admin, viewer, other] = await Promise.all([createUser("t8p-admin"), createUser("t8p-viewer"), createUser("t8p-other")]);
   const b = await call(admin, "POST", "/businesses", { name: "Harbour Design", time_zone: "UTC", home_currency: "USD", reply_to_email: "accounts@harbour.example.com" });
