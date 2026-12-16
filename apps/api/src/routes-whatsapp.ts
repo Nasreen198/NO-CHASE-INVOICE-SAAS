@@ -195,7 +195,7 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
         const wording = text(b.wording, "wording", 500);
         if (!wording || wording.length < 3) throw bad("Write what the client agreed to (the wording they saw or said).", "wording");
         await tx.query(
-          `update public.contacts set whatsapp_opt_in_at = coalesce(whatsapp_opt_in_at, now()), whatsapp_opt_in_source = $2, whatsapp_opt_in_wording = $3, whatsapp_opt_in_by = $4,
+          `update public.contacts set whatsapp_opt_in_at = case when whatsapp_opted_out_at is null then coalesce(whatsapp_opt_in_at, now()) else now() end, whatsapp_opt_in_source = $2, whatsapp_opt_in_wording = $3, whatsapp_opt_in_by = $4,
                   whatsapp_opted_out_at = null, whatsapp_opted_out_source = null, whatsapp_opt_out_message_id = null
             where id = $1`, [id, source, wording, user.id]);
         await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "contact", entityId: id, action: "whatsapp_opt_in_recorded",

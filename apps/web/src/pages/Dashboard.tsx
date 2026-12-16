@@ -274,7 +274,7 @@ export function Dashboard() {
   const tiles2: Array<{ key: WorkTile; label: string; count: number | null; sub: string; icon: ReactNode }> = [
     { key: "approvals", label: "Approvals", count: waiting ? waiting.length : null, sub: blockedCount ? `${blockedCount} need fixing` : "to approve or send", icon: <MailCheck size={17} /> },
     { key: "promises", label: "Promises", count: needs ? promiseTodo.length : null, sub: ci ? `${promisedWeek.length} due this week` : "to follow up", icon: <Hand size={17} /> },
-    { key: "replies", label: "Replies", count: canRemind ? (mail ? mail.length + (wa?.length ?? 0) : null) : (responses ? responses.length : null), sub: canRemind ? (wa?.length ? "emails and WhatsApp replies" : "new client emails") : "latest recorded", icon: <MessageSquare size={17} /> },
+    { key: "replies", label: "Replies", count: canRemind ? (mail && (wa || errors.wa) ? mail.length + (wa?.length ?? 0) : null) : (responses ? responses.length : null), sub: canRemind ? (errors.wa ? "WhatsApp replies couldn't load" : wa?.length ? "emails and WhatsApp replies" : "new client emails") : "latest recorded", icon: <MessageSquare size={17} /> },
     { key: "todo", label: "To do", count: needs && tasks !== null ? otherTodo.length + tasks : needs ? otherTodo.length : null, sub: "checks, calls, tasks", icon: <ListChecks size={17} /> },
   ];
   // the tile you picked, else the first one with something in it

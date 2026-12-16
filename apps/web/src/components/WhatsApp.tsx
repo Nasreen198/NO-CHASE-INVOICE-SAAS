@@ -267,7 +267,7 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
       {canWrite ? (
         phone !== null ? (
           <form onSubmit={(e) => { e.preventDefault(); void send({ action: "set_phone", phone }); }} className="grid max-w-md gap-2 rounded-lg bg-card p-2.5">
-            <Field label="Phone number" htmlFor={`ph-${c.id}`} hint={optedIn ? "Include the country code. The client agreed for the old number, so a new number needs their agreement again." : "Include the country code, for example +91 98765 43210."}>
+            <Field label="Phone number" htmlFor={`ph-${c.id}`} hint={out && !c.whatsapp_opt_out_simulated ? "Include the country code. WhatsApp stays off for this contact, because it was switched off for them; reminders go by email." : optedIn ? "Include the country code. The client agreed for the old number, so a new number needs their agreement again." : "Include the country code, for example +91 98765 43210."}>
               <Input id={`ph-${c.id}`} type="tel" inputMode="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} />
             </Field>
             <div className="flex gap-2">
