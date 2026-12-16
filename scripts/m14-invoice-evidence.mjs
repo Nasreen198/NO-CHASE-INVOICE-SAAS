@@ -76,7 +76,9 @@ async function setup() {
   line("sales account", `${short(account.Name)} (${account.Code})`);
   const rates = (await read("/TaxRates", "TaxRates")).filter((t) => t.Status === "ACTIVE" && t.CanApplyToRevenue);
   line("tax rates for sales", rates.map((t) => `${short(t.Name)} ${Number(t.EffectiveRate)}% [${t.TaxType}]`).join("; "));
-  const taxed = rates.find((t) => Number(t.EffectiveRate) === 18) ?? rates.find((t) => Number(t.EffectiveRate) > 0);
+  // One-part rates only: a combined rate (GST + RST) may round each part, which would blur E13's answer.
+  const single = rates.filter((t) => Number(t.EffectiveRate) > 0 && (t.TaxComponents ?? []).length <= 1);
+  const taxed = single.find((t) => Number(t.EffectiveRate) === 18) ?? single.find((t) => t.TaxType === "OUTPUT") ?? single[0];
   const zero = rates.find((t) => Number(t.EffectiveRate) === 0);
   return { base: org.BaseCurrency, currencies, account: account.Code, taxed, zero };
 }
