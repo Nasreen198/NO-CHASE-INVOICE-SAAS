@@ -6,6 +6,7 @@
  *   POST /accounting/push/invoices/:id/approve        A      checks NoChase and Xero again, then approved (the job sends it)
  *   POST /accounting/push/invoices/:id/cancel         A, or who prepared it (never once a send was attempted)
  *   POST /accounting/push/invoices/:id/retry          A      failed or blocked -> back to approval, after looking in Xero when it may be there
+ *   GET  /accounting/push/invoices/:id/match          A      that Xero invoice's client, total and dates, to compare first
  *   POST /accounting/push/invoices/:id/mark-in-xero   A      blocked because Xero has that number: link that invoice, send nothing
  *   GET  /accounting/push/invoice-settings            A M V  the switch, the sales account, the tax rates
  *   GET  /accounting/push/invoice-settings/options    A      Xero's sales accounts and tax rates to choose from
@@ -15,12 +16,13 @@
  */
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Tx } from "./db.js";
-import { ApiError, conflict, notFound } from "./errors.js";
+import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { enqueueJob } from "./jobs.js";
 import { toDecimal } from "./money.js";
 import { pushConnection, pushOff, xeroTrouble, type PushConn, type XeroResult, type XeroSalesAccount, type XeroTaxRate } from "./accounting-push.js";
 import type { M12Helpers } from "./routes-m12.js";
+import { notFoundLogged } from "./routes-m2.js";
 import {
   chooseContact, INVOICE_PUSH_COLS, invoiceAudit, invoicesReady, isOurs, linkSent, localInvoice, rateText, saveInvoiceAttempts,
   type InvoiceAttempt, type InvoicePushRow, type SavedContent,
@@ -58,7 +60,8 @@ function view(r: InvoicePushRow & { customer_name?: string }) {
     // an earlier try may have added the contact already: then it isn't new any more
     contact_mode: r.status === "waiting_approval" && r.contact_external_id ? "existing" : r.contact_mode, content: c, prepared_by: r.prepared_by, prepared_at: r.prepared_at, approved_by: r.approved_by, sends: r.sends, next_attempt_at: r.next_attempt_at,
     xero_invoice_id: r.external_id, xero_status: r.xero_status, xero_total: dec(r.xero_total_minor),
-    total_differs: r.xero_total_minor !== null && r.xero_total_minor !== r.total_minor, possible_match_in_xero: r.match_external_id, last_error: r.last_error,
+    // a total NoChase can't read in this currency is a difference too, never "all the same" (V14-04)
+    total_differs: r.status === "sent" && r.xero_total_minor !== r.total_minor, possible_match_in_xero: r.match_external_id, last_error: r.last_error,
   };
 }
 
@@ -74,10 +77,10 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
     if (needEnabled && !invoicesReady(c)) throw conflict("invoice_push_off", "Sending invoices to Xero is switched off for this business. An Admin switches it on on the Xero page.");
     return c;
   }
-  async function rowById(tx: Tx, businessId: string, id: string, lock = false): Promise<InvoicePushRow> {
+  async function rowById(tx: Tx, businessId: string, id: string, actor: string, lock = false): Promise<InvoicePushRow> {
     const { rows } = await tx.query<InvoicePushRow>(`select ${INVOICE_PUSH_COLS} from public.accounting_invoice_pushes where id = $1 and business_id = $2 ${lock ? "for update" : ""}`, [id, businessId]);
-    if (!rows[0]) throw notFound("Push not found");
-    return rows[0];
+    if (!rows[0]) await notFoundLogged(tx, "invoice_push_business", id, businessId, actor); // another business's is also logged
+    return rows[0]!;
   }
 
   // ---- list (every role) ----
@@ -89,7 +92,7 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
       const { rows } = await tx.query<InvoicePushRow & { customer_name: string }>(
         `select p.*, c.name as customer_name
            from (select ${INVOICE_PUSH_COLS}, x.prepared_at as at from public.accounting_invoice_pushes x where business_id = $1 and ($2::uuid is null or invoice_id = $2)
-                  order by x.prepared_at desc, x.id limit 100) p
+                  order by (x.status in ('sent', 'cancelled', 'deleted_in_xero')), x.prepared_at desc, x.id limit 100) p -- unfinished ones are never cut off
            join public.invoices i on i.id = p.invoice_id join public.customers c on c.id = i.customer_id order by p.at desc`, [mm.businessId, one ?? null]);
       const { rows: att } = await tx.query<{ item_id: string; at: string; step: string; http_status: number | null; outcome: string; detail: string | null }>(
         "select item_id, at::text, step, http_status, outcome, detail from public.accounting_invoice_push_attempts where business_id = $1 and item_id = any($2::uuid[]) order by at desc, id desc", [mm.businessId, rows.map((r) => r.id)]);
@@ -108,9 +111,11 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
     const invoiceId = b.invoice_id;
     const { mm, conn, local } = await asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member"]);
+      const { rowCount: mine } = await tx.query("select 1 from public.invoices where id = $1 and business_id = $2", [invoiceId, mm.businessId]);
+      if (!mine) return notFoundLogged(tx, "invoice_business", invoiceId, mm.businessId, user.id); // another business's is also logged
       const conn = await ready(tx, mm.businessId);
       const local = await localInvoice(tx, mm.businessId, invoiceId, conn);
-      if (!local) throw notFound("Invoice not found");
+      if (!local) return notFoundLogged(tx, "invoice_business", invoiceId, mm.businessId, user.id);
       if (local.reasons.length) throw notSendable(local.number, local.reasons);
       const { rows: live } = await tx.query<{ status: string; sends: number; prepared_by: string }>(
         "select status, sends, prepared_by from public.accounting_invoice_pushes where business_id = $1 and invoice_id = $2 and status not in ('cancelled', 'deleted_in_xero')", [mm.businessId, invoiceId]);
@@ -137,14 +142,15 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
     const out = await asUser(req, async (tx, user) => {
       const now = await localInvoice(tx, mm.businessId, invoiceId, await ready(tx, mm.businessId), true);
       if (!now || now.hash !== local.hash) throw conflict("changed", "The invoice or the settings changed meanwhile. Try again.");
-      await tx.query(`update public.accounting_invoice_pushes set status = 'cancelled', finished_at = now(), next_attempt_at = null
-                       where business_id = $1 and invoice_id = $2 and status in ('waiting_approval', 'blocked', 'failed') and sends = 0`, [mm.businessId, invoiceId]);
+      const { rows: replaced } = await tx.query<InvoicePushRow>(`update public.accounting_invoice_pushes set status = 'cancelled', finished_at = now(), next_attempt_at = null
+                       where business_id = $1 and invoice_id = $2 and status in ('waiting_approval', 'blocked', 'failed') and sends = 0 returning ${INVOICE_PUSH_COLS}`, [mm.businessId, invoiceId]);
+      for (const r of replaced) await invoiceAudit(tx, user.id, "invoice_push_cancelled", r, { reason: "prepared again" });
       const { rows } = await tx.query<{ id: string }>(
         `insert into public.accounting_invoice_pushes (business_id, org_id, invoice_id, content, content_hash, total_minor, expected_total_minor, contact_mode, contact_external_id, prepared_by)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict (business_id, invoice_id) where status not in ('cancelled', 'deleted_in_xero') do nothing returning id`,
         [mm.businessId, conn.org_id, invoiceId, JSON.stringify(saved), local.hash, local.totalMinor.toString(), local.expectedMinor.toString(), contact.mode, contact.mode === "existing" ? contact.contact.id : null, user.id]);
       if (!rows[0]) throw conflict("already_prepared", `${c.number} was prepared by someone else meanwhile. Reload.`);
-      const row = await rowById(tx, mm.businessId, rows[0].id);
+      const row = await rowById(tx, mm.businessId, rows[0].id, user.id);
       await invoiceAudit(tx, user.id, "invoice_push_prepared", row, { contact: saved.contact.name, new_contact: contact.mode === "create" });
       return view(row);
     });
@@ -156,10 +162,10 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
   app.post("/accounting/push/invoices/:id/approve", WRITE_LIMIT, async (req) => {
     const cfg = push();
     const id = idParam(req);
-    const { mm, conn, row } = await asUser(req, async (tx, _u, m) => {
+    const { mm, conn, row } = await asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin"]);
+      const row = await rowById(tx, mm.businessId, id, user.id);
       const conn = await ready(tx, mm.businessId);
-      const row = await rowById(tx, mm.businessId, id);
       if (row.status !== "waiting_approval") throw conflict("not_waiting", `This push is ${row.status.replaceAll("_", " ")}, not waiting for approval.`);
       if (row.org_id !== conn.org_id) throw conflict("other_organisation", "This was prepared for another Xero organisation. Cancel it.");
       return { mm, conn, row };
@@ -192,7 +198,7 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
       if (!rowCount) throw conflict("not_waiting", "This push was approved or changed meanwhile. Reload.");
       await invoiceAudit(tx, user.id, why ? "invoice_push_blocked" : "invoice_push_approved", row, why ? { reason: why } : { contact: row.content.contact.name, new_contact: row.contact_mode === "create" && !row.contact_external_id });
       if (!why) await enqueueJob(tx, "accounting_push");
-      return why ? { blocked: why } : { item: view(await rowById(tx, mm.businessId, row.id)) }; // saved first: an error thrown here would undo the record
+      return why ? { blocked: why } : { item: view(await rowById(tx, mm.businessId, row.id, user.id)) }; // saved first: an error thrown here would undo the record
     });
     if ("blocked" in out) throw new ApiError(409, "push_blocked", `Not approved: ${out.blocked}.`, { id: row.id });
     return out.item;
@@ -202,7 +208,7 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
   app.post("/accounting/push/invoices/:id/cancel", WRITE_LIMIT, async (req) =>
     asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member"]);
-      const row = await rowById(tx, mm.businessId, idParam(req), true);
+      const row = await rowById(tx, mm.businessId, idParam(req), user.id, true);
       if (mm.role !== "admin" && row.prepared_by !== user.id) throw new ApiError(403, "forbidden", "Only an Admin or the person who prepared it can cancel a push.");
       if (row.sends > 0) throw conflict("may_exist_in_xero", "This was sent (or may have been), so it can't be cancelled. Check Xero; an Admin can retry or link it.");
       if (!["waiting_approval", "approved", "blocked", "failed"].includes(row.status)) throw conflict("not_cancellable", `A push that is ${row.status.replaceAll("_", " ")} can't be cancelled.`);
@@ -215,10 +221,10 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
   app.post("/accounting/push/invoices/:id/retry", WRITE_LIMIT, async (req) => {
     const cfg = push();
     const id = idParam(req);
-    const { mm, conn, row } = await asUser(req, async (tx, _u, m) => {
+    const { mm, conn, row } = await asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin"]);
+      const row = await rowById(tx, mm.businessId, id, user.id);
       const conn = await ready(tx, mm.businessId);
-      const row = await rowById(tx, mm.businessId, id);
       if (!["failed", "blocked"].includes(row.status)) throw conflict("not_retryable", "Only a failed or blocked push can be retried.");
       if (row.org_id !== conn.org_id) throw conflict("other_organisation", "This was prepared for another Xero organisation.");
       return { mm, conn, row };
@@ -235,8 +241,9 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
           const { rowCount } = await tx.query("update public.accounting_invoice_pushes set status = 'blocked', match_external_id = $2, last_error = $3 where id = $1 and status in ('failed', 'blocked') and sends = $4",
             [row.id, seen.value.length === 1 ? x.id : null, `Xero has an invoice ${row.content.number}; check that it's this one`, row.sends]);
           if (!rowCount) throw conflict("not_retryable", "This push changed meanwhile. Reload.");
+          if (!ours) await invoiceAudit(tx, user.id, "invoice_push_blocked", row, { reason: `Xero has an invoice ${row.content.number} that isn't the same`, on: "retry" });
           if (ours) { await linkSent(tx, row, x, "blocked", null); await invoiceAudit(tx, user.id, "invoice_push_sent", row, { xero_invoice_id: x.id, found_by: "number" }); }
-          return view(await rowById(tx, mm.businessId, row.id));
+          return view(await rowById(tx, mm.businessId, row.id, user.id));
         });
         if (!ours) throw new ApiError(409, "push_blocked", `Xero has an invoice ${row.content.number}, but it isn't the same as this one. Check it in Xero; if it is this invoice, link it.`, { id: row.id });
         return out;
@@ -245,22 +252,40 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
     return asUser(req, async (tx, user) => {
       const { rowCount } = await tx.query(
         `update public.accounting_invoice_pushes set status = 'waiting_approval', approved_by = null, approved_at = null, last_error = null, match_external_id = null, next_attempt_at = null, finished_at = null,
-                sends = 0, idempotency_key = null, key_first_used_at = null
+                sends = 0, idempotency_key = null, key_first_used_at = null, contact_create_tried_at = null
           where id = $1 and status in ('failed', 'blocked') and sends = $2`, [row.id, row.sends]);
       if (!rowCount) throw conflict("not_retryable", "This push changed meanwhile. Reload.");
       await invoiceAudit(tx, user.id, "invoice_push_retried", row, { was: row.status, sends_so_far: row.sends, ...(row.sends ? { checked_xero: "no invoice with this number; it can be sent afresh" } : {}) });
-      return view(await rowById(tx, mm.businessId, row.id));
+      return view(await rowById(tx, mm.businessId, row.id, user.id));
     });
+  });
+
+  // ---- what that Xero invoice is, to compare before linking (Admin) ----
+  app.get("/accounting/push/invoices/:id/match", async (req) => {
+    const cfg = push();
+    const id = idParam(req);
+    const { mm, conn, row } = await asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin"]);
+      const row = await rowById(tx, mm.businessId, id, user.id);
+      const conn = await ready(tx, mm.businessId, false);
+      if (row.status !== "blocked" || !row.match_external_id || row.org_id !== conn.org_id) throw conflict("nothing_to_mark", "Only an invoice blocked because Xero has one with its number can be linked.");
+      return { mm, conn, row };
+    });
+    const r = await cfg.writer.readSalesInvoice(conn.push_connected_account_id!, mm.businessId, row.org_id, row.match_external_id!);
+    if (r.kind !== "ok") throw trouble(r, "read the invoice");
+    const c = r.value.contactId ? await cfg.writer.readContact(conn.push_connected_account_id!, mm.businessId, row.org_id, r.value.contactId) : null;
+    return { number: r.value.number, status: r.value.status, contact_name: c?.kind === "ok" ? c.value.name : null, same_contact: r.value.contactId === row.contact_external_id,
+      total: r.value.total, currency: r.value.currency, date: r.value.date, due_date: r.value.dueDate };
   });
 
   // ---- link the Xero invoice a person says is this one (Admin); sends nothing ----
   app.post("/accounting/push/invoices/:id/mark-in-xero", WRITE_LIMIT, async (req) => {
     const cfg = push();
     const id = idParam(req);
-    const { mm, conn, row } = await asUser(req, async (tx, _u, m) => {
+    const { mm, conn, row } = await asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin"]);
+      const row = await rowById(tx, mm.businessId, id, user.id);
       const conn = await ready(tx, mm.businessId, false);
-      const row = await rowById(tx, mm.businessId, id);
       if (row.status !== "blocked" || !row.match_external_id || row.org_id !== conn.org_id) throw conflict("nothing_to_mark", "Only an invoice blocked because Xero has one with its number can be linked.");
       return { mm, conn, row };
     });
@@ -270,9 +295,10 @@ export function registerM14(app: FastifyInstance, h: M12Helpers) {
       throw conflict("not_the_same", "That Xero invoice has another number or currency, or was voided. Nothing was linked.");
     }
     return asUser(req, async (tx, user) => {
-      if (!(await linkSent(tx, row, r.value, "blocked", null))) throw conflict("nothing_to_mark", "This push changed meanwhile. Reload.");
+      // a person said it's this invoice; that says nothing about which Xero contact the client is (V14-07)
+      if (!(await linkSent(tx, row, r.value, "blocked", null, r.value.contactId === row.contact_external_id))) throw conflict("nothing_to_mark", "This push changed meanwhile. Reload.");
       await invoiceAudit(tx, user.id, "invoice_push_marked_in_xero", row, { xero_invoice_id: r.value.id, xero_total: r.value.total });
-      return view(await rowById(tx, mm.businessId, row.id));
+      return view(await rowById(tx, mm.businessId, row.id, user.id));
     });
   });
 

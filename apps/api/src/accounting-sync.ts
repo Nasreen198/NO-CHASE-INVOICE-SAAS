@@ -105,17 +105,29 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
   if (snap.truncated) problems.push({ kind: "sync", ref: label, reason: "More invoices than one sync reads; the rest come in at the next syncs" });
 
   // ---- check every invoice; with two rows for one number, a live one wins over a voided copy (V11-A4) ----
-  const byNum = new Map<string, Row>();
+  const read: Row[] = [];
   for (const i of snap.invoices) {
     const c = checkBookInvoice(i, provider);
     if (isProblem(c)) { problems.push(c); continue; }
-    const r: Row = { ...c, ext: link(c.ext), customerExt: link(c.customerExt) };
+    read.push({ ...c, ext: link(c.ext), customerExt: link(c.customerExt) });
+  }
+  // The book invoice a live NoChase invoice is linked to always counts, also when its number was used again there:
+  // dropping it left the invoice open here, and chased, for good (V14-03)
+  const { rows: linkedLive } = await tx.query<{ external_id: string }>(
+    "select external_id from public.invoices where business_id = $1 and external_provider = $2 and lifecycle <> 'void' and external_id = any($3::text[])", [businessId, provider, read.map((r) => r.ext)]);
+  const linked = new Set(linkedLive.map((l) => l.external_id));
+  const own = read.filter((r) => linked.has(r.ext));
+  const ownLive = new Set(own.filter((r) => !r.voided).map((r) => r.number));
+  const byNum = new Map<string, Row>();
+  for (const r of read) {
+    if (linked.has(r.ext)) continue;
+    if (ownLive.has(r.number)) { if (!r.voided) problems.push({ kind: "invoice", ref: r.number, reason: `The number is used by two invoices in ${label}` }); continue; }
     const other = byNum.get(r.number);
     if (!other) { byNum.set(r.number, r); continue; }
     if (other.voided && !r.voided) byNum.set(r.number, r);
     else if (!other.voided && !r.voided) problems.push({ kind: "invoice", ref: r.number, reason: `The number is used by two invoices in ${label}` });
   }
-  const rows = [...byNum.values()];
+  const rows = [...own, ...byNum.values()];
   const deleted = snap.deletedIds.map(link);
 
   // ---- existing invoices: lock first, then read balances (so a payment saved meanwhile is counted, V11-A9) ----

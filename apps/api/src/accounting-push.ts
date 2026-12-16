@@ -129,7 +129,7 @@ function xeroMessage(body: unknown): string {
   const b = obj(body);
   const el = Array.isArray(b.Elements) ? obj(b.Elements[0]) : {};
   const ve = Array.isArray(el.ValidationErrors) ? obj(el.ValidationErrors[0]) : {};
-  return (str(ve.Message) || itemErrors(body)[0] || str(b.Message) || str(b.Detail) || str(b.message) || "Xero refused it").slice(0, 280);
+  return (str(ve.Message) || itemErrors(body)[0] || str(b.Message) || str(b.Detail) || str(b.message) || "Xero refused it").replace(/(idempotency.?key:?\s*)\S+/i, "$1(hidden)").slice(0, 280);
 }
 /** Xero answers a refused item with an all-zero id (E12): that is never a created one. */
 const realId = (v: unknown) => { const s = str(v); return s && !/^[0-]+$/.test(s) ? s : ""; };
@@ -516,9 +516,9 @@ export async function runPushJob(cfg: ConfigWithPush, db: Db, businessId: string
   const next = await asAdmin(async (tx) => {
     if (!connReady(await pushConnection(tx, businessId))) return null;
     const { rows } = await tx.query<{ due_now: number; secs: number | null }>(
-      `select count(*) filter (where next_attempt_at is null or next_attempt_at <= now())::int as due_now,
-              extract(epoch from (min(next_attempt_at) filter (where next_attempt_at > now()) - now()))::int as secs
-         from public.accounting_push_items where business_id = $1 and status in ('approved', 'unknown')`, [businessId]);
+      `select count(*) filter (where status <> 'sending' and (next_attempt_at is null or next_attempt_at <= now()))::int as due_now,
+              extract(epoch from (least(min(next_attempt_at) filter (where next_attempt_at > now()), min(updated_at) filter (where status = 'sending') + make_interval(secs => $2)) - now()))::int as secs
+         from public.accounting_push_items where business_id = $1 and status in ('approved', 'unknown', 'sending')`, [businessId, t.staleSendingMs / 1000 + 5]); // a stopped worker's row is looked at once it's stale (V14-02)
     const x = rows[0];
     return x?.due_now ? 30 : x?.secs ?? null;
   });
@@ -848,14 +848,14 @@ export class FakeXeroWriter implements BooksWriter {
     return this.once(key, i, this.salePlan.shift() ?? "ok", () => {
       if (this.sales.some((x) => x.number === i.number && !["DELETED", "VOIDED"].includes(x.status))) return { kind: "refused", status: 200, message: "Invoice # must be unique.", limits: this.lim };
       if (!this.currencies.includes(i.currency)) return { kind: "refused", status: 200, message: `Organisation is not subscribed to currency ${i.currency}`, limits: this.lim };
-      // like Xero (E13): tax is rounded on every line, then added up
-      const f = 10 ** i.exponent;
+      // like Xero: every amount has 2 decimals, whatever the currency, and tax is rounded on every line (E13), then added up
+      const f = 100;
       let total = 0;
       for (const l of i.lines) {
         const net = Math.round(Number(l.quantity) * Number(l.unitPrice) * f + 1e-6);
         total += net + Math.round((net * Number(this.taxRates.find((t) => t.type === l.taxType)?.rate ?? 0)) / 100 + 1e-9);
       }
-      const inv: XeroSalesInvoice = { id: randomUUID(), number: i.number, status: "DRAFT", contactId: i.contactId, currency: i.currency, total: (total / f).toFixed(i.exponent), date: i.date, dueDate: i.dueDate };
+      const inv: XeroSalesInvoice = { id: randomUUID(), number: i.number, status: "DRAFT", contactId: i.contactId, currency: i.currency, total: (total / f).toFixed(2), date: i.date, dueDate: i.dueDate };
       this.sales.push(inv);
       this.addInvoice(inv.id, total / f, { status: "DRAFT", currency: i.currency });
       return this.ok({ ...inv });

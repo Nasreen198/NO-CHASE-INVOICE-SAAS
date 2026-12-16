@@ -255,9 +255,13 @@ describe("prepare and approve (T01 to T05)", () => {
 
   it("T05: another business sees and changes nothing", async () => {
     const i = await make(); const p = await prepared(i.id);
-    expect((await prepare(i.id, other)).statusCode).toBeGreaterThanOrEqual(404);
-    for (const a of ["approve", "cancel", "retry", "mark-in-xero"]) expect([404, 409]).toContain((await act(p.id, a, other)).statusCode);
-    expect((await act(p.id, "cancel", other)).statusCode).toBe(404);
+    expect((await prepare(i.id, other)).statusCode).toBe(404);
+    for (const a of ["approve", "cancel", "retry", "mark-in-xero"]) expect((await act(p.id, a, other)).statusCode, a).toBe(404);
+    expect((await call(other, "GET", `/accounting/push/invoices/${p.id}/match`)).statusCode).toBe(404);
+    // each attempt is on record for the business that tried (V14-06); an id that doesn't exist isn't
+    expect((await act("99999999-9999-4999-8999-999999999999", "cancel", other)).statusCode).toBe(404);
+    const { rows: ev } = await owner.query("select entity_id::text from audit_events where business_id = $1 and action = 'cross_tenant_access_refused'", [otherBiz]);
+    expect(ev.map((e) => e.entity_id).sort()).toEqual([i.id, p.id, p.id, p.id, p.id, p.id].sort());
     expect((await call(other, "GET", `/accounting/push/invoices?invoice_id=${i.id}`)).json().items).toEqual([]);
     const { withUser } = await import("../src/db.js");
     for (const t of ["accounting_invoice_pushes", "accounting_invoice_push_attempts", "accounting_tax_map"]) {
@@ -311,6 +315,55 @@ describe("sending once (T07 to T10)", () => {
     expect((await inv(i.id)).external_id).toBe(`${ORG}:${x.id}`);
   });
 
+  it("linking an invoice of another Xero contact never ties the client to that contact (V14-07)", async () => {
+    const s0 = await sent({ client: "Acme Own" });
+    const was = (await inv(s0.id)).customer_id;
+    const link = async () => (await owner.query("select external_id from customers where id = $1", [was])).rows[0].external_id;
+    const before = await link();
+    const i = await make({ client: "Acme Own" }); const id = await approved(i.id); w.salePlan = ["lost"];
+    await job(); w.expireKeys(); await ago(id, 8);
+    const x = w.sales.find((s) => s.number === i.number)!; x.contactId = w.addContact("Zed Ltd");
+    expect(await job()).toMatchObject({ blocked: 1 });
+    expect((await call(admin, "GET", `/accounting/push/invoices/${id}/match`)).json()).toMatchObject({ number: i.number, contact_name: "Zed Ltd", same_contact: false, total: "100.00", currency: "USD" });
+    expect((await call(member, "GET", `/accounting/push/invoices/${id}/match`)).statusCode).toBe(403);
+    expect((await act(id, "mark-in-xero")).json()).toMatchObject({ status: "sent" });
+    expect(await link()).toBe(before);
+  });
+
+  it("a worker stopped mid-send: a next run is planned, and the invoice is found and linked, never sent twice (V14-02)", async () => {
+    const i = await make({ client: "Crash Ltd" }); const id = await approved(i.id); w.salePlan = ["lost"];
+    const n = creates();
+    await job(); w.expireKeys();
+    const { withUser } = await import("../src/db.js");
+    await withUser(db, { sub: admin.id, role: "authenticated" }, (tx) => tx.query("update public.accounting_invoice_pushes set status = 'sending', claim_token = gen_random_uuid(), next_attempt_at = null where id = $1", [id]));
+    const clear = () => owner.query("delete from pgmq.q_nochase_jobs where message->>'name' = 'accounting_push' and message->>'business_id' = $1", [biz]);
+    await clear();
+    expect(await runInvoicePushJob(cfg, db, biz)).toMatchObject({ processed: 0 });
+    const { rows: q } = await owner.query("select extract(epoch from vt - now())::int as s from pgmq.q_nochase_jobs where message->>'name' = 'accounting_push' and message->>'business_id' = $1", [biz]);
+    await holdJobs();
+    expect(q).toHaveLength(1);
+    expect(Math.abs(q[0].s - (PUSH_TIMING.staleSendingMs / 1000 + 5))).toBeLessThan(90);
+    // later: stale, checked in Xero, linked
+    const brief = { ...cfg, push: { ...cfg.push!, timing: { ...PUSH_TIMING, staleSendingMs: 0, waitOutMs: 0, sameKeyWindowMs: 0 } } };
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(await runInvoicePushJob(brief, db, biz)).toMatchObject({ sent: 1 }); await holdJobs();
+    expect(creates()).toBe(n + 1);
+    expect((await row(id)).status).toBe("sent");
+  });
+
+  it("a wait longer than 5 minutes really queues the next run, though this run's own message is still there (V14-01)", async () => {
+    const { withUser } = await import("../src/db.js");
+    const mine = "message->>'name' = 'accounting_push' and message->>'business_id' = $1";
+    await owner.query(`delete from pgmq.q_nochase_jobs where ${mine}`, [biz]);
+    const m = JSON.stringify({ name: "accounting_push", business_id: biz, payload: { business_id: biz } });
+    await owner.query("with s as (select pgmq.send('nochase_jobs', $1::jsonb, 300) as id) select id from s", [m]);
+    await owner.query(`update pgmq.q_nochase_jobs set read_ct = 1 where ${mine}`, [biz]); // picked up: running now
+    const later = async (s: number) => (await withUser(db, { sub: admin.id, role: "authenticated" }, (tx) => tx.query("select private.job_enqueue_later('accounting_push', $1) as id", [s]))).rows[0] as J;
+    expect((await later(480)).id).not.toBeNull();
+    expect((await later(3600)).id).toBeNull(); // still one waiting job per business
+    await owner.query(`delete from pgmq.q_nochase_jobs where ${mine}`, [biz]);
+  });
+
   it("T08: the job runs twice at once: one create", async () => {
     const i = await make(); await approved(i.id); const n = creates();
     await Promise.all([runInvoicePushJob(cfg, db, biz), runInvoicePushJob(cfg, db, biz)]); await holdJobs();
@@ -329,11 +382,20 @@ describe("sending once (T07 to T10)", () => {
     expect(w.contacts.filter((x) => x.name === "Once Only Ltd")).toHaveLength(1);
   });
 
-  it("T09: Xero says the name already exists: looked up again and used", async () => {
-    const i = await make({ client: "Race Ltd" }); await approved(i.id);
+  it("T09: the name was added by someone else just before: not used until the Admin has seen it (V14-10)", async () => {
+    const i = await make({ client: "Race Ltd" }); const id = await approved(i.id); const n = creates();
     const real = w.contactsByName.bind(w); let first = true;
     w.contactsByName = async (...a) => { const r = await real(...a); if (first) { first = false; w.addContact("Race Ltd"); } return r; };
-    try { expect(await job()).toMatchObject({ sent: 1 }); } finally { w.contactsByName = real; }
+    try { expect(await job()).toMatchObject({ blocked: 1 }); } finally { w.contactsByName = real; }
+    expect((await row(id)).last_error).toContain("appeared in Xero after this was approved");
+    expect(creates()).toBe(n);
+    // the same when it appeared while the approval waited
+    const again = await prepared(i.id); expect(again.contact_mode).toBe("existing");
+    expect((await act(again.id, "approve")).statusCode).toBe(200);
+    expect(await job()).toMatchObject({ sent: 1 });
+    const j = await make({ client: "Late Ltd" }); const jd = await approved(j.id); w.addContact("Late Ltd");
+    expect(await job()).toMatchObject({ blocked: 1 });
+    expect((await row(jd)).last_error).toContain("appeared in Xero after this was approved");
     expect(w.contacts.filter((x) => x.name === "Race Ltd")).toHaveLength(1);
   });
 
@@ -448,6 +510,37 @@ describe("after sending (T11, T12, T14)", () => {
     }
   });
 
+  it("the number is used again in Xero: the linked invoice still follows its own, and the new one is listed (V14-03)", async () => {
+    const other = (s: J) => { const c = w.addContact(`Someone ${s.number}`); return { id: crypto.randomUUID(), number: s.number, customerId: c, customerName: `Someone ${s.number}`, email: null, currency: "USD", total: "5", balance: "5", issueDate: "2026-12-01", dueDate: "2026-12-31", voided: false } as BookInvoice; };
+    const gone = await sent({ client: "Reuse A" }), voided = await sent({ client: "Reuse B" });
+    const x1 = other(gone), x2 = other(voided);
+    books.invoices = [x1, book(gone.xero, { voided: true, deleted: true, total: "0", balance: "0" }), x2, book(voided.xero, { voided: true, total: "0", balance: "0" })];
+    const r = await sync();
+    expect(await inv(gone.id)).toMatchObject({ lifecycle: "open", external_id: null });
+    expect((await row(gone.push)).status).toBe("deleted_in_xero");
+    expect((await inv(voided.id)).lifecycle).toBe("void");
+    expect(r.problems.filter((p: J) => p.ref === voided.number).length).toBeGreaterThan(0);
+    const r2 = await sync(); // and again: nothing is taken over
+    expect(await inv(voided.id)).toMatchObject({ lifecycle: "void", external_id: `${ORG}:${voided.xero}` });
+    expect(r2.problems.filter((p: J) => p.ref === voided.number).length).toBeGreaterThan(0);
+    // still open in Xero, with a second one of the same number: its own changes keep coming in
+    const live = await sent({ client: "Reuse C" }); w.approveSale(live.xero);
+    books.invoices = [other(live), book(live.xero, { dueDate: "2027-02-01" })];
+    const r3 = await sync();
+    expect((await inv(live.id)).due_date).toBe("2027-02-01");
+    expect(r3.problems.find((p: J) => p.ref === live.number)?.reason).toContain("used by two invoices");
+    books.invoices = [];
+  });
+
+  it("part-paid in Xero before the next sync: the payment comes in once, and one recorded here isn't lost", async () => {
+    const s = await sent({ client: "Part Ltd" }); w.approveSale(s.xero);
+    books.invoices = [book(s.xero, { balance: "60" })];
+    await sync(); await sync();
+    const { rows } = await owner.query("select balance_minor::text as b from invoice_balances where invoice_id = $1", [s.id]);
+    expect(rows[0].b).toBe("6000");
+    books.invoices = [];
+  });
+
   it("an unlinked invoice made in NoChase is still never taken over by the sync", async () => {
     const i = await make(); const cid = w.addContact("Someone Else");
     books.invoices = [{ id: "bbbbbbbb-0000-4000-8000-000000000099", number: i.number, customerId: cid, customerName: "Someone Else", email: null, currency: "USD", total: "5", balance: "5", issueDate: "2026-12-01", dueDate: "2026-12-31", voided: false }];
@@ -490,12 +583,23 @@ describe("after sending (T11, T12, T14)", () => {
 });
 
 describe("money (T13)", () => {
-  it("yen (no decimals), dinar (3 decimals) and a quantity of 2.5 arrive to the minor unit", async () => {
-    for (const [o, total] of [[{ currency: "JPY", lines: [["A", "2.5", "1500"]] }, "3750"], [{ currency: "KWD", lines: [["A", "2.5", "12.345"]] }, "30.863"], [{ lines: [["A", "2.5", "10.10"]] }, "25.25"]] as Array<[Opts, string]>) {
+  it("a quantity of 2.5, whole yen and dinar that fit Xero's 2 decimals arrive exactly", async () => {
+    for (const [o, total] of [[{ currency: "JPY", lines: [["A", "2.5", "1500"]] }, "3750"], [{ currency: "KWD", lines: [["A", "2", "12.345"]] }, "24.690"], [{ lines: [["A", "2.5", "10.10"]] }, "25.25"]] as Array<[Opts, string]>) {
       const s = await sent(o);
       const x = (await call(admin, "GET", `/accounting/push/invoices?invoice_id=${s.id}`)).json().items[0];
       expect(x, o.currency).toMatchObject({ total, xero_total: total, total_differs: false });
     }
+  });
+  it("Xero keeps 2 decimals: a dinar difference is announced first, also after a lost answer; a yen total it can't hold isn't sent (V14-04)", async () => {
+    const k = await make({ currency: "KWD", lines: [["A", "2.5", "12.345"]] });
+    const p = await prepared(k.id);
+    expect(p).toMatchObject({ total: "30.863", expected_xero_total: "30.860", rounding_differs: true });
+    await act(p.id, "approve"); w.salePlan = ["lost"]; await job(); w.expireKeys(); await ago(p.id, 8);
+    expect(await job()).toMatchObject({ sent: 1 });
+    expect((await call(admin, "GET", `/accounting/push/invoices?invoice_id=${k.id}`)).json().items[0]).toMatchObject({ xero_total: "30.860", total_differs: true });
+    const y = await make({ currency: "JPY", rate: "8.25", lines: [["A", "1", "1010"]] });
+    const r = await prepare(y.id);
+    expect(r.statusCode).toBe(409); expect(r.json().message).toContain("2 decimals");
   });
 });
 

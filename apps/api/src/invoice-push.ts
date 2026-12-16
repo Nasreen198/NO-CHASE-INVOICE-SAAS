@@ -23,6 +23,8 @@ import {
   type BooksWriter, type ConfigWithPush, type NewInvoice, type PushConfig, type PushConn, type PushRunSummary, type XeroContact, type XeroResult, type XeroSalesInvoice,
 } from "./accounting-push.js";
 
+const halfUp = (n: bigint, d: bigint) => (n * 2n + d) / (2n * d);
+
 // ---------------------------------------------------------------------------------------------------------------
 // What goes to Xero, read from NoChase
 // ---------------------------------------------------------------------------------------------------------------
@@ -35,10 +37,16 @@ export interface InvoiceContent {
 }
 /** What is saved with the row: the content plus the Xero contact it goes to (shown to the Admin, so a wrong match is seen). */
 export type SavedContent = InvoiceContent & { contact: { name: string; email: string | null; address: string | null } };
+/** The total Xero is expected to work out, in hundredths: line amounts and the tax on each line rounded to 2 decimals (E13). */
+export function xeroCents(lineTotals: bigint[], rate: bigint, exponent: number): bigint {
+  return lineTotals.reduce((a, l) => {
+    const net = exponent <= 2 ? l * 10n ** BigInt(2 - exponent) : halfUp(l, 10n ** BigInt(exponent - 2));
+    return a + net + halfUp(net * rate, 10_000n);
+  }, 0n);
+}
 export interface LocalInvoice {
   invoiceId: string; number: string; customerId: string; contactLink: string | null; content: InvoiceContent | null; hash: string; totalMinor: bigint; expectedMinor: bigint; reasons: string[];
 }
-const halfUp = (n: bigint, d: bigint) => (n * 2n + d) / (2n * d);
 /** "18.00" -> "18", "7.25" -> "7.25" */
 export const rateText = (r: string) => r.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 export const hashOf = (c: InvoiceContent) => createHash("sha256").update(JSON.stringify(c)).digest("hex");
@@ -89,7 +97,11 @@ export async function localInvoice(tx: Tx, businessId: string, invoiceId: string
     client: { name: i.client, email: i.email, address: i.address },
   };
   // Xero rounds tax on every line, NoChase once on the subtotal (E13): what Xero's total is expected to be
-  const expectedMinor = lines.reduce((a, l) => a + BigInt(l.total) + halfUp(BigInt(l.total) * rate, 10_000n), 0n);
+  const xero = xeroCents(lines.map((l) => BigInt(l.total)), rate, i.exponent);
+  // Xero keeps every amount in 2 decimals: a yen total that isn't whole there could never come back in (V14-04)
+  const fits = i.exponent !== 0 || xero % 100n === 0n;
+  if (!fits) reasons.push(`Xero works this out with 2 decimals (${toDecimal(xero, 2)} ${i.currency}), and ${i.currency} has none, so NoChase couldn't follow it`);
+  const expectedMinor = i.exponent === 0 ? xero / 100n : xero * 10n ** BigInt(i.exponent - 2);
   return { ...base, content, hash: hashOf(content), expectedMinor, reasons };
 }
 
@@ -117,11 +129,11 @@ export interface InvoicePushRow {
   id: string; business_id: string; org_id: string; invoice_id: string; content: SavedContent; content_hash: string; total_minor: string; expected_total_minor: string;
   contact_mode: "existing" | "create"; contact_external_id: string | null; status: string; prepared_by: string; approved_by: string | null; sends: number; last_send_at: string | null;
   next_attempt_at: string | null; idempotency_key: string | null; key_first_used_at: string | null; external_id: string | null; match_external_id: string | null;
-  xero_total_minor: string | null; xero_status: string | null; last_error: string | null; prepared_at: string;
+  xero_total_minor: string | null; xero_status: string | null; last_error: string | null; prepared_at: string; contact_create_tried_at: string | null;
 }
 const iso = (c: string) => `to_char(${c} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as ${c}`;
 export const INVOICE_PUSH_COLS = `id, business_id, org_id, invoice_id, content, content_hash, total_minor::text, expected_total_minor::text, contact_mode, contact_external_id, status, prepared_by, approved_by,
-  sends, ${iso("last_send_at")}, ${iso("next_attempt_at")}, idempotency_key, ${iso("key_first_used_at")}, external_id, match_external_id, xero_total_minor::text, xero_status, last_error, ${iso("prepared_at")}`;
+  sends, ${iso("last_send_at")}, ${iso("next_attempt_at")}, idempotency_key, ${iso("key_first_used_at")}, external_id, match_external_id, xero_total_minor::text, xero_status, last_error, ${iso("prepared_at")}, ${iso("contact_create_tried_at")}`;
 
 /** Everything needed to send invoices: both switches on, write access working, a sales account (and the same organisation). */
 export const invoicesReady = (c: PushConn | null, orgId?: string): c is PushConn => Boolean(c && c.status === "connected" && c.provider === "xero" && c.invoice_push_enabled
@@ -148,18 +160,18 @@ export function payloadOf(c: InvoiceContent, contactId: string): NewInvoice {
 const minor = (dec: string, exponent: number) => (dec ? minorOf(dec, exponent as 0 | 2 | 3) : null);
 /**
  * Is this Xero invoice the one NoChase sent (plan 4.4)? Same number, contact, currency and dates, and a total that can
- * only differ by rounding (at most one minor unit per line). Anything else is for a person.
+ * only differ from the expected one by rounding (at most 0.01 per line). Anything else is for a person.
  */
 export function isOurs(row: InvoicePushRow, contactId: string | null, x: XeroSalesInvoice): boolean {
   const c = row.content;
   const total = minor(x.total, c.exponent);
   if (total === null || !contactId || x.contactId !== contactId || x.currency !== c.currency || x.date !== c.issue_date || x.dueDate !== c.due_date) return false;
-  const gap = total - BigInt(row.total_minor);
-  return (gap < 0n ? -gap : gap) <= BigInt(c.lines.length);
+  const gap = total - BigInt(row.expected_total_minor);
+  return (gap < 0n ? -gap : gap) <= BigInt(c.lines.length) * (c.exponent > 2 ? 10n ** BigInt(c.exponent - 2) : 1n);
 }
 
 /** Saves "it's in Xero": the row, the invoice's link and the client's link, in one transaction of the caller. */
-export async function linkSent(tx: Tx, row: InvoicePushRow, x: XeroSalesInvoice, from: "sending" | "blocked", token: string | null): Promise<boolean> {
+export async function linkSent(tx: Tx, row: InvoicePushRow, x: XeroSalesInvoice, from: "sending" | "blocked", token: string | null, linkClient = true): Promise<boolean> {
   const total = minor(x.total, row.content.exponent);
   const { rowCount } = await tx.query(
     `update public.accounting_invoice_pushes set status = 'sent', external_id = $2, contact_external_id = coalesce($3, contact_external_id), xero_total_minor = $4, xero_status = $5, claim_token = null,
@@ -167,7 +179,7 @@ export async function linkSent(tx: Tx, row: InvoicePushRow, x: XeroSalesInvoice,
       where id = $1 and status = $6 and claim_token is not distinct from $7::uuid`, [row.id, x.id, x.contactId || null, total?.toString() ?? null, x.status.slice(0, 20) || "DRAFT", from, token]);
   if (!rowCount) return false;
   await tx.query("update public.invoices set external_provider = 'xero', external_id = $3 where id = $1 and business_id = $2 and external_id is null", [row.invoice_id, row.business_id, `${row.org_id}:${x.id}`]);
-  if (x.contactId) {
+  if (x.contactId && linkClient) {
     // the client is linked too; a link that pointed at a contact Xero no longer has is replaced, another client's link never
     await tx.query(
       `update public.customers c set external_provider = 'xero', external_id = $3
@@ -203,7 +215,7 @@ export async function runInvoicePushJob(cfg: ConfigWithPush, db: Db, businessId:
         where business_id = $1 and status = 'sending' and updated_at < now() - make_interval(secs => $2) returning ${INVOICE_PUSH_COLS}`, [businessId, push.timing.staleSendingMs / 1000]);
     for (const r of stale) await invoiceAudit(tx, admin, "invoice_push_unknown", r, { reason: "the sending stopped part-way", by: "push job" });
     if (!invoicesReady(conn)) {
-      await tx.query("update public.accounting_invoice_pushes set last_error = 'Sending invoices to Xero is switched off or not set up; it waits' where business_id = $1 and status = 'approved'", [businessId]);
+      await tx.query("update public.accounting_invoice_pushes set last_error = 'Sending invoices to Xero is switched off or not set up; it waits' where business_id = $1 and status in ('approved', 'unknown')", [businessId]);
       return { ready: false, due: [] as InvoicePushRow[], syncing: false, sentToday: 0 };
     }
     const { rowCount: syncing } = await tx.query("select 1 from public.sync_runs where business_id = $1 and status = 'running' and started_at > now() - interval '30 minutes'", [businessId]);
@@ -215,7 +227,7 @@ export async function runInvoicePushJob(cfg: ConfigWithPush, db: Db, businessId:
     return { ready: true, due, syncing: Boolean(syncing), sentToday: sent[0]?.n ?? 0 };
   });
   if (!scan.ready) return out;
-  if (scan.syncing) { if (scan.due.length) await later(60); return out; } // never alongside a pull
+  if (scan.syncing) { await later(60); return out; } // never alongside a pull
   let sentToday = scan.sentToday;
   for (const row of scan.due) {
     if (sentToday >= push.dailyCap) {
@@ -234,9 +246,9 @@ export async function runInvoicePushJob(cfg: ConfigWithPush, db: Db, businessId:
   const next = await asAdmin(async (tx) => {
     if (!invoicesReady(await pushConnection(tx, businessId))) return null;
     const { rows } = await tx.query<{ due_now: number; secs: number | null }>(
-      `select count(*) filter (where next_attempt_at is null or next_attempt_at <= now())::int as due_now,
-              extract(epoch from (min(next_attempt_at) filter (where next_attempt_at > now()) - now()))::int as secs
-         from public.accounting_invoice_pushes where business_id = $1 and status in ('approved', 'unknown')`, [businessId]);
+      `select count(*) filter (where status <> 'sending' and (next_attempt_at is null or next_attempt_at <= now()))::int as due_now,
+              extract(epoch from (least(min(next_attempt_at) filter (where next_attempt_at > now()), min(updated_at) filter (where status = 'sending') + make_interval(secs => $2)) - now()))::int as secs
+         from public.accounting_invoice_pushes where business_id = $1 and status in ('approved', 'unknown', 'sending')`, [businessId, push.timing.staleSendingMs / 1000 + 5]); // a stopped worker's row is looked at once it's stale (V14-02)
     return rows[0]?.due_now ? 30 : rows[0]?.secs ?? null;
   });
   if (next !== null) await later(Math.max(30, next));
@@ -342,6 +354,9 @@ async function processInvoice(push: PushConfig, db: Db, row0: InvoicePushRow, ac
     const choice = await chooseContact(w, cid, bid, row.org_id, claim.link, name, log("contact"));
     if ("error" in choice) return unclear(choice.error);
     if ("blocked" in choice) return block(choice.blocked);
+    // approved as a new contact, and no try of ours added this one: someone else did, so a person looks first (V14-10)
+    const NOT_SEEN = "A contact for this client appeared in Xero after this was approved. Prepare it again to check it";
+    if (choice.mode === "existing" && !row.contact_create_tried_at) return block(NOT_SEEN);
     if (choice.mode === "existing") contactId = choice.contact.id;
     else {
       const go = await stillOn();
@@ -350,11 +365,12 @@ async function processInvoice(push: PushConfig, db: Db, row0: InvoicePushRow, ac
       log("contact")(made);
       if (made.kind === "ok") contactId = made.value.contactId;
       else if (made.kind === "refused") {
-        // "already assigned": someone added it meanwhile, or an earlier try did (E12): look once more, never a second contact
+        // "already assigned" (E12): an earlier try added it, or someone did meanwhile: look once more, never a second contact
         const again = await w.contactsByName(cid, bid, row.org_id, name);
         log("contact")(again);
         if (again.kind !== "ok") return unclear(again);
         if (again.value.length !== 1) return block(`Xero refused to add the client: ${made.message}`);
+        if (!row.contact_create_tried_at) return block(NOT_SEEN);
         contactId = again.value[0]!.id;
       } else if (made.kind === "not_found") return waitAgain("Xero couldn't be reached to add the client", 2 * 60_000);
       else return unclear(made); // no answer: the next run looks the name up before anything else
@@ -374,7 +390,7 @@ async function processInvoice(push: PushConfig, db: Db, row0: InvoicePushRow, ac
         ? await tx.query(
           `update public.accounting_invoice_pushes set idempotency_key = $3, key_first_used_at = case when $4 then $5::timestamptz else key_first_used_at end, sends = sends + 1,
                   last_send_at = $5::timestamptz, contact_external_id = $6 where id = $1 and status = 'sending' and claim_token = $2::uuid`, [row.id, token, save.key, save.fresh, save.at, save.contactId])
-        : await tx.query("update public.accounting_invoice_pushes set updated_at = now() where id = $1 and status = 'sending' and claim_token = $2::uuid", [row.id, token]);
+        : await tx.query("update public.accounting_invoice_pushes set contact_create_tried_at = coalesce(contact_create_tried_at, now()) where id = $1 and status = 'sending' and claim_token = $2::uuid", [row.id, token]);
       return rowCount ? { ok: true } : { lost: true };
     });
     if ("ok" in go) return true;
