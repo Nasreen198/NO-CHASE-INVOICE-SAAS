@@ -246,27 +246,13 @@ export interface Activity {
   paid_after_reminder: { reminded: number; paid: number };
   open_tasks: number;
   last_daily_run: { started_at: string; trigger: string; summary: Partial<DailySummary> } | null;
-  /** D39/D43: the latest recorded reply, for "Open in Gmail" on the card */
+  /** D39: the latest recorded reply */
   latest_reply?: { customer_name: string; contact_email: string | null; invoice_numbers: string[] } | null;
 }
 export interface OpsRow {
   business_id: string; business_name: string; members: number; invoices: number; open_invoices: number; open_drafts: number;
   sent_7d: number; blocked_7d: number; failed_or_unknown_7d: number; failed_imports_7d: number; payments_fresh_on: string | null;
   sending_enabled: boolean; last_daily_run: string | null; last_daily_ok: boolean | null; job_failures_7d?: number;
-}
-
-/**
- * D43: "Open in Gmail": a Gmail search for the client's emails (and the invoice numbers), in the person's own Gmail.
- * mailbox: the business's reply-to address. With several Google accounts in the browser, Gmail opens that one
- * (authuser) instead of the first signed-in account. Nothing is sent to NoChase.
- */
-export function gmailSearchUrl(email: string | null, invoiceNumbers: string[] = [], mailbox?: string | null): string | null {
-  // Gmail's {a b c} means "any of these": emails to or from the client, or mentioning one of the invoice numbers.
-  const terms = [...(email ? [`from:${email}`, `to:${email}`] : []), ...invoiceNumbers.slice(0, 10).map((n) => `"${n.replace(/"/g, "")}"`)]; // at most 10 invoice numbers (audit W17)
-  if (!terms.length) return null;
-  const q = terms.length === 1 ? terms[0]! : `{${terms.join(" ")}}`;
-  const account = mailbox?.trim() ? `?authuser=${encodeURIComponent(mailbox.trim())}` : "u/0/";
-  return `https://mail.google.com/mail/${account}#search/${encodeURIComponent(q)}`;
 }
 
 /** Postgres timestamps come as "2026-11-27 01:30:04.12+00"; browsers need "T" and a "+00:00" offset. */
@@ -277,4 +263,5 @@ export const needsLink = (i: { id: string; next_step: string }, canWrite: boolea
 export const draftStep = (d: { status: string; block_reason?: string | null }): string =>
   d.status === "blocked" ? `Needs fixing: ${d.block_reason ?? "a check failed"}` : d.status === "approved" ? "Approved: press Send"
     : d.status === "queued" ? `Waiting: ${d.block_reason ?? "press Send again"}` : d.status === "failed" ? `Not sent: ${d.block_reason ?? "open it to see why"}` : "Ready to approve";
-export const pgTime = (s: string): Date => new Date(s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00"));
+/** A date on its own ("2026-11-30") is read as noon UTC, so it stays the same day in almost every time zone. */
+export const pgTime = (s: string): Date => new Date(/^\d{4}-\d\d-\d\d$/.test(s) ? `${s}T12:00:00Z` : s.replace(" ", "T").replace(/([+-]\d\d)$/, "$1:00"));

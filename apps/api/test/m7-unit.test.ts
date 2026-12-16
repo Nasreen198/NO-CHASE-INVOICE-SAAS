@@ -116,3 +116,19 @@ describe("M7-T15: friendlier wording can't change, move or add a fact (audit M7-
     expect(parseReword("Sure! Here it is")).toBeNull();
   });
 });
+
+describe("the request to OpenRouter (no real call)", () => {
+  it("asks for no data collection, little thinking and room for the answer; reads the answer; never shows the key in an error", async () => {
+    const { OpenRouterAi } = await import("../src/ai.js");
+    const real = globalThis.fetch;
+    let sent: RequestInit | undefined;
+    try {
+      globalThis.fetch = (async (_u: unknown, init?: RequestInit) => { sent = init; return new Response(JSON.stringify({ model: "m:free", usage: { prompt_tokens: 5, completion_tokens: 7 }, choices: [{ message: { content: "{}" } }] })); }) as typeof fetch;
+      const ai = new OpenRouterAi("test-key", "m:free");
+      expect(await ai.complete("s", "u")).toEqual({ text: "{}", model: "m:free", tokensIn: 5, tokensOut: 7 });
+      expect(JSON.parse(String(sent!.body))).toMatchObject({ model: "m:free", max_tokens: 4000, reasoning: { effort: "low" }, provider: { data_collection: "deny" } });
+      globalThis.fetch = (async () => new Response("test-key", { status: 401 })) as typeof fetch;
+      await expect(ai.complete("s", "u")).rejects.toThrow(/^AI service answered 401$/);
+    } finally { globalThis.fetch = real; }
+  });
+});
