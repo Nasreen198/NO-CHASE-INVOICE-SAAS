@@ -30,7 +30,7 @@ No real message was sent and no invoice was created in Xero in this work.
 - **Trial clean-up: done.** NC-1002 and Brightline Media, which came from the wrong Xero organisation, were deleted from SVT Logistics on the test project.
 - **Released after this report:** PR #18 (client emails open inside NoChase) and PR #19 (the Xero fixes from the trial). `main` is `c652362`; the demo API is v30. Sending invoices to Xero is still off on the demo site.
 - **Xero on the demo site works again.** The sign-in had expired. Nasreen reconnected it to "Nochase" at 19:42 UTC on 2026-12-16 and the next sync passed with no changes. The separate sign-in for pushing payments has not been tried since.
-- **Open, AI:** the key is on the demo project since 19:37 UTC on 2026-12-16. With the free model `z-ai/glm-5.3:free`, 4 of 5 requests failed; the one answer (invoice details) was right. Reply suggestions got no answer, and friendlier wording has not been tried. A paid model needs OpenRouter credit, which Razeen must approve.
+- **AI works on the demo site with a free model.** Between 19:38 and 19:58 UTC on 2026-12-16, `z-ai/glm-5.3:free` answered 3 of 7 requests: invoice details, a reply suggestion and friendlier wording, all correct. The other 4 got no answer. Nasreen chose to stay with free models. Backup free models and a retry are built (CHG-29).
 
 ## 4. Blocked outside NoChase
 | What | Needs |
