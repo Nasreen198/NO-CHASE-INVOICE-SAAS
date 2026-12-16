@@ -23,7 +23,7 @@ Nasreen does these steps. Keys are typed only into Supabase secrets, never into 
 
 ## Moving to the demo
 One project at a time (M13-75): a tap or a STOP reaches only the project whose webhook is active.
-1. The demo has the migration and the code (an agent does this, after Nasreen's yes).
+1. The demo has the migration and the code. **Done 2026-12-17:** backup `demo-2026-12-16T21-42-06`, migration `20261217120000`, PR #21 (`471bec2`), demo function v36. Checked: health 200, unsigned calls 401, 12 pages load signed in, no failed jobs. WhatsApp there says "Not set up" until step 3.
 2. **TEST:** delete `WHATSAPP_PROVIDER`, so TEST stops sending through Kapso.
 3. **Demo project** (`ikaavqmrfbjlokujauag`): the same five values, and `WHATSAPP_ALLOWLIST` with the test phones only.
 4. **Kapso:** change the address of the existing webhook to `https://ikaavqmrfbjlokujauag.supabase.co/functions/v1/api/webhooks/whatsapp/kapso`. Don't add a second one.
