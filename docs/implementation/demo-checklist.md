@@ -21,10 +21,19 @@ Run through this before showing NoChase to anyone. About 10 minutes.
 | 10 | **Staff health** | Menu → NoChase health (staff only) | No "job failures"; sending and payment dates as expected |
 | 11 | **Demo notice** | Sign-in page and sidebar | "Demo mode: test inboxes only, synthetic data" visible (AS-11 text) |
 
+## Showing WhatsApp (simulator)
+1. Settings → Sending: an Admin switches **WhatsApp simulation mode** on. Nothing can reach Meta while it is on.
+2. Open a client: add a phone number, **Record WhatsApp opt-in**, then **Reminders go by: WhatsApp**.
+3. Prepare the reminder, approve it, press Send. It appears on the phone under Settings → WhatsApp simulator.
+4. On that phone press "I will pay". The automatic question comes only if an Admin has switched automatic replies on; otherwise the tap goes straight to Replies for a person.
+5. Replies: approve or reject what the client said. Nothing is recorded before that.
+6. STOP on the simulated phone switches WhatsApp off for that contact. Record a new opt-in to use it again.
+
 ## After
+- Switch **simulation mode off** again.
 - Switch **sending off** again if you turned it on.
 - If you showed a real send: check exactly **one** email arrived in the test inbox.
 
 ## Not part of the demo
-- **WhatsApp:** not on the demo yet. It is built in M13 (test mode only, fake provider, not deployed). Meta Cloud API only (D79); Kapso dropped 2026-12-16.
+- **Real WhatsApp messages:** Meta has locked delivery (error 131031) until it verifies the business. Show the simulator instead.
 - **Real clients, real money, real phone numbers:** never.
