@@ -301,6 +301,12 @@ export function parseWebhook(body: unknown, phoneNumberId: string | null = null)
   return out;
 }
 
+/** A typed STOP, or a tap on one of our "Stop WhatsApp" choices. */
+const isStop = (m: Record<string, unknown>): boolean => {
+  const i = obj(m.interactive);
+  const tapped = strOf((obj(i?.list_reply) ?? obj(i?.button_reply))?.id, 256) ?? strOf(obj(m.button)?.payload, 256);
+  return isStopKeyword(strOf(obj(m.text)?.body, 100)) || decodeAction(tapped)?.action === "stop";
+};
 /**
  * Kapso's payload, turned into Meta's and read by the same parser, so both follow the same rules. Its webhook can send:
  *   - Meta's own payload, passed on unchanged (kind "meta"), or
@@ -318,7 +324,7 @@ export function parseKapsoWebhook(body: unknown, phoneNumberId: string): WaWebho
     const conv = obj(it?.conversation);
     if (!it || !m || !k) return [];
     // passive = another app answers this message, so we leave it alone; a STOP still counts
-    if (k.passive === true && !(k.direction === "inbound" && isStopKeyword(strOf(obj(m.text)?.body, 100)))) return [];
+    if (k.passive === true && !(k.direction === "inbound" && isStop(m))) return [];
     const client = strOf(conv?.phone_number, 30);
     const metadata = { phone_number_id: it.phone_number_id ?? conv?.phone_number_id ?? k.phone_number_id };
     // a batch can leave out "from"; the conversation then has the client's number

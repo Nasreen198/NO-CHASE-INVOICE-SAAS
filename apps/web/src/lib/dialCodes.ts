@@ -38,7 +38,7 @@ const BY_CURRENCY: Record<string, string> = {
 export const defaultDialIso = (homeCurrency?: string | null) => BY_CURRENCY[homeCurrency ?? ""] ?? "IN";
 
 /** The longest number without its country code. Only used to spot a code typed twice, so only countries that differ from 10 are here. */
-const LONGEST: Record<string, number> = { SG: 8, NO: 8, DK: 8, NZ: 8, BR: 11, DE: 11, AT: 11 };
+const LONGEST: Record<string, number> = { SG: 8, NO: 8, DK: 8, NZ: 8, MV: 7, BR: 11, DE: 11, AT: 13 };
 
 /** Joins a code and the typed number into +<code><digits>; null when it can't be a phone number. */
 export function toE164(iso: string, typed: string): string | null {

@@ -103,6 +103,8 @@ describe("M13-K4: Kapso's payloads", () => {
     const stop = { text: { body: "STOP" } };
     expect(parseKapsoWebhook(inbound({ ...stop, from: "" }), NUM).messages).toMatchObject([{ phone: "+919000000001", text: "STOP" }]);
     expect(parseKapsoWebhook(inbound({ ...stop, kapso: { direction: "inbound", passive: true } }), NUM).messages).toHaveLength(1);
+    const tap = { type: "interactive", text: undefined, interactive: { type: "button_reply", button_reply: { id: "nc1.stop.11111111-1111-4111-8111-111111111111", title: "Stop WhatsApp" } } };
+    expect(parseKapsoWebhook(inbound({ ...tap, kapso: { direction: "inbound", passive: true } }), NUM).messages).toHaveLength(1);
     expect(parseKapsoWebhook(inbound({ ...stop, from: undefined }, { conversation: { phone_number: null } }), NUM)).toEqual({ statuses: [], messages: [], unplaced: 1 });
   });
   it("Meta's own payload, passed on unchanged, is read too", () => {
