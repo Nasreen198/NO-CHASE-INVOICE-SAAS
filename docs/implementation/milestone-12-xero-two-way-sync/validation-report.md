@@ -303,7 +303,7 @@ Push is on for the TEST project only, for testing. No real organisation, and the
 | Send, 10:41:02 | check, lookup, send: 200. Status `sent`, `sends` = 1, reference `NoChase P-QJSL2N3S`, PaymentID `8006bdf3-ba87-4138-a1d7-3e786ac376cf` |
 | In Xero | One payment of 1.00 (seen by Nasreen) |
 | Sync after the push, 10:44:00 | ok, 0 payments recorded, 0 problems; NC-1002 stays at 349,999.00: **not counted twice** |
-| Clean-up of the test payment | Still to do: remove it in Xero, record a reversal in NoChase, sync |
+| Clean-up of the test payment | Removed in Xero by Nasreen; reversal of 1.00 recorded in NoChase 10:49:15; sync 10:49:22 ok, 0 problems; NC-1002 back to 350,000.00. The reversal put the usual "reopened, needs review" hold on NC-1002, for Nasreen to release |
 
 Push stays **on** for this business on demo. A customer's real books still need Razeen's separate yes.
 
