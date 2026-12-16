@@ -7,7 +7,7 @@ Branch `milestone-14-xero-invoice-push`. Built 2026-12-16. Plan and decisions: `
 - The migration is applied to the **TEST** project only. *(Later on 2026-12-16: the code was deployed to TEST and, with `main`, to the live site, where the Invoices switch stays off.)*
 - All tests use a stand-in for Xero. The only calls to the real Xero were the evidence runs E10–E15 on the Demo Company (cleaned up the same day).
 - Audited the same day: `validation-report.md`. The audit's fixes are in `20261216213000_m14_audit_fixes.sql` and the code, and change some points below.
-- M14-L01 ran on the Demo Company on 2026-12-16: passed except for the clean-up step, still to do. It found V14-24 to 26, fixed on `fix/m14-push-job-kept`. See `validation-report.md`.
+- M14-L01 ran on the Demo Company on 2026-12-16: passed. It found V14-24 to 26, fixed and live; V14-27 is open. See `validation-report.md`.
 
 ## What a user sees
 1. On an issued invoice made in NoChase: **Send to Xero** (Admin or Accounts team).

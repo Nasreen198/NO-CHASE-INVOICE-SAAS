@@ -50,7 +50,9 @@ TEST project, function v49 (commit `5eb9cce`), real Xero Demo Company, done in N
 | Approved in Xero, then synced | **PASS**: the invoice was linked, not imported a second time |
 | Payment of 10.00 recorded in NoChase, approved, pushed | **PASS**: one send, accepted |
 | Synced again | **PASS**: 0 new payments, so it wasn't counted twice |
-| Clean-up: void it in Xero, and the sync voids it in NoChase | **Not done yet** |
+| Clean-up: payment reversed in NoChase, removed in Xero, invoice voided in Xero, synced | **PASS**: the sync at 19:24 UTC voided it in NoChase; still one send |
+
+**Result: M14-L01 PASSED.** Left over from V14-25: NC-1002 and Brightline Media, still in the TEST business.
 
 This also proved the contact search for a name that isn't there. **Still not proved:** finding an existing contact by name, sending a number again after its draft was deleted, and amounts in 0- or 3-decimal currencies.
 
@@ -130,6 +132,7 @@ One, cautious, to confirm with Razeen: an invoice in a currency without decimals
 | V14-24 | P2 | A server without push settings takes a push job and marks it done, so an approved push waits until something re-queues it (found in M14-L01) | Fixed: the job goes back to the queue, and every sync re-queues what is still waiting |
 | V14-25 | P2 | A sign-in that reaches several Xero organisations connects the first one in the list (found in M14-L01) | Fixed: nothing is connected until an Admin chooses. A push sign-in counts if it reaches the connected organisation |
 | V14-26 | P2 | Replacing a sign-in revokes it, which in Xero can end the new one and those of other businesses that use the same app and person (found in M14-L01) | Fixed for replaced and refused sign-ins: they're deleted without revoking. **Disconnect still revokes on purpose** |
+| V14-27 | P3 | If Composio still calls a sign-in active while Xero refuses it, "Check the connection" says it works, and the page has no way to sign in again except Disconnect, which revokes (found by reading the code after a live sync failed with TokenExpired, 2026-12-16) | **Open**: let the check report it, and offer "Sign in again" |
 
 ## Issues Fixed
 V14-01 to 04, 06, 07, 09, 10, 12 to 15, 17, 18, 20, 23. Database part: `20261216213000_m14_audit_fixes.sql`. After M14-L01: V14-24 to 26, branch `fix/m14-push-job-kept` (no migration).
@@ -141,7 +144,7 @@ V14-01 to 04, 06, 07, 09, 10, 12 to 15, 17, 18, 20, 23. Database part: `20261216
 3. **V14-11:** may NoChase treat a gap of up to 0.01 per line as paid? Recommended: yes.
 4. **V14-04:** keep refusing yen invoices Xero can't hold exactly? Recommended: yes.
 
-**Others:** the clean-up step of M14-L01; TEST and the live site share one Xero app and one Xero user, so **Disconnect on one can end the other's sign-in** until the live site has its own app (R-32); one fully green run of the whole API suite (the leftover "Perf Co" businesses on TEST slow it down; deleting them needs Nasreen's yes); the top menu at 1280 px.
+**Others:** V14-27, open; TEST and the live site share one Xero app and one Xero user, so **Disconnect on one can end the other's sign-in** until the live site has its own app (R-32); one fully green run of the whole API suite (the leftover "Perf Co" businesses on TEST slow it down; deleting them needs Nasreen's yes); the top menu at 1280 px.
 
 ## Risk Assessment
 Low for the Demo Company test. V14-08 and the separate Xero app for the live site should be settled before any real organisation is connected.
@@ -153,4 +156,4 @@ Complete: REQ-ACC-020 to 023 in `requirements-traceability.md`.
 🟡 **MILESTONE CONDITIONALLY VERIFIED**: only non-blocking issues remain. They don't affect the next step.
 
 ## Permission to Proceed
-**YES**, to M14-L01 on the Xero Demo Company. Switching invoices on for the live site waits for the last step of M14-L01, the fixes for V14-24 to 26 being deployed, and Nasreen's OK.
+**YES**, to M14-L01 on the Xero Demo Company. Switching invoices on for the live site waits for a working Xero sign-in there and Nasreen's OK. M14-L01 has passed and the fixes for V14-24 to 26 are live (API v30).
