@@ -9,6 +9,7 @@
  *
  *   node scripts/m14-invoice-evidence.mjs check   <connected_account_id> <user_id> <xero_tenant_id>   (read only)
  *   node scripts/m14-invoice-evidence.mjs run     <connected_account_id> <user_id> <xero_tenant_id>   (1 contact, up to 4 drafts)
+ *   node scripts/m14-invoice-evidence.mjs e13     <connected_account_id> <user_id> <xero_tenant_id>   (E13 only: 1 draft, after "run")
  *   node scripts/m14-invoice-evidence.mjs cleanup <connected_account_id> <user_id> <xero_tenant_id>   (deletes the drafts, archives the contact)
  */
 import { randomBytes } from "node:crypto";
@@ -76,9 +77,10 @@ async function setup() {
   line("sales account", `${short(account.Name)} (${account.Code})`);
   const rates = (await read("/TaxRates", "TaxRates")).filter((t) => t.Status === "ACTIVE" && t.CanApplyToRevenue);
   line("tax rates for sales", rates.map((t) => `${short(t.Name)} ${Number(t.EffectiveRate)}% [${t.TaxType}]`).join("; "));
-  // One-part rates only: a combined rate (GST + RST) may round each part, which would blur E13's answer.
-  const single = rates.filter((t) => Number(t.EffectiveRate) > 0 && (t.TaxComponents ?? []).length <= 1);
-  const taxed = single.find((t) => Number(t.EffectiveRate) === 18) ?? single.find((t) => t.TaxType === "OUTPUT") ?? single[0];
+  // Fewest parts first: a combined rate (state + city, CGST + SGST) may round each part. E13 prints the parts.
+  const parts = (t) => (t.TaxComponents ?? []).length;
+  const above = rates.filter((t) => Number(t.EffectiveRate) > 0).sort((a, b) => parts(a) - parts(b) || (b.TaxType === "OUTPUT") - (a.TaxType === "OUTPUT"));
+  const taxed = above.find((t) => Number(t.EffectiveRate) === 18) ?? above[0];
   const zero = rates.find((t) => Number(t.EffectiveRate) === 0);
   return { base: org.BaseCurrency, currencies, account: account.Code, taxed, zero };
 }
@@ -105,6 +107,30 @@ async function create(body, idem) {
   return { status: r.status, id, inv: i, why: why(r, "Invoices") };
 }
 const told = (r) => `Xero ${r.status}, ${r.id ? `InvoiceID ${r.id} (${r.inv.Status}, total ${r.inv.Total})` : "nothing created"}${r.why ? `: ${r.why}` : ""}`;
+
+async function e13(s, contactId) {
+  console.log("\nE13: tax rounding");
+  const rate = Number(s.taxed?.EffectiveRate ?? 0), p = rate > 0 ? roundingLines(rate) : null;
+  if (!p) { line("skipped", "no sales tax rate above 0% that rounds differently"); return "NOT RUN"; }
+  line("tax rate", `${short(s.taxed.Name)} ${rate}%, parts: ${(s.taxed.TaxComponents ?? []).map((c) => `${short(c.Name)} ${c.Rate}%${c.IsCompound ? " compound" : ""}`).join(" + ") || "one"}`);
+  line("lines", `3 x ${money(p.price)}${rate === 18 ? "" : " (this organisation has no 18% sales rate)"}`);
+  const r = await create(draftBody(s, NUMBERS.e13, contactId, s.base, [p.price, p.price, p.price], s.taxed), newKey("e13")); line("request", told(r));
+  if (!r.id) return "FAIL: not created";
+  const t = cents(r.inv.Total);
+  line("Xero's tax", `per line ${(r.inv.LineItems ?? []).map((l) => l.TaxAmount).join(", ")}; in all ${r.inv.TotalTax}`);
+  line("totals", `NoChase ${money(p.once)}, rounded per line ${money(p.perLine)}, Xero ${money(t)}`);
+  return t === p.once ? "ANSWER: same total as NoChase" : t === p.perLine ? `ANSWER: Xero rounds per line, ${money(Math.abs(t - p.once))} apart` : "ANSWER: another total, tell Claude";
+}
+
+/** Only E13, with the contact "run" made: one more draft. */
+async function only13() {
+  const s = await setup();
+  const [c, i] = [await contacts(), await drafts()];
+  if (c.length !== 1) stop(`Expected the one test contact from "run", found ${c.length}. Nothing was sent.`);
+  if (i.some((x) => x.InvoiceNumber === NUMBERS.e13)) stop(`${NUMBERS.e13} already exists. Nothing was sent.`);
+  const v = await e13(s, c[0].ContactID);
+  console.log("\nResult"); line("E13", v);
+}
 
 async function run() {
   const s = await setup();
@@ -140,18 +166,7 @@ async function run() {
   line("invoices with the number", n11);
   verdicts.E11 = n11 === 1 ? (d.id === a.id ? "NOTE: Xero changed the existing invoice instead of refusing" : "ANSWER: refused, still one invoice") : `ANSWER: accepted, now ${n11} invoices with one number`;
 
-  console.log("\nE13: tax rounding");
-  const p = s.taxed ? roundingLines(Number(s.taxed.EffectiveRate)) : null;
-  if (!p) { line("skipped", "no sales tax rate above 0% that rounds differently"); verdicts.E13 = "NOT RUN"; }
-  else {
-    line("lines", `3 x ${money(p.price)} at ${Number(s.taxed.EffectiveRate)}%${Number(s.taxed.EffectiveRate) === 18 ? "" : " (this organisation has no 18% sales rate)"}`);
-    const r = await create(draftBody(s, NUMBERS.e13, contactId, s.base, [p.price, p.price, p.price], s.taxed), newKey("e13")); line("request", told(r));
-    if (r.id) {
-      const t = cents(r.inv.Total);
-      line("totals", `NoChase ${money(p.once)}, Xero ${money(t)}`);
-      verdicts.E13 = t === p.once ? "ANSWER: same total as NoChase" : t === p.perLine ? `ANSWER: Xero rounds per line, ${money(Math.abs(t - p.once))} apart` : "ANSWER: another total, tell Claude";
-    } else verdicts.E13 = "FAIL: not created";
-  }
+  verdicts.E13 = await e13(s, contactId);
 
   console.log("\nE14: a currency the organisation doesn't have");
   const missing = ["KWD", "ISK", "XOF", "PYG"].find((x) => !s.currencies.includes(x));
@@ -188,9 +203,9 @@ async function check() {
   line("test invoices", (await drafts()).length);
 }
 
-const modes = { check, run, cleanup };
+const modes = { check, run, e13: only13, cleanup };
 if (!Object.hasOwn(modes, mode ?? "") || !cid || !uid || !tenant) {
-  console.error("Usage: node scripts/m14-invoice-evidence.mjs check|run|cleanup <connected_account_id> <user_id> <xero_tenant_id>");
+  console.error("Usage: node scripts/m14-invoice-evidence.mjs check|run|e13|cleanup <connected_account_id> <user_id> <xero_tenant_id>");
   process.exitCode = 2;
 } else if (!key) {
   console.error("Set COMPOSIO_API_KEY in this terminal first (it is never printed).");

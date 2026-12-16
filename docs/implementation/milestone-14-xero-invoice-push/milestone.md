@@ -195,7 +195,20 @@ Every prepare, approve, send, link, block and cancel is written to the audit log
 | E14 | A currency the organisation lacks: what Xero answers |
 | E15 | The new scopes: an invoice and a contact can be created; nothing else is newly allowed |
 
-**How they run (started 2026-12-16, Nasreen: "Yes, start M14"):** `scripts/m14-invoice-evidence.mjs`, modes `check` (read only), `run` and `cleanup`. Demo Company only; drafts only, never approved or emailed. `run` creates 1 contact and up to 4 drafts, with Nasreen's yes first; `cleanup` deletes the drafts and archives the contact (Xero can't delete contacts). Tried against a stand-in; `check` passed on the Demo Company at 11:24 UTC on 2026-12-16 with a new sign-in that has `accounting.invoices` and `accounting.contacts` (base and only currency USD; no 18% sales rate, so E13 uses 8.25%). **`run` not yet done.**
+**How they run (started 2026-12-16, Nasreen: "Yes, start M14"):** `scripts/m14-invoice-evidence.mjs`, modes `check` (read only), `run` and `cleanup`. Demo Company only; drafts only, never approved or emailed. `run` creates 1 contact and up to 4 drafts, with Nasreen's yes first; `cleanup` deletes the drafts and archives the contact (Xero can't delete contacts). Tried against a stand-in; `check` passed on the Demo Company at 11:24 UTC on 2026-12-16 with a new sign-in that has `accounting.invoices` and `accounting.contacts` (base and only currency USD; no 18% sales rate, so E13 uses 8.25%). **`run` done at 11:26 UTC: results below.**
+
+**Results, Demo Company, 2026-12-16 11:26 UTC (run by Nasreen)**
+
+| # | Xero's answer | What the build must do |
+|---|---|---|
+| E10 | **PASS.** Same key twice: 200 both times, same InvoiceID, one invoice | Reuse the stored key on every retry |
+| E11 | **Refused:** "Invoice # must be unique." Still one invoice | Show a clear message; link to the existing invoice only after the checks in this plan, never blindly |
+| E12 | **Refused:** "The contact name must be unique across all active contacts." Still one contact | Look the contact up first; on this answer, look again instead of failing |
+| E13 | **Not run:** the script took one-part tax rates only, and found none (script error, fixed). Run it with mode `e13` | Open |
+| E14 | **Refused:** "Organisation is not subscribed to currency KWD" | Check `/Currencies` before preparing |
+| E15 | **PASS.** Invoice and contact created; BankTransactions and ManualJournals refused (401) | Keep the scopes as they are |
+
+**Important for the writer:** E11, E12 and E14 were refused with **HTTP 200**, with the reason in `ValidationErrors` (E12 also returned an all-zero id). A 200 alone never means "created": require a real, non-zero id and no validation errors. (`SummarizeErrors=false` was on.)
 
 ### Live tests
 - **M14-L01, Demo Company, TEST project:**
