@@ -154,7 +154,7 @@ export function Dashboard() {
       .catch((e) => { if (t === ticket.current) fail("recent")(e); });
   }, [fail]);
   const loadToday = useCallback(() => {
-    for (const k of ["outstanding", "needs", "priority", "activity", "drafts", "responses"]) clear(k);
+    for (const k of ["outstanding", "needs", "priority", "activity", "drafts", "responses", "wa"]) clear(k);
     api<Outstanding>("/dashboard/outstanding").then(setData).catch(fail("outstanding"));
     // A failure must never read as "nothing to do" (audit V3-04).
     api<NeedsYou>("/needs-you-today").then(setNeeds).catch(fail("needs"));
@@ -166,7 +166,7 @@ export function Dashboard() {
     api<{ tasks: unknown[] }>("/tasks").then((r) => setTasks(Array.isArray(r?.tasks) ? r.tasks.length : 0)).catch(() => setTasks(null));
     // new client emails: Admins and Members only, and only with a mailbox connected (an error just means none to show)
     if (canRemind) api<{ emails: NewEmail[] }>("/mail/new").then((r) => setMail(Array.isArray(r?.emails) ? r.emails : [])).catch(() => setMail([]));
-    api<{ items: WaItem[] }>("/whatsapp/items").then((r) => setWa(Array.isArray(r?.items) ? r.items.filter((i) => i.status === "pending" || i.pause_active) : [])).catch(() => setWa([]));
+    api<{ items: WaItem[] }>("/whatsapp/items").then((r) => setWa(Array.isArray(r?.items) ? r.items.filter((i) => i.status === "pending" || i.pause_active) : [])).catch(fail("wa"));
   }, [fail, canRemind]);
   useEffect(loadToday, [loadToday]);
   useEffect(() => loadRange(range), [loadRange, range]);
@@ -487,6 +487,7 @@ export function Dashboard() {
               )
           ) : shownTile === "replies" ? (
             <>
+              {errors.wa ? <div className="mt-2"><ErrorState message={`Couldn't load WhatsApp replies: ${errors.wa}`} onRetry={loadToday} /></div> : null}
               {canRemind && wa?.length ? (
                 <>
                   <h3 className="text-[11px] font-semibold uppercase tracking-wide text-dim">WhatsApp replies for you to review</h3>

@@ -9,7 +9,7 @@ import { AUTO_REPLY_CAP_PER_NUMBER, autoReplyLimit } from "../src/whatsapp-flow.
 
 vi.setConfig({ testTimeout: 240_000, hookTimeout: 240_000 });
 
-const CLIENTS = ["Rshared", "Rone", "Rafter", "Rexpire", "Rcap", "Rreserve", "Rfail", "Rearly", "Rdates", "Rreplace", "Rtwin"];
+const CLIENTS = ["Rshared", "Rone", "Rafter", "Rexpire", "Rcap", "Rreserve", "Rfail", "Rearly", "Rdates", "Rreplace", "Rtwin", "Rsim", "Rmoved"];
 let h: Harness;
 let sharedContactB = "";
 const B_REMINDER: { id: string } = { id: "" };
@@ -101,13 +101,21 @@ describe("D83: one phone, two businesses", () => {
   it("a tap still goes to its own business; then the typed answer follows the one open question", async () => {
     await h.ok(h.hook(h.tapMsg(h.phoneOf("Rshared"), "pay", reminderA, "I will pay")));
     expect(await h.lastItem("Rshared")).toMatchObject({ kind: "promise", status: "collecting" });
-    await h.ok(h.hook(h.textMsg(h.phoneOf("Rshared"), plus(h.today, 5))));
+    const answer = h.textMsg(h.phoneOf("Rshared"), plus(h.today, 5));
+    await h.ok(h.hook(answer));
     expect(await h.lastItem("Rshared")).toMatchObject({ kind: "promise", status: "pending", proposed_date: plus(h.today, 5) });
+    // RV-1: Meta repeats the same message. The question is closed by now, so routing would call it ambiguous: it must not be held for another business.
+    const before = (await held(h.phoneOf("Rshared"))).length;
+    await h.ok(h.hook(answer));
+    expect(await held(h.phoneOf("Rshared"))).toHaveLength(before);
   });
 
   it("STOP closes the number in BOTH businesses at once, with one confirmation; email is untouched; waiting reminders are withdrawn", async () => {
     const acks = () => h.fakeWa.sent.filter((m: J) => m.to === h.phoneOf("Rshared") && /will not receive any more/.test(m.body ?? "")).length;
+    // RV-2: a business that can't send must not use up the one confirmation
+    await h.owner.query("update businesses set sending_enabled = (id = $2) where id in ($1, $2)", [h.biz, h.otherBiz]);
     await h.ok(h.hook(h.textMsg(h.phoneOf("Rshared"), "stop")));
+    await h.owner.query("update businesses set sending_enabled = true where id = $1", [h.biz]);
     for (const id of [await h.contactOf("Rshared"), sharedContactB]) {
       const c = await contact(id);
       expect(c.out).toBeTruthy();
@@ -178,6 +186,43 @@ describe("D84: a tap that gets no question is never hidden", () => {
     const q = await h.lastItem("Rreplace");
     await h.ok(h.hook(h.tapMsg(h.phoneOf("Rreplace"), "pay", id, "I will pay")));
     expect((await visible()).find((x) => x.id === q.id)).toMatchObject({ status: "pending", pause_active: true });
+  });
+});
+
+describe("independent review, 2026-12-16", () => {
+  it("RV-3: repeating STOP is confirmed once a day, so it can't use up the shared limit", async () => {
+    const n = h.fakeWa.sent.length;
+    await h.ok(h.hook(h.textMsg(h.phoneOf("Rshared"), "STOP")));
+    await h.ok(h.hook(h.textMsg(h.phoneOf("Rafter"), "stop")));
+    expect(h.fakeWa.sent.length).toBe(n);
+    expect((await h.outbound("Rafter")).at(-1)).toMatchObject({ kind: "stop_ack", result: "skipped", skipped_reason: "This number's STOP was already confirmed today" });
+  });
+
+  it("RV-4: STOP is recorded on every contact with the number, also when the client we wrote to no longer has it", async () => {
+    const first = await h.enroll("Rmoved");
+    await h.sendReminder("Rmoved");
+    await h.owner.query("update contacts set phone_e164 = null where id = $1", [first]);
+    const other = (await h.owner.query(
+      `insert into contacts (business_id, customer_id, name, email, is_billing, phone_e164, whatsapp_opt_in_at, whatsapp_opt_in_source, whatsapp_opt_in_wording)
+       values ($1, $2, 'Moved', 'moved@twin.m13r.example.com', false, $3, now(), 'form', 'I agree') returning id`, [h.biz, await h.cid("Rtwin"), h.phoneOf("Rmoved")])).rows[0].id as string;
+    await h.ok(h.hook(h.textMsg(h.phoneOf("Rmoved"), "STOP")));
+    expect(await contact(other)).toMatchObject({ source: "customer_stop" });
+    expect((await h.owner.query("select 1 from whatsapp_reply_items where from_phone = $1 and detail like '%no contact has this number%'", [h.phoneOf("Rmoved")])).rowCount).toBe(0);
+  });
+
+  it("RV-5: a STOP pressed in the simulator can be undone by a new opt-in; a real STOP after it can't", async () => {
+    const id = await h.enroll("Rsim");
+    const optIn = () => h.call(h.member, "PATCH", `/contacts/${id}/whatsapp`, { action: "opt_in", source: "form", wording: "I agree again" });
+    await h.owner.query("update businesses set whatsapp_simulation = true where id = $1", [h.biz]);
+    const s = await h.call(h.member, "POST", "/whatsapp/simulator/messages", { contact_id: id, text: "STOP" });
+    await h.owner.query("update businesses set whatsapp_simulation = false where id = $1", [h.biz]);
+    expect(s.statusCode, s.body).toBe(200);
+    expect((await contact(id)).out).toBeTruthy();
+    expect((await optIn()).statusCode).toBe(200);
+    expect((await contact(id)).out).toBeNull();
+    await h.ok(h.hook(h.textMsg(h.phoneOf("Rsim"), "STOP")));
+    expect((await contact(id)).out).toBeTruthy();
+    expect((await optIn()).statusCode).toBe(409);
   });
 });
 

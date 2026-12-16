@@ -140,7 +140,7 @@ interface ClientDetailData {
   client: { id: string; name: string; address?: string | null };
   today: string;
   contacts: Array<{ id: string; name: string | null; email: string | null; phone_e164: string | null; is_billing: boolean; opted_out: boolean; opted_out_at: string | null; opted_out_reason: string | null;
-    preferred_channel?: string; whatsapp_opt_in_at?: string | null; whatsapp_opt_in_source?: string | null; whatsapp_opt_in_wording?: string | null; whatsapp_opted_out_at?: string | null; whatsapp_opted_out_source?: string | null }>;
+    preferred_channel?: string; whatsapp_opt_in_at?: string | null; whatsapp_opt_in_source?: string | null; whatsapp_opt_in_wording?: string | null; whatsapp_opted_out_at?: string | null; whatsapp_opted_out_source?: string | null; whatsapp_opt_out_simulated?: boolean }>;
   owed: Array<Owed & { max_days_late: number }>;
   invoices: ClientInvoice[];
   reminders: Array<{ id: string; status: string; channel: string; subject: string; recipient: string; created_at: string; sent_at: string | null; block_reason: string | null; invoice_numbers: string[]; last_result: string | null }>;

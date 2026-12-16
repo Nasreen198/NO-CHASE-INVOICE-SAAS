@@ -77,7 +77,7 @@ function ItemCard({ item, canWrite, onDone }: { item: WaItem; canWrite: boolean;
   const [date, setDate] = useState(item.proposed_date ?? "");
   const [note, setNote] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
-  const [choices, setChoices] = useState<Array<{ id: string; number: string }> | null>(null);
+  const [choices, setChoices] = useState<Array<{ id: string; number: string }> | "failed" | null>(null);
   const { busy, error, run } = useAction(item, () => { onDone(); refreshAll(); });
   const pending = item.status === "pending";
   const needsInvoices = pending && (item.kind === "promise" || item.kind === "more_time") && !item.invoices.length;
@@ -85,7 +85,7 @@ function ItemCard({ item, canWrite, onDone }: { item: WaItem; canWrite: boolean;
     if (!needsInvoices) return;
     api<{ invoices: Array<{ id: string; invoice_number: string; lifecycle: string }> }>(`/clients/${encodeURIComponent(item.customer_id)}`)
       .then((c) => setChoices(c.invoices.filter((i) => i.lifecycle === "open").map((i) => ({ id: i.id, number: i.invoice_number }))))
-      .catch(() => setChoices([]));
+      .catch(() => setChoices("failed"));
   }, [needsInvoices, item.customer_id]);
   const who = item.customer_name;
   const first = item.invoices[0];
@@ -137,7 +137,7 @@ function ItemCard({ item, canWrite, onDone }: { item: WaItem; canWrite: boolean;
           {needsInvoices ? (
             <fieldset className="grid gap-1">
               <legend className="text-[12px] font-semibold">Which invoice(s) is this about?</legend>
-              {choices === null ? <span className="text-[12px] text-muted">Loading invoices…</span> : choices.length === 0 ? <span className="text-[12px] text-muted">This client has no open invoices.</span> : choices.map((c) => (
+              {choices === null ? <span className="text-[12px] text-muted">Loading invoices…</span> : choices === "failed" ? <span className="text-[12px] text-accent2">Couldn't load this client's invoices. Refresh the page to try again.</span> : choices.length === 0 ? <span className="text-[12px] text-muted">This client has no open invoices.</span> : choices.map((c) => (
                 <label key={c.id} className="flex items-center gap-2 text-[12.5px]">
                   <input type="checkbox" className="h-4 w-4 accent-accent" checked={picked.includes(c.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, c.id] : picked.filter((x) => x !== c.id))} />
                   {c.number}
@@ -232,6 +232,8 @@ export interface WaContact {
   id: string; phone_e164: string | null; is_billing: boolean; preferred_channel?: string;
   whatsapp_opt_in_at?: string | null; whatsapp_opt_in_source?: string | null; whatsapp_opt_in_wording?: string | null;
   whatsapp_opted_out_at?: string | null; whatsapp_opted_out_source?: string | null;
+  /** the STOP was pressed on the simulator's phone, not sent by the client */
+  whatsapp_opt_out_simulated?: boolean;
 }
 const SOURCES: Array<[string, string]> = [["form", "A form or sign-up"], ["email", "An email"], ["verbal_noted", "Said on a call (noted)"], ["other", "Something else"]];
 
@@ -251,7 +253,7 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
   const optedIn = !!c.whatsapp_opt_in_at;
   const via = c.preferred_channel === "whatsapp" ? "whatsapp" : "email";
   const status: ReactNode = out
-    ? <><Pill tone="warn">WhatsApp off</Pill> <span className="text-[12px] text-muted">{c.whatsapp_opted_out_source === "customer_stop" ? "The client sent STOP" : "Withdrawn by your team"} on {day(c.whatsapp_opted_out_at ?? null)}. Email is separate and is not affected.</span></>
+    ? <><Pill tone="warn">WhatsApp off</Pill> <span className="text-[12px] text-muted">{c.whatsapp_opt_out_simulated ? "STOP was pressed in the simulator" : c.whatsapp_opted_out_source === "customer_stop" ? "The client sent STOP" : "Withdrawn by your team"} on {day(c.whatsapp_opted_out_at ?? null)}. {c.whatsapp_opt_out_simulated ? "Record an opt-in to use WhatsApp again." : "Email is separate and is not affected."}</span></>
     : optedIn
       ? <><Pill tone="ok">Agreed to WhatsApp</Pill> <span className="text-[12px] text-muted">{day(c.whatsapp_opt_in_at ?? null)}{c.whatsapp_opt_in_source ? ` · ${SOURCES.find(([k]) => k === c.whatsapp_opt_in_source)?.[1] ?? c.whatsapp_opt_in_source}` : ""}</span></>
       : <><Pill>No WhatsApp opt-in recorded</Pill> <span className="text-[12px] text-muted">WhatsApp reminders need the client's agreement first.</span></>;
@@ -277,7 +279,7 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
           <Button variant="ghost" className="px-2.5 py-1 text-xs" disabled={busy} onClick={() => void send({ action: "withdraw" })}>Withdraw WhatsApp</Button>
         </div>
       ) : null}
-      {!optedIn && !out && canWrite && c.phone_e164 ? (
+      {((!optedIn && !out) || c.whatsapp_opt_out_simulated) && canWrite && c.phone_e164 ? (
         form ? (
           <form onSubmit={submit} className="grid max-w-md gap-2 rounded-lg bg-card p-2.5">
             <Field label="Where did they agree?" htmlFor={`oi-s-${c.id}`}>
@@ -310,7 +312,9 @@ interface WaStatus {
 /** Shown wherever a person could mistake a simulated message for a real one. Nothing is shown when the mode is off. */
 export function SimulationNotice() {
   const [on, setOn] = useState(false);
-  useEffect(() => { api<WaStatus>("/whatsapp/status").then((s) => setOn(s?.simulation === true)).catch(() => setOn(false)); }, []);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { api<WaStatus>("/whatsapp/status").then((s) => setOn(s?.simulation === true)).catch(() => setFailed(true)); }, []);
+  if (failed) return <p role="status" className="text-[12px] text-muted">Couldn't check whether WhatsApp simulation is on.</p>;
   if (!on) return null;
   return (
     <p role="status" className="rounded-xl bg-warn/10 px-3 py-2 text-[12.5px] text-warn">

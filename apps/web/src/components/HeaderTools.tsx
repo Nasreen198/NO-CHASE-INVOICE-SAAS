@@ -221,14 +221,14 @@ export function Notifications() {
       .catch((): FailedSync | null => null);
     // payment data out of date (was the menu's "Update" badge): Admins and the Accounts team can import or confirm
     const p = canMail ? api<{ payments_stale?: boolean }>("/nav-counts").then((r) => Boolean(r?.payments_stale)).catch(() => false) : Promise.resolve(false);
-    // M13: WhatsApp replies waiting for a person (an error here just means there are none to show)
-    const w = api<{ items: WaBell[] }>("/whatsapp/items").then((r) => (Array.isArray(r?.items) ? r.items.filter((i) => i.status === "pending" || i.pause_active) : [])).catch((): WaBell[] => []);
+    // M13: WhatsApp replies waiting for a person (on an error the last list stays, and the bell says some of it couldn't load)
+    const w = api<{ items: WaBell[] }>("/whatsapp/items").then((r) => (Array.isArray(r?.items) ? r.items.filter((i) => i.status === "pending" || i.pause_active) : []));
     void Promise.allSettled([t, d, m, y, p, w]).then(([tr, dr, mr, yr, pr, wr]) => {
       const todoNow = tr.status === "fulfilled" ? tr.value : null;
       const draftsNow = dr.status === "fulfilled" ? dr.value : null;
       if (todoNow) setTodo(todoNow);
       if (draftsNow) setDrafts(draftsNow);
-      if (!todoNow || !draftsNow) setFailed(true);
+      if (!todoNow || !draftsNow || wr.status === "rejected") setFailed(true);
       const mailNow = mr.status === "fulfilled" ? mr.value : null;
       if (mailNow) setMail(mailNow);
       const waNow = wr.status === "fulfilled" ? wr.value : null;

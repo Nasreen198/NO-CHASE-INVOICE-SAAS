@@ -65,17 +65,20 @@ describe("E1. duplicate, delayed and malformed events are handled safely", () =>
     expect((await h.owner.query("select count(*)::int n from whatsapp_messages where from_phone = $1", [stranger])).rows[0].n).toBe(0);
   });
 
-  it("a delayed event is placed by when it happened: the window is closed, so the question waits; the client's next message carries on", async () => {
+  it("a delayed event is placed by when it happened: the window is closed, so no question goes out and a person sees the tap at once (D84); the client's next message is shown too", async () => {
     await h.enroll("Edelay");
     const { id } = await h.sendReminder("Edelay");
     const threeDaysAgo = String(Math.floor(Date.now() / 1000) - 3 * 86_400);
     await h.ok(h.hook(h.tapMsg(h.phoneOf("Edelay"), "pay", id, "I will pay", threeDaysAgo)));
-    expect(await h.lastItem("Edelay")).toMatchObject({ kind: "promise", status: "collecting" });
+    const tap = await h.lastItem("Edelay");
+    expect(tap).toMatchObject({ kind: "promise", status: "pending", proposed_date: null });
+    expect(tap.detail).toMatch(/Contact the client yourself/);
     const out = await h.outbound("Edelay");
     expect(out[out.length - 1]).toMatchObject({ kind: "ask_details", result: "skipped", skipped_reason: "The 24-hour window is closed" });
-    // the client writes now: the window opens and the conversation continues
-    await h.ok(h.hook(h.textMsg(h.phoneOf("Edelay"), words(plus(h.today, 9)))));
-    expect(await h.lastItem("Edelay")).toMatchObject({ status: "pending", proposed_date: plus(h.today, 9) });
+    // the client writes now: no question was asked, so the words are shown to a person and no promise is made from them
+    const said = words(plus(h.today, 9));
+    await h.ok(h.hook(h.textMsg(h.phoneOf("Edelay"), said)));
+    expect(await h.lastItem("Edelay")).toMatchObject({ kind: "other", status: "pending", detail: said });
   });
 
   it("an answer that arrives with no open question is a note for a person, not a guess", async () => {

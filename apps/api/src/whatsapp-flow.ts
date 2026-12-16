@@ -66,10 +66,12 @@ const TAP_LABEL: Record<string, string> = { promise: "I will pay", more_time: "N
 async function queueReply(tx: Tx, r: Routed, wa: WhatsAppConfig, dailyLimit: number, phone: string, key: string, kind: string,
   itemId: string | null, message: OutgoingWhatsApp): Promise<Outgoing | null> {
   const provider = wa.provider?.name ?? "fake";
+  // One STOP can reach several businesses, and one confirmation goes out: a business that can't send it must not take the shared key.
+  const skipKey = kind === "stop_ack" ? `${key}:${r.business_id}` : key;
   const skip = async (reason: string) => {
     await tx.query(
       `insert into public.whatsapp_outbound (business_id, to_phone, item_id, kind, provider, idempotency_key, result, skipped_reason)
-       values ($1, $2, $3, $4, $5, $6, 'skipped', $7) on conflict (idempotency_key) do nothing`, [r.business_id, phone, itemId, kind, provider, key, reason]);
+       values ($1, $2, $3, $4, $5, $6, 'skipped', $7) on conflict (idempotency_key) do nothing`, [r.business_id, phone, itemId, kind, provider, skipKey, reason]);
     return null;
   };
   // A contact who has switched WhatsApp off (their own STOP, or a person withdrew it) gets no automatic reply to a later tap or message (V13-06).
@@ -96,6 +98,10 @@ async function queueReply(tx: Tx, r: Routed, wa: WhatsAppConfig, dailyLimit: num
   await tx.query("select pg_advisory_xact_lock(hashtext('nochase_email_daily_limit'))"); // the same lock as reminders: one counter
   const { rows: q } = await tx.query<{ n: number }>("select private.messages_sent_today() as n");
   if (!sim && q[0]!.n >= dailyLimit) return skip("The daily limit is reached"); // simulated messages are not counted either
+  if (!sim && kind === "stop_ack") {
+    const { rows: c } = await tx.query<{ done: boolean }>("select private.whatsapp_stop_confirmed_today($1, $2) as done", [phone, key]);
+    if (c[0]?.done) return skip("This number's STOP was already confirmed today");
+  }
   if (!sim && kind !== "stop_ack") {
     if (q[0]!.n >= autoReplyLimit(dailyLimit)) return skip("The rest of today's limit is kept for reminders");
     const { rows: c } = await tx.query<{ n: number }>("select private.whatsapp_auto_replies_today($1) as n", [phone]);
@@ -133,10 +139,14 @@ export interface FlowEnv { db: Db; wa: WhatsAppConfig; dailyLimit: () => number 
 
 export async function handleInbound(env: FlowEnv, msg: WaMessage): Promise<{ result: string }> {
   const decoded = msg.type === "tap" ? decodeAction(msg.payload) : null;
-  const found = await withTransaction(env.db, null, async (q) =>
-    (await q.query<{ r: (Routed & HeldRoute) | null }>("select private.whatsapp_route($1, $2::uuid) as r", [msg.phone, decoded?.reminderId ?? null])).rows[0]?.r ?? null);
+  const { found, seen } = await withTransaction(env.db, null, async (q) =>
+    (await q.query<{ found: (Routed & HeldRoute) | null; seen: boolean }>(
+      "select private.whatsapp_route($1, $2::uuid) as found, private.whatsapp_message_seen($3) as seen", [msg.phone, decoded?.reminderId ?? null, msg.id])).rows[0]!);
   const routed = found && !found.ambiguous ? found : null;
+  // STOP first, also when repeated: a business whose step failed the first time still has to record it.
   if (isStopKeyword(msg.type === "text" ? msg.text : null) || decoded?.action === "stop") return stopEverywhere(env, routed, msg, decoded);
+  // A repeated webhook: a business already has this message. Routing again could show its words to another business.
+  if (seen) return { result: "duplicate" };
   // D83: more than one business could be meant. It is never guessed: the message waits where no business can read it. The client gets
   // no automatic answer, because the wording of that answer is still waiting for Razeen's approval.
   if (found?.ambiguous) {
@@ -426,19 +436,20 @@ async function stopWhatsApp(tx: Tx, mm: Membership, user: { id: string }, r: Rou
   // 1. The client's WhatsApp opt-out, with its evidence (when, and which message). Email is left alone.
   //    Every contact of this business with the number (D83); a simulated STOP concerns only the contact on the on-screen phone.
   const customers = new Set([r.customer_id]);
-  if (r.contact_id) {
+  {
     const { rows } = await tx.query<{ id: string; customer_id: string }>(
       `update public.contacts set whatsapp_opted_out_at = now(), whatsapp_opted_out_source = 'customer_stop', whatsapp_opt_out_message_id = $2,
               preferred_channel = 'email'
-        where business_id = $3 and (id = $1 or ($4::boolean = false and phone_e164 = $5)) and whatsapp_opted_out_at is null returning id, customer_id`,
+        where business_id = $3 and (id = $1 or ($4::boolean = false and phone_e164 = $5))
+          and (whatsapp_opted_out_at is null or ($4::boolean = false and whatsapp_opt_out_message_id like 'sim.%')) returning id, customer_id`,
       [r.contact_id, msg.id, r.business_id, sim, msg.phone]);
     for (const c of rows) {
       customers.add(c.customer_id);
       await writeAudit(tx, { businessId: r.business_id, actor: r.actor, entity: "contact", entityId: c.id, action: "whatsapp_opted_out",
         after: { source: "customer_stop", message_id: msg.id, customer_id: c.customer_id, via: "whatsapp" } });
     }
-  } else {
-    await newItem(tx, r, msg, "other", "pending", [], "The client sent STOP, but no contact has this number. Check the contacts.");
+    const known = r.contact_id || rows.length || (await tx.query("select 1 from public.contacts where business_id = $1 and phone_e164 = $2 limit 1", [r.business_id, msg.phone])).rowCount;
+    if (!known) await newItem(tx, r, msg, "other", "pending", [], "The client sent STOP, but no contact has this number. Check the contacts.");
   }
   // 2. Open questions to this number end.
   await closeOpenQuestions(tx, r, msg.phone, sim, "The client sent STOP", "the client then sent STOP");

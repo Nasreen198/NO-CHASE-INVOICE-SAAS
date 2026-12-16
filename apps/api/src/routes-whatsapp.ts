@@ -164,9 +164,10 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       const b = readBody(req, { action: "string", source: "string", wording: "string", channel: "string" });
       const action = b.action;
       if (action !== "opt_in" && action !== "withdraw" && action !== "remind_by") throw bad("Action must be opt_in, withdraw or remind_by.", "action");
-      const { rows } = await tx.query<{ customer_id: string; phone_e164: string | null; preferred_channel: string; opted_in: boolean; opted_out: boolean; out_source: string | null }>(
+      const { rows } = await tx.query<{ customer_id: string; phone_e164: string | null; preferred_channel: string; opted_in: boolean; opted_out: boolean; out_source: string | null; sim_stop: boolean }>(
         `select customer_id, phone_e164, preferred_channel::text as preferred_channel, whatsapp_opt_in_at is not null as opted_in,
-                whatsapp_opted_out_at is not null as opted_out, whatsapp_opted_out_source as out_source
+                whatsapp_opted_out_at is not null as opted_out, whatsapp_opted_out_source as out_source,
+                coalesce(whatsapp_opt_out_message_id, '') like 'sim.%' as sim_stop
            from public.contacts where id = $1 and business_id = $2 for update`, [id, mm.businessId]);
       if (!rows[0]) await notFoundLogged(tx, "contact_business", id, mm.businessId, user.id);
       const c = rows[0]!;
@@ -174,7 +175,8 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       if (action === "opt_in") {
         if (!c.phone_e164) throw conflict("no_phone", "This contact has no phone number. Add one first.");
         const { rows: sp } = await tx.query<{ s: boolean }>("select private.whatsapp_phone_suppressed($1) as s", [c.phone_e164]);
-        if (c.opted_out || sp[0]?.s) throw conflict("opted_out", sp[0]?.s || c.out_source === "customer_stop"
+        // a STOP pressed in the simulator was a test: a new opt-in undoes it. A real STOP is never undone.
+        if ((c.opted_out && !c.sim_stop) || sp[0]?.s) throw conflict("opted_out", sp[0]?.s || c.out_source === "customer_stop"
           ? "This contact sent STOP on WhatsApp. WhatsApp can't be switched on again by a person."
           : "WhatsApp was withdrawn for this contact. A new opt-in needs the client's fresh agreement; ask an Admin.");
         const source = typeof b.source === "string" && (OPT_IN_SOURCES as readonly string[]).includes(b.source) ? b.source : null;
@@ -182,7 +184,8 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
         const wording = text(b.wording, "wording", 500);
         if (!wording || wording.length < 3) throw bad("Write what the client agreed to (the wording they saw or said).", "wording");
         await tx.query(
-          `update public.contacts set whatsapp_opt_in_at = coalesce(whatsapp_opt_in_at, now()), whatsapp_opt_in_source = $2, whatsapp_opt_in_wording = $3, whatsapp_opt_in_by = $4
+          `update public.contacts set whatsapp_opt_in_at = coalesce(whatsapp_opt_in_at, now()), whatsapp_opt_in_source = $2, whatsapp_opt_in_wording = $3, whatsapp_opt_in_by = $4,
+                  whatsapp_opted_out_at = null, whatsapp_opted_out_source = null, whatsapp_opt_out_message_id = null
             where id = $1`, [id, source, wording, user.id]);
         await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "contact", entityId: id, action: "whatsapp_opt_in_recorded",
           after: { source, wording: wording.slice(0, 200), customer_id: c.customer_id } });

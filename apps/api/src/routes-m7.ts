@@ -130,7 +130,7 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
       const { rows: contacts } = await tx.query(
         `select id, name, email, phone_e164, is_billing, opted_out, opted_out_at::text, opted_out_reason,
                 preferred_channel::text, whatsapp_opt_in_at::text, whatsapp_opted_out_at::text, whatsapp_opt_in_source, whatsapp_opt_in_wording,
-                whatsapp_opted_out_source
+                whatsapp_opted_out_source, coalesce(whatsapp_opt_out_message_id, '') like 'sim.%' as whatsapp_opt_out_simulated
            from public.contacts where business_id = $1 and customer_id = $2 order by is_billing desc, created_at`, [mm.businessId, id]);
       const { rows: inv } = await tx.query<{ id: string }>(
         `select i.id, i.invoice_number, i.currency::text as currency, i.currency_exponent, i.total_minor::text, b.balance_minor::text,
