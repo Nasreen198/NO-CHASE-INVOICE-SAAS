@@ -195,6 +195,8 @@ Every prepare, approve, send, link, block and cancel is written to the audit log
 | E14 | A currency the organisation lacks: what Xero answers |
 | E15 | The new scopes: an invoice and a contact can be created; nothing else is newly allowed |
 
+**How they run (started 2026-12-16, Nasreen: "Yes, start M14"):** `scripts/m14-invoice-evidence.mjs`, modes `check` (read only), `run` and `cleanup`. Demo Company only; drafts only, never approved or emailed. `run` creates 1 contact and up to 4 drafts, with Nasreen's yes first; `cleanup` deletes the drafts and archives the contact (Xero can't delete contacts). Tried against a stand-in; **not yet run on Xero**: it needs a new sign-in with `accounting.invoices` and `accounting.contacts`.
+
 ### Live tests
 - **M14-L01, Demo Company, TEST project:**
   1. Issue an invoice in NoChase and send it as a draft. It appears in Xero once, with the contact.
