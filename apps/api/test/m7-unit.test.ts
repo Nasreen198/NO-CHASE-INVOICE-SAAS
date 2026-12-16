@@ -131,4 +131,35 @@ describe("the request to OpenRouter (no real call)", () => {
       await expect(ai.complete("s", "u")).rejects.toThrow(/^AI service answered 401$/);
     } finally { globalThis.fetch = real; }
   });
+
+  it("tries the other free models: the whole list at once, then once more from the next one; the privacy rule is in both", async () => {
+    const { OpenRouterAi } = await import("../src/ai.js");
+    const real = globalThis.fetch;
+    const bodies: Array<Record<string, unknown>> = [];
+    const answers = (...statuses: number[]) => { bodies.length = 0; globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init!.body)));
+      const st = statuses[bodies.length - 1]!;
+      return st === 200 ? new Response(JSON.stringify({ model: "b:free", choices: [{ message: { content: "{}" } }] })) : new Response("secret text", { status: st });
+    }) as typeof fetch; };
+    try {
+      const ai = new OpenRouterAi("k", " a:free, b:free ,a:free,c:free", 5_000, 1);
+      answers(429, 200);
+      expect((await ai.complete("s", "u")).model).toBe("b:free");
+      expect(bodies.map((b) => b.models)).toEqual([["a:free", "b:free", "c:free"], ["b:free", "c:free", "a:free"]]);
+      for (const b of bodies) { expect(b.model).toBeUndefined(); expect(b.provider).toEqual({ data_collection: "deny" }); }
+      answers(502, 429);
+      await expect(ai.complete("s", "u")).rejects.toThrow(/^AI service answered 429$/);
+      expect(bodies).toHaveLength(2); // never a third request
+      answers(402, 200);
+      await expect(ai.complete("s", "u")).rejects.toThrow(/402/);
+      expect(bodies).toHaveLength(1); // a refused key or missing credit isn't tried again
+    } finally { globalThis.fetch = real; }
+  });
+
+  it("says whether the AI is busy or set up wrongly, and never shows the service's own text", async () => {
+    const { AiServiceError, aiFailureText } = await import("../src/ai.js");
+    expect(aiFailureText(new AiServiceError(429), "Do it yourself.")).toBe("The free AI service is busy right now. Try again in a minute. Do it yourself.");
+    expect(aiFailureText(new AiServiceError(401), "Do it yourself.")).toMatch(/code 401.*An Admin needs to check the AI settings\. Do it yourself\./);
+    expect(aiFailureText(new Error("secret"), "x")).not.toContain("secret");
+  });
 });
