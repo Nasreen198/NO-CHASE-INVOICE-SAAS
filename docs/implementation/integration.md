@@ -109,7 +109,7 @@ Replaces the Twilio and Kapso options (Twilio was not approved; **Kapso was drop
 |---|---|
 | Purpose | Reply category suggestion; wording suggestion |
 | Data sent | **Reply suggestion:** the reply after redaction (emails, phones, UPI/PAN/GSTIN/IBAN, long numbers and links removed; dates and normal amounts kept) plus FACTS = today's date and the client's open invoices (number, currency, balance), **no names or emails**. **Wording:** only the lines without facts. Every line with a name, number or email stays in NoChase as a placeholder (M7). Nothing is stored except a call count with model and token counts |
-| Auth | `OPENROUTER_API_KEY`; model name `OPENROUTER_MODEL` (a `:free` model) |
+| Auth | `OPENROUTER_API_KEY`; model name `OPENROUTER_MODEL` (up to three `:free` models, separated by commas, tried in order) |
 | Limits | Free models: 20 requests/min, 50/day **per account** (from PRD §11; not re-checked today) |
 | Controls | Per-business cap 10/day, global stop 45/day (D15); JSON schema output; validation by code |
 | Failure / fallback | 429/402/5xx/invalid JSON → "AI help isn't available", and the manual form works. No key or model set → "AI help isn't set up" (AI off) |

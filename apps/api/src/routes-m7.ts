@@ -10,7 +10,7 @@ import { notFoundLogged } from "./routes-m2.js";
 import { businessContext, evaluateInvoices, evaluationJson } from "./status.js";
 import { checkDraft } from "./reminders.js";
 import type { FactsSnapshot } from "./templates.js";
-import { lockLines, parseReword, parseSuggestion, redact, replyBlock, REWORD_SYSTEM, SUGGEST_SYSTEM, unlockLines, type AiAnswer, type AiConfig } from "./ai.js";
+import { aiFailureText, lockLines, parseReword, parseSuggestion, redact, replyBlock, REWORD_SYSTEM, SUGGEST_SYSTEM, unlockLines, type AiAnswer, type AiConfig } from "./ai.js";
 import { toDecimal } from "./money.js";
 
 type Role = "admin" | "member" | "viewer";
@@ -45,7 +45,7 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
   const { asUser, requireRole, ai } = h;
   const AI_WRITE = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } };
   const aiOff = () => new ApiError(503, "ai_off", "AI help isn't set up. Choose the details yourself; everything else works as usual.");
-  const aiDown = () => new ApiError(503, "ai_unavailable", "AI help isn't available right now. Choose the details yourself; everything else works as usual.");
+  const aiDown = (e: unknown, instead: string) => new ApiError(503, "ai_unavailable", aiFailureText(e, instead));
 
   /** Takes one AI slot for my business (FR-23, D15) in its own short transaction; the AI call happens outside it. */
   const takeSlot = async (req: FastifyRequest, kind: "reply_suggestion" | "wording") => {
@@ -200,9 +200,9 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
     let answer: AiAnswer;
     try {
       answer = await ai.provider.complete(SUGGEST_SYSTEM, replyBlock(safe, facts));
-    } catch {
+    } catch (e) {
       await markCall(req, callId, false);
-      throw aiDown();
+      throw aiDown(e, "Or choose the details yourself; everything else works as usual.");
     }
     const suggestion = parseSuggestion(answer.text, safe);
     await markCall(req, callId, suggestion.category !== null || suggestion.possible_opt_out, answer);
@@ -234,9 +234,9 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
     let answer: AiAnswer;
     try {
       answer = await ai.provider.complete(REWORD_SYSTEM, locked.text);
-    } catch {
+    } catch (e) {
       await markCall(req, callId, false);
-      throw aiDown();
+      throw aiDown(e, "Your wording stays as it is.");
     }
     const rewritten = parseReword(answer.text);
     const body = rewritten ? unlockLines(rewritten, locked) : null;
