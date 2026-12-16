@@ -8,7 +8,12 @@ import { api, ApiError, type ReplyCategory } from "../lib/api";
 export interface ReplySuggestion {
   category: ReplyCategory | null; possible_opt_out?: boolean; quote: string | null; promise_date: string | null; promise_amount: string | null;
   until: string | null; dispute_reason: string | null; summary: string | null;
+  /** gap report A7: false when the AI worked the date out (e.g. "next Monday") instead of reading it in the reply */
+  date_sure?: boolean;
 }
+
+/** A suggested date the reply didn't state exactly: the person must check it before saving. */
+export const dateToCheck = (s: ReplySuggestion | null) => Boolean(s && (s.promise_date || s.until) && !s.date_sure);
 
 /** AI messages that mean "do it by hand" are shown as information, not as an error. */
 const AI_INFO = new Set(["ai_off", "ai_limit", "ai_unavailable", "ai_changed_facts", "rate_limited"]);
@@ -38,7 +43,9 @@ export function AiReplySuggest({ onSuggest, customerId, initialText }: { onSugge
         // stopping reminders is final for this contact, so it is never chosen for the person
         ? { info: true, text: "The AI thinks the client asked to stop reminders. If that's right, choose \"Asked to stop reminders\" yourself." }
         : r.suggestion.category
-          ? { info: true, text: "Suggestion filled in below (it replaces earlier suggested details). Check it before saving." }
+          ? { info: true, text: dateToCheck(r.suggestion)
+            ? "Suggestion filled in below. The reply doesn't give an exact date, so the AI worked one out: check the date before saving."
+            : "Suggestion filled in below (it replaces earlier suggested details). Check it before saving." }
           : { info: true, text: "The AI wasn't sure. Choose the details yourself." });
     } catch (e) {
       setMsg(note(e, "AI help didn't work. Choose the details yourself."));

@@ -21,6 +21,49 @@ import { writeAudit } from "./audit.js";
 import { generateDraft, unansweredReminders } from "./reminders.js";
 import { businessContext, evaluateInvoices } from "./status.js";
 
+/**
+ * Gap report A8: an open promise is broken once today is past the promised date plus the grace days and the invoice still
+ * owes money. It is saved as broken (with an audit entry); the status still follows the date and the grace days as
+ * before (status "Broken promise", first in Priority), and raising the grace days opens it again (reopenPromisesForGrace). Nothing is sent: the next reminder is
+ * still a draft for a person to approve. A promise kept in time was already closed when the payment came in.
+ */
+export async function markBrokenPromises(tx: Tx, businessId: string, actor: string, today: string, graceDays: number): Promise<number> {
+  const { rows } = await tx.query<{ id: string; invoice_id: string; promised_date: string; invoice_number: string }>(
+    `update public.promises pr set status = 'broken', closed_at = now()
+       from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
+      where pr.invoice_id = i.id and pr.business_id = $1 and i.business_id = $1 and pr.status = 'open'
+        and i.lifecycle = 'open' and b.balance_minor > 0 and pr.promised_date + $2::int < $3::date
+      returning pr.id, pr.invoice_id, pr.promised_date::text, i.invoice_number`, [businessId, graceDays, today]);
+  for (const r of rows) {
+    await writeAudit(tx, { businessId, actor, entity: "promise", entityId: r.id, action: "promise_broken",
+      reason: `Not paid by ${r.promised_date} plus ${graceDays} grace day${graceDays === 1 ? "" : "s"}`,
+      after: { invoice_id: r.invoice_id, invoice_number: r.invoice_number, promised_date: r.promised_date } });
+  }
+  return rows.length;
+}
+
+/**
+ * More grace days (Settings → Promise grace) can put a saved broken promise back inside its grace period. It is then
+ * open again, so the saved status keeps matching the date rule. Only the newest promise of an invoice that still owes
+ * money, and only when no other promise is open. Fewer grace days need nothing here: the next daily check saves it.
+ */
+export async function reopenPromisesForGrace(tx: Tx, businessId: string, actor: string, graceDays: number): Promise<number> {
+  const { rows } = await tx.query<{ id: string; invoice_id: string }>(
+    `update public.promises pr set status = 'open', closed_at = null
+       from public.invoices i join public.invoice_balances b on b.invoice_id = i.id, public.businesses bz
+      where pr.invoice_id = i.id and pr.business_id = $1 and i.business_id = $1 and bz.id = $1 and pr.status = 'broken'
+        and i.lifecycle = 'open' and b.balance_minor > 0
+        and pr.promised_date + $2::int >= (now() at time zone bz.time_zone)::date
+        and pr.created_at = (select max(created_at) from public.promises q where q.invoice_id = pr.invoice_id)
+        and not exists (select 1 from public.promises q where q.invoice_id = pr.invoice_id and q.status = 'open')
+      returning pr.id, pr.invoice_id`, [businessId, graceDays]);
+  for (const r of rows) {
+    await writeAudit(tx, { businessId, actor, entity: "promise", entityId: r.id, action: "promise_reopened",
+      reason: `The promise grace changed to ${graceDays} day${graceDays === 1 ? "" : "s"}`, after: { invoice_id: r.invoice_id } });
+  }
+  return rows.length;
+}
+
 /** Escalation threshold when the business has none set (FR-19, AC-14). Admins change it in Settings ("Escalate after"). */
 export const ESCALATE_AFTER = 3;
 /** Clients per batch: about 0.6 s of CPU at ~60 ms per draft, well inside the Edge limit of 2 s. */
@@ -63,6 +106,8 @@ export async function runDaily(tx: Tx, businessId: string, actor: string, trigge
     runId = rows[0]!.id;
   }
 
+  // Gap report A8: promises past their date plus the grace days, on invoices still owing, are saved as broken (first batch only).
+  if (!cont) await markBrokenPromises(tx, businessId, actor, ctx.today, ctx.settings.graceDays);
   const ev = await evaluateInvoices(tx, businessId, null, ctx);
   const readyIds = [...ev.entries()].filter(([, e]) => e.chase.allowed).map(([id]) => id);
   // Nothing ready is most often stale payment data (G9), or nothing overdue past the grace days.

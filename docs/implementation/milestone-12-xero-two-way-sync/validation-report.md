@@ -272,6 +272,26 @@ These come after the audit. They don't change the Green-Gate status below, which
 
 Push is on for the TEST project only, for testing. No real organisation, and the demo project isn't touched.
 
+## Addendum, 2026-12-16: merge with `main` before the go-live
+
+- **Merged `main`** (gap fixes A1–A9, promises page) into this branch: 97c28a0. `main`'s `m12.test.ts` is now `m12-gap-fixes.test.ts`.
+- **Rule clash found by the tests:** gap fix A3 refused the very payments push needs. Nasreen decided: accepted in the payment form only while push is live (CHG-24). CSV stays refused. Tests added.
+- **Flaky push tests explained and fixed:** the deployed TEST server has had push on since 2026-12-14, and its worker (every minute, same queue) took the tests' own push jobs: 36 on 2026-12-15. The tests now queue their jobs an hour ahead; a full run then passed 36/36 with 0 jobs taken.
+- **The worker may have called Composio for those stand-in payments** with made-up connection ids. Composio's logs weren't checked.
+- **Two full runs on 2026-12-15 were not clean** (38 and 60 failures): database host not found, dropped connections and time-outs, plus the A3 clash. The 13 other failing files, run one at a time, gave 304 passed and 1 failed: M2-T11, importing 1,000 rows in 13.5 s against 10 s, from a slow connection.
+
+### Go-live, 2026-12-16 (push still off on demo)
+
+| Step | Result |
+|---|---|
+| Tests on the affected files | `m12.test.ts` 36/36; `m2`, `payments`, `m9`, `m11`, `m12-writer`, `edge-delete` passed; `m3` and `m12-gap-fixes` 51/51 on a rerun (12 failed first, when the computer appears to have slept: 90-second tests lasting up to 62 minutes). No single clean run of the whole API suite since the merge |
+| TEST server | Version 43, from 55e4389. Health ok, sign-in required, PUT allowed by CORS |
+| Demo database | Backed up (`backups/demo-2026-12-16T07-06-00`, link check passed), then `20261210000100` and `20261210000200` applied |
+| Demo server | Version 26, from 55e4389. Same checks passed, for `https://nochase.pages.dev` |
+| Web | PR #14 merged to `main` (ca96f8d; #13 was inside it). nochase.pages.dev serves the new build; sign-in page without console errors. Not yet checked signed in |
+| Push on demo | **Off:** `ACCOUNTING_PUSH_ENABLED` and `COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID` aren't set |
+| **Found: the live Xero sync has failed since 2026-12-11** | Composio answers 410: the connection to "Nochase" is EXPIRED (last good sync 2026-12-10 01:31 UTC). Not caused by this deploy. Nasreen has to reconnect before push can be set up. Follow-up: the database still says "connected" |
+
 ## Final Green-Gate Status
 🟡 **MILESTONE CONDITIONALLY VERIFIED.** Only non-blocking issues remain, and none of them affects the next milestone, because push stays switched off. Switching push on is a separate step. It needs M11-T11, M12-L01 and evidence E3–E6. D79 is approved by Razeen (2026-12-10).
 

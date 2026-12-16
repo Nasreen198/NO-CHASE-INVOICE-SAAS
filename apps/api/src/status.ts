@@ -57,9 +57,14 @@ export async function evaluateInvoices(tx: Tx, businessId: string, ids: string[]
     tx.query<{ id: string; invoice_id: string; type: HoldType; until_date: string | null; reason: string | null; created_on: string }>(
       `select id, invoice_id, type::text, until_date::text, reason, (created_at at time zone ${tz})::date::text as created_on
          from public.holds where business_id = $1 and released_at is null and invoice_id = any($2::uuid[]) order by created_at`, [businessId, invIds]),
-    tx.query<{ invoice_id: string; promised_date: string; amount_minor: string | null; created_on: string }>(
-      `select invoice_id, promised_date::text, amount_minor::text, (created_at at time zone ${tz})::date::text as created_on
-         from public.promises where business_id = $1 and status = 'open' and invoice_id = any($2::uuid[])`, [businessId, invIds]),
+    // the open promise, else the newest promise if it was saved as broken (gap report A8); kept or cancelled: none
+    tx.query<{ invoice_id: string; promised_date: string; amount_minor: string | null; created_on: string; status: string }>(
+      `select * from (
+         select distinct on (invoice_id) invoice_id, promised_date::text, amount_minor::text,
+                (created_at at time zone ${tz})::date::text as created_on, status::text
+           from public.promises where business_id = $1 and invoice_id = any($2::uuid[])
+          order by invoice_id, (status = 'open') desc, created_at desc) p
+        where p.status in ('open', 'broken')`, [businessId, invIds]),
     tx.query<{ customer_id: string; email: string | null; opted_out: boolean }>(
       `select customer_id, email, opted_out from public.contacts
         where business_id = $1 and is_billing and customer_id = any($2::uuid[])`, [businessId, custIds]),

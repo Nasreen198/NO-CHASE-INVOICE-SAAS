@@ -11,7 +11,7 @@ const ACTION: Record<string, string> = {
   created: "Created", updated: "Changed", imported: "Imported", updated_by_import: "Changed by an import",
   payments_confirmed_up_to_date: "Payments confirmed up to date", overpayment_reviewed: "Overpayment reviewed",
   hold_added: "Put on hold", hold_released: "Hold released", promise_recorded: "Promise recorded", promise_replaced: "Promise replaced",
-  promise_kept: "Promise kept", dispute_opened: "Dispute opened", dispute_resolved: "Dispute resolved", opted_out: "Contact opted out",
+  promise_kept: "Promise kept", promise_broken: "Promise broken", reminder_paused: "Reminder paused for review", dispute_opened: "Dispute opened", dispute_resolved: "Dispute resolved", opted_out: "Contact opted out",
   billing_contact_changed: "Billing contact changed", draft_created: "Reminder draft prepared", draft_edited: "Draft edited", draft_discarded: "Draft discarded",
   draft_cancelled: "Draft replaced", reminder_approved: "Reminder approved", send_waiting: "Waiting to send", send_blocked: "Sending stopped by a check",
   reminder_sent: "Email sent", send_failed: "Sending failed", send_unknown: "Sending result unclear", reply_recorded: "Client reply recorded",

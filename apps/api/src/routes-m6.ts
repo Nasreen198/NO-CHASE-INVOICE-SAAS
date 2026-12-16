@@ -27,6 +27,21 @@ const bad = (message: string, field?: string) => new ApiError(400, "validation_f
 const WRITE = { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } };
 const CATEGORIES = ["payment_claimed", "promise", "more_time", "dispute", "missing_po", "opt_out", "question", "other"] as const;
 type Category = (typeof CATEGORIES)[number];
+/**
+ * Gap report A6: what the AI suggested for this reply, as the person saw it, kept with the reply next to what the person
+ * actually chose (the AI never saves anything itself). Only known fields, cut to size; anything else is dropped.
+ */
+export function aiRecord(v: unknown, saved: string): string | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const s = (k: string, max: number) => (typeof o[k] === "string" && (o[k] as string).trim() ? (o[k] as string).slice(0, max) : null);
+  const category = CATEGORIES.find((c) => c === o.category) ?? null;
+  return JSON.stringify({
+    category, possible_opt_out: o.possible_opt_out === true, quote: s("quote", 300), summary: s("summary", 200),
+    promise_date: s("promise_date", 10), promise_amount: s("promise_amount", 30), until: s("until", 10), dispute_reason: s("dispute_reason", 30),
+    date_sure: o.date_sure === true, saved_category: saved, followed: category === saved,
+  });
+}
 const NEEDS_INVOICES: Category[] = ["payment_claimed", "promise", "more_time", "dispute", "missing_po"];
 
 function obj(req: FastifyRequest, allowed: string[]): Record<string, unknown> {
@@ -110,7 +125,7 @@ export function registerM6(app: FastifyInstance, h: M6Helpers) {
     const out = await asUser(req, async (tx, user, m) => {
       // 1. Role first, then input.
       const mm = requireRole(m, ["admin", "member"]);
-      const b = obj(req, ["customer_id", "invoice_ids", "category", "received_on", "note", "promise_date", "promise_amount", "until", "dispute_reason"]);
+      const b = obj(req, ["customer_id", "invoice_ids", "category", "received_on", "note", "promise_date", "promise_amount", "until", "dispute_reason", "ai_suggestion"]);
       const customerId = typeof b.customer_id === "string" && UUID.test(b.customer_id) ? b.customer_id : null;
       if (!customerId) throw bad("Pick the client.", "customer_id");
       const category = CATEGORIES.find((c) => c === b.category);
@@ -201,9 +216,9 @@ export function registerM6(app: FastifyInstance, h: M6Helpers) {
         actions.push({ action: task === "created" ? "task for a person created" : "added to the open task for a person", ok: true });
       }
       const { rows } = await tx.query<{ id: string }>(
-        `insert into public.customer_responses (business_id, customer_id, invoice_ids, received_on, category, note, actions, created_by, confirmed_by, confirmed_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $8, now()) returning id`,
-        [mm.businessId, customerId, ids, receivedOn, category, note ?? null, JSON.stringify(actions), user.id]);
+        `insert into public.customer_responses (business_id, customer_id, invoice_ids, received_on, category, note, actions, created_by, confirmed_by, confirmed_at, ai_suggestion)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $8, now(), $9) returning id`,
+        [mm.businessId, customerId, ids, receivedOn, category, note ?? null, JSON.stringify(actions), user.id, aiRecord(b.ai_suggestion, category)]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "customer", entityId: customerId, action: "reply_recorded",
         after: { category, invoices: ids.map((i) => number.get(i)), steps: actions.map((a) => a.action), task } });
       return { id: rows[0]!.id, category, actions };

@@ -5,7 +5,7 @@
  * - NewClientEmails: new emails from clients under Replies, to record as a reply or dismiss.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button, ErrorNote, Panel, PanelTitle, Pill } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime, type ReplyAction } from "../lib/api";
@@ -54,6 +54,8 @@ export function MailboxCard() {
   const [busy, setBusy] = useState<"" | "opening" | "checking" | "disconnecting">("");
   const [confirmOff, setConfirmOff] = useState(false);
   const [alerts, setAlerts] = useState<string | null>(null);
+  // approved reminders sent back for review when the mailbox changed (gap report A1)
+  const [paused, setPaused] = useState<{ count: number; why: string } | null>(null);
   const started = useRef(false);
   const yesRef = useRef<HTMLButtonElement>(null);
   const offRef = useRef<HTMLButtonElement>(null);
@@ -68,7 +70,12 @@ export function MailboxCard() {
 
   async function check() {
     setBusy("checking"); setError(null);
-    try { const r = await api<{ new_mail_alerts: string }>("/mail/connection/confirm", { method: "POST" }); setAlerts(r.new_mail_alerts); await load(); }
+    try {
+      const r = await api<{ new_mail_alerts: string; paused_reminders?: number }>("/mail/connection/confirm", { method: "POST" });
+      setAlerts(r.new_mail_alerts);
+      if (r.paused_reminders) setPaused({ count: r.paused_reminders, why: "the connected mailbox changed" });
+      await load();
+    }
     catch (e) { setError(errText(e, "Could not check the mailbox.")); } finally { setBusy(""); }
   }
 
@@ -84,7 +91,10 @@ export function MailboxCard() {
     };
     if (back && isAdmin) {
       setBusy("checking");
-      api<{ new_mail_alerts: string }>("/mail/connection/confirm", { method: "POST" }).then((r) => setAlerts(r.new_mail_alerts))
+      api<{ new_mail_alerts: string; paused_reminders?: number }>("/mail/connection/confirm", { method: "POST" }).then((r) => {
+        setAlerts(r.new_mail_alerts);
+        if (r.paused_reminders) setPaused({ count: r.paused_reminders, why: "the connected mailbox changed" });
+      })
         .catch((e) => setError(errText(e, "Could not confirm the mailbox.")))
         .finally(() => { setBusy(""); tidy(); void load(); });
     } else {
@@ -105,7 +115,12 @@ export function MailboxCard() {
   }
   async function disconnect() {
     setBusy("disconnecting"); setError(null); setConfirmOff(false); setAlerts(null);
-    try { await api("/mail/connection", { method: "DELETE" }); await load(); } catch (e) { setError(errText(e, "Could not disconnect.")); } finally { setBusy(""); }
+    setPaused(null);
+    try {
+      const r = await api<{ paused_reminders?: number }>("/mail/connection", { method: "DELETE" });
+      if (r.paused_reminders) setPaused({ count: r.paused_reminders, why: "the mailbox was disconnected" });
+      await load();
+    } catch (e) { setError(errText(e, "Could not disconnect.")); } finally { setBusy(""); }
   }
 
   const c = info?.connection;
@@ -145,6 +160,12 @@ export function MailboxCard() {
         </div>
       ) : info?.available && !isAdmin ? <p className="text-[12px] text-dim">Only an Admin can connect or disconnect the mailbox.</p> : null}
       {info?.available && !connected && isAdmin ? <p className="text-[11px] text-dim">{kind === "outlook" ? "Microsoft's" : "Google's"} sign-in screen shows "Composio", the service NoChase uses to read the mailbox. Use the business mailbox your reminders reply to.</p> : null}
+      {paused ? (
+        <p role="status" className="text-[12px] font-semibold text-accent2">
+          {paused.count === 1 ? "1 approved reminder was" : `${paused.count} approved reminders were`} paused because {paused.why}.{" "}
+          <Link to="/approvals" className="underline">Check {paused.count === 1 ? "it" : "them"} in Approvals</Link> and approve again; nothing is sent until you do.
+        </p>
+      ) : null}
       {alerts ? <p role="status" className={alerts === "on" ? "text-[12px] text-ok" : "text-[12px] font-semibold text-accent2"}>New-email alerts: {alerts === "on" ? "on (new client emails appear under Replies within about 2 minutes)" : alerts}</p> : null}
       {error ? <ErrorNote>{error}</ErrorNote> : null}
     </li>

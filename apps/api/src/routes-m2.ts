@@ -22,6 +22,8 @@ interface AuthUser { id: string }
 export interface M2Helpers {
   asUser: <T>(req: FastifyRequest, fn: (tx: Tx, user: AuthUser, m: Membership | null) => Promise<T>) => Promise<T>;
   requireRole: (m: Membership | null, roles: Role[]) => Membership;
+  /** the server can push to Xero (ACCOUNTING_PUSH_ENABLED=true and a write auth config, M12) */
+  pushAvailable?: boolean;
 }
 
 const LIST_CAP = 1000; // preview lists shown to the browser; counts are always complete
@@ -154,7 +156,7 @@ export function registerM2(app: FastifyInstance, h: M2Helpers) {
       const read = readPaymentCsv(csv);
       const today = await businessToday(tx, mm.businessId);
       const v = read.errors.length ? { rows: [], errors: [] } : validatePaymentRecords(read.records, today);
-      const plan = await planPayments(tx, mm.businessId, v.rows, [...read.errors, ...v.errors], read.warnings, read.records.length, false);
+      const plan = await planPayments(tx, mm.businessId, v.rows, [...read.errors, ...v.errors], read.warnings, read.records.length, false, true);
       const id = await saveBatch(tx, mm.businessId, user.id, "payments", fileName, plan.rows, plan.payments.length, plan.errors, read.records);
       return paymentPreview(id, fileName, plan);
     }),
@@ -196,7 +198,7 @@ export function registerM2(app: FastifyInstance, h: M2Helpers) {
       }
       const today = await businessToday(tx, mm.businessId);
       const v = validatePaymentRecords(batch!.payload.records, today);
-      const plan = await planPayments(tx, mm.businessId, v.rows, v.errors, [], batch!.payload.records.length, true);
+      const plan = await planPayments(tx, mm.businessId, v.rows, v.errors, [], batch!.payload.records.length, true, true);
       if (plan.errors.length) throw new ApiError(409, "has_errors", "The data changed since the preview. Preview the file again.", { errors: plan.errors.slice(0, LIST_CAP) });
       const created = await applyPayments(tx, mm.businessId, user.id, "csv", plan.payments);
       await tx.query(done, [id, user.id]);
@@ -221,7 +223,8 @@ export function registerM2(app: FastifyInstance, h: M2Helpers) {
       values.invoice_number = inv[0]!.invoice_number;
       const today = await businessToday(tx, mm.businessId);
       const v = validatePaymentRecords([{ row: 1, values }], today);
-      const plan = await planPayments(tx, mm.businessId, v.rows, v.errors, [], 1, true);
+      // on a Xero invoice only while push to Xero is live: it goes there once an Admin approves it
+      const plan = await planPayments(tx, mm.businessId, v.rows, v.errors, [], 1, true, true, h.pushAvailable === true);
       if (plan.errors.length) {
         const e = plan.errors[0]!;
         throw new ApiError(400, "validation_failed", e.message, { field: e.column, errors: plan.errors });

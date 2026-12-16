@@ -58,6 +58,43 @@ export async function revokeApprovalForEdit(tx: Tx, reminderId: string) {
   await tx.query("update public.reminders set status = 'draft', block_reason = null, updated_at = now() where id = $1 and status in ('approved', 'queued')", [reminderId]);
 }
 
+/**
+ * Gap report A1: the reply address or the mailbox changed, so every approved, queued or failed reminder loses its
+ * approval (audited as reminder_paused). Those without a send in progress or of unknown outcome go back to draft for a
+ * person to check and approve again; nothing resumes on its own. Returns how many went back to draft.
+ */
+export async function pauseApprovedReminders(tx: Tx, businessId: string, actor: string, reason: string): Promise<number> {
+  // Lock first (prepareSend locks the same rows), then look at each reminder's deliveries in a fresh statement,
+  // so a send that started just before is seen.
+  const { rows } = await tx.query<{ id: string; status: string }>(
+    `select r.id, r.status::text from public.reminders r
+      where r.business_id = $1 and r.status in ('approved', 'queued', 'failed')
+      order by r.id for update of r`, [businessId]);
+  let drafts = 0;
+  for (const r of rows) {
+    // The approval always goes: any later retry stops at "No valid approval".
+    await invalidateApproval(tx, r.id, `Paused: ${reason}`);
+    const { rows: open } = await tx.query<{ result: string }>(
+      "select result::text from public.deliveries where reminder_id = $1 and result::text in ('pending', 'unknown') limit 1", [r.id]);
+    if (open[0]) {
+      // A send is in progress or its outcome is unknown: the reminder must not become an editable draft,
+      // or new text could be sent as a second email. It keeps its status; the reason says the approval went.
+      await tx.query(
+        "update public.reminders set block_reason = concat_ws(' ', nullif(block_reason, ''), $2::text), updated_at = now() where id = $1",
+        [r.id, `Approval withdrawn: ${reason}.`]);
+      await writeAudit(tx, { businessId, actor, entity: "reminder", entityId: r.id, action: "reminder_paused", reason,
+        before: { status: r.status }, after: { status: r.status, approval_withdrawn: true, delivery: open[0].result } });
+      continue;
+    }
+    await tx.query("update public.reminders set status = 'draft', block_reason = $2, updated_at = now() where id = $1",
+      [r.id, `Paused: ${reason}. Check it and approve it again.`]);
+    await writeAudit(tx, { businessId, actor, entity: "reminder", entityId: r.id, action: "reminder_paused", reason,
+      before: { status: r.status }, after: { status: "draft", approval_withdrawn: true } });
+    drafts++;
+  }
+  return drafts;
+}
+
 // ---------------------------------------------------------------- approve (FR-14)
 export async function approveReminder(tx: Tx, businessId: string, role: string, actor: string, id: string, confirmRecipient: boolean) {
   const { rows: biz } = await tx.query<{ admin_only_approval: boolean }>("select admin_only_approval from public.businesses where id = $1", [businessId]);
@@ -102,8 +139,13 @@ export async function notNow(tx: Tx, businessId: string, actor: string, id: stri
   await refuseIfSending(tx, id);
   if (until <= today) throw new ApiError(400, "validation_failed", "The end date must be after today.", { field: "until" });
   for (const inv of r.facts_snapshot.invoices) {
-    await tx.query(`insert into public.holds (business_id, invoice_id, type, reason, until_date, created_by) values ($1, $2, 'manual', $3, $4, $5)`,
-      [businessId, inv.id, `Not now: ${reason}`, until, actor]);
+    const holdReason = `Not now: ${reason}`;
+    const { rows: h } = await tx.query<{ id: string }>(
+      `insert into public.holds (business_id, invoice_id, type, reason, until_date, created_by) values ($1, $2, 'manual', $3, $4, $5) returning id`,
+      [businessId, inv.id, holdReason, until, actor]);
+    // gap report A5: the hold is audited like any other, so it shows on the invoice timeline
+    await writeAudit(tx, { businessId, actor, entity: "hold", entityId: h[0]!.id, action: "hold_added",
+      after: { invoice_id: inv.id, type: "manual", label: "manual hold", until, reason: holdReason }, reason: holdReason });
   }
   await invalidateApproval(tx, id, "Not now");
   await cancelDraft(tx, businessId, actor, id, `Not now until ${until}: ${reason}`);

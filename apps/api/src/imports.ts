@@ -11,6 +11,30 @@ import { ApiError } from "./errors.js";
 import { recheckDrafts } from "./reminders.js";
 import { parseCsv, type CsvRecord } from "./csv.js";
 import { checkCurrency, parseAmount, toDecimal, type Exponent } from "./money.js";
+import { PROVIDER_NAMES, type BooksProvider } from "./accounting.js";
+
+/**
+ * Gap report A2/A3: while the accounting tool is connected it is the source of truth for the invoices it brought in, so
+ * a person's CSV can't change them and payments for them are recorded in the books (they come in at the next sync).
+ * Returns the connected tool, or null.
+ */
+export async function connectedBooks(tx: Tx, businessId: string): Promise<BooksProvider | null> {
+  const { rows } = await tx.query<{ provider: BooksProvider }>(
+    "select provider from public.accounting_connections where business_id = $1 and status = 'connected'", [businessId]);
+  return rows[0]?.provider ?? null;
+}
+
+/**
+ * Is "Push to Xero" live for this business (D79 (Xero) #4, Nasreen 2026-12-15)? Then a payment typed on a Xero invoice is
+ * recorded here and goes to Xero once an Admin approves it, so A3 doesn't refuse it. The caller checks the server flag.
+ */
+export async function pushLiveForXero(tx: Tx, businessId: string): Promise<boolean> {
+  const { rowCount } = await tx.query(
+    `select 1 from public.accounting_connections
+      where business_id = $1 and provider = 'xero' and status = 'connected' and push_enabled
+        and push_status = 'connected' and push_connected_account_id is not null and push_account_id is not null`, [businessId]);
+  return Boolean(rowCount);
+}
 
 export const MAX_ROWS = 5000;
 
@@ -153,7 +177,7 @@ export function validateInvoiceRecords(records: CsvRecord[]) {
 interface ExistingInvoice {
   id: string; invoice_number: string; customer_id: string; customer_name: string; currency: string;
   total_minor: string; issue_date: string | null; due_date: string | null; po_number: string | null;
-  lifecycle: string; paid_count: number; received_minor: string; source: string;
+  lifecycle: string; paid_count: number; received_minor: string; source: string; external_provider: string | null;
 }
 
 export interface InvoiceChange {
@@ -179,18 +203,28 @@ export async function planInvoiceImport(tx: Tx, businessId: string, records: Csv
   const warnings = [...headerWarnings];
   errors.unshift(...headerErrors);
 
+  if (lock) {
+    // V2-01 (M12 audit): lock the rows in a statement of their own. Locked in the same statement as the payment counts
+    // below, a payment committed while this waits for the lock was missed: the counts kept the statement's older view,
+    // so an import could void an invoice that had just received a payment.
+    await tx.query(
+      "select i.id from public.invoices i where i.business_id = $1 and i.invoice_number = any($2::text[]) order by i.id for update of i",
+      [businessId, rows.map((r) => r.invoice_number)],
+    );
+  }
   const { rows: existing } = await tx.query<ExistingInvoice>(
     `select i.id, i.invoice_number, i.customer_id, c.name as customer_name, i.currency, i.total_minor::text,
-            i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text, i.source::text,
+            i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text, i.source::text, i.external_provider,
             (select count(*)::int from public.payments p where p.invoice_id = i.id) as paid_count,
             (select coalesce(sum(case when p.kind = 'reversal' then -p.amount_minor else p.amount_minor end), 0)::text
                from public.payments p where p.invoice_id = i.id) as received_minor
        from public.invoices i join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
       where i.business_id = $1 and i.invoice_number = any($2::text[])
-      order by i.id ${lock ? "for update of i" : ""}`,
+      order by i.id`,
     [businessId, rows.map((r) => r.invoice_number)],
   );
   const byNumber = new Map(existing.map((e) => [e.invoice_number, e]));
+  const books = await connectedBooks(tx, businessId);
   const { rows: customers } = await tx.query<{ name: string }>(
     "select name from public.customers where business_id = $1 and lower(name) = any($2::text[])",
     [businessId, [...new Set(rows.map((r) => r.customer_name.toLowerCase()))]],
@@ -212,6 +246,12 @@ export async function planInvoiceImport(tx: Tx, businessId: string, records: Csv
     // M9: an invoice made in NoChase is changed only in NoChase (draft edit, or void and re-issue), never by import.
     if (e.source === "created") {
       errors.push({ row: r.row, column: "invoice_number", message: `${r.invoice_number} was made in NoChase; it can't be changed by import. Use another number` });
+      continue;
+    }
+    // A2: an invoice that comes from the connected accounting tool changes only there
+    if (books && e.external_provider === books) {
+      const tool = PROVIDER_NAMES[books];
+      errors.push({ row: r.row, column: "invoice_number", message: `${r.invoice_number} comes from ${tool}; change it in ${tool} and it updates here at the next sync` });
       continue;
     }
     if (e.currency !== r.currency) {
@@ -421,12 +461,14 @@ export interface PaymentPlan {
  * FR-04/FR-05 checks against the database, in row order with running balances.
  * `lock` = true takes row locks on the invoices (used at commit and for manual entry).
  */
-export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[], baseErrors: RowError[], baseWarnings: RowWarning[], total: number, lock: boolean): Promise<PaymentPlan> {
+/** `fromPerson`: a CSV or a single payment typed by a person (not a dispute's credit note): refused on invoices of the connected books (A3),
+ * unless `pushOk`: the payment form while push to Xero is live (a CSV is always refused, so an export from Xero can't double up). */
+export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[], baseErrors: RowError[], baseWarnings: RowWarning[], total: number, lock: boolean, fromPerson = false, pushOk = false): Promise<PaymentPlan> {
   const errors = [...baseErrors];
   const warnings = [...baseWarnings];
   const numbers = [...new Set(rows.map((r) => r.invoice_number))];
-  const { rows: invs } = await tx.query<{ id: string; invoice_number: string; currency: string; currency_exponent: number; lifecycle: string }>(
-    `select id, invoice_number, currency, currency_exponent, lifecycle::text from public.invoices
+  const { rows: invs } = await tx.query<{ id: string; invoice_number: string; currency: string; currency_exponent: number; lifecycle: string; external_provider: string | null }>(
+    `select id, invoice_number, currency, currency_exponent, lifecycle::text, external_provider from public.invoices
       where business_id = $1 and invoice_number = any($2::text[]) order by id ${lock ? "for update" : ""}`,
     [businessId, numbers],
   );
@@ -447,6 +489,7 @@ export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[
     [ids],
   );
   const seen = new Set(prior.map((p) => p.k));
+  const books = fromPerson && !(pushOk && await pushLiveForXero(tx, businessId)) ? await connectedBooks(tx, businessId) : null;
 
   const payments: PlannedPayment[] = [];
   for (const r of rows) {
@@ -455,6 +498,10 @@ export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[
     if (!i) { err("invoice_number", `No invoice ${r.invoice_number} in this business`); continue; }
     if (i.currency !== r.currency) { err("currency", `Payment currency ${r.currency} doesn't match the invoice currency ${i.currency}`); continue; }
     if (i.lifecycle === "draft" || i.lifecycle === "void") { err("invoice_number", `${r.invoice_number} is ${i.lifecycle}; payments need an issued invoice`); continue; }
+    if (books && i.external_provider === books) {
+      const tool = PROVIDER_NAMES[books];
+      err("invoice_number", `${r.invoice_number} comes from ${tool}; record the payment in ${tool} and it comes in here at the next sync`); continue;
+    }
     const key = `${i.id}|${r.kind}|${r.amount_minor}|${r.paid_on}|${r.reference ?? ""}`;
     if (seen.has(key)) { err(null, "Duplicate: this invoice already has the same amount, date and reference"); continue; }
     const s = state.get(i.id)!;
@@ -573,7 +620,13 @@ async function closeClaimsAndPromises(tx: Tx, businessId: string, actor: string,
   const { rows: kept } = await tx.query<{ id: string; invoice_id: string }>(
     `update public.promises pr set status = 'kept', closed_at = now()
        from public.invoices i
-      where pr.invoice_id = i.id and pr.business_id = $1 and pr.invoice_id = any($2::uuid[]) and pr.status = 'open'
+      where pr.invoice_id = i.id and pr.business_id = $1 and pr.invoice_id = any($2::uuid[])
+        -- an open promise, or the newest one when the daily check saved it as broken: paid late still counts as kept,
+        -- as it did before broken promises were saved (M12 review)
+        and (pr.status = 'open'
+             or (pr.status = 'broken'
+                 and pr.created_at = (select max(created_at) from public.promises q where q.invoice_id = pr.invoice_id)
+                 and not exists (select 1 from public.promises q where q.invoice_id = pr.invoice_id and q.status = 'open')))
         and (i.lifecycle = 'settled'
              or (pr.amount_minor is not null and pr.amount_minor <= (
                   select coalesce(sum(case when p.kind = 'payment' then p.amount_minor when p.kind = 'reversal' then -p.amount_minor else 0 end), 0)

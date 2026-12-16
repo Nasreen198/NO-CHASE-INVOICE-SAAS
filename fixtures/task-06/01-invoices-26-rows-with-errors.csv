@@ -1,0 +1,27 @@
+invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status
+T6-001,Alder Studio,Mira Kent,accounts@alder-studio.example.com,USD,1200.00,2026-10-01,2026-10-31,,,open
+T6-002,Birch Media,Omar Reyes,finance@birch-media.example.com,USD,4000.00,2026-10-05,2026-11-04,,,open
+T6-003,Cobalt Design,Lena Fischer,billing@cobalt-design.example.com,EUR,980.00,2026-10-10,2026-11-09,,,open
+T6-004,Delta Works,Ravi Menon,ap@delta-works.example.com,USD,700.00,2026-10-01,2026-10-31,,,void
+T6-005,Ember Consulting,Sara Lind,accounts@ember-consulting.example.com,USD,2500.00,2026-10-15,2026-11-14,,PO-7781,open
+T6-005,Ember Consulting,Sara Lind,accounts@ember-consulting.example.com,USD,2500.00,2026-10-15,2026-11-14,,PO-7781,open
+T6-006,Fjord Logistics,Tom Hale,finance@fjord-logistics.example.com,GBP,4200.00,2026-09-01,2026-10-01,,,open
+T6-007,Garnet Analytics,Anita Das,ap@garnet-analytics.example.com,INR,350000.00,2026-11-20,2027-06-30,,,open
+T6-008,Hazel Retail,Vikram Iyer,accounts@hazel-retail.example.com,INR,125000.50,2026-10-01,2026-10-31,,,open
+T6-009,Iris Health,Yui Tanaka,billing@iris-health.example.com,JPY,125000,2026-10-01,2026-10-31,,,open
+T6-010,Juniper Trading,Faisal Noor,ap@juniper-trading.example.com,KWD,310.500,2026-10-01,2026-10-31,,,open
+T6-E01,Typo Decimals Co,,ap@typo-decimals.example.com,USD,12.345,2026-10-01,2026-10-31,,,open
+T6-E02,Backwards Dates Co,,ap@backwards.example.com,USD,100.00,2026-11-20,2026-11-10,,,open
+T6-011,Kelp Events,Nora Quinn,accounts@kelp-events.example.com,USD,650.00,,,,,draft
+T6-012,Linden Labs,Wei Tan,finance@linden-labs.example.com,SGD,5400.00,2026-10-01,2026-10-31,,,open
+T6-013,Moss Partners,Jack Doyle,ap@moss-partners.example.com,AUD,3000.00,2026-10-01,,30,,open
+T6-014,Nettle Publishing,Chloe Martin,accounts@nettle-publishing.example.com,CAD,1500.00,2026-11-01,2027-06-01,,,open
+T6-015,Oak Supplies,Ben Clarke,ap@oak-supplies.example.com,USD,0.30,2026-10-01,2026-10-31,,,open
+T6-E03,Unknown Currency Co,,ap@unknown-cur.example.com,XYZ,100.00,2026-10-01,2026-10-31,,,open
+T6-E04,Slash Date Co,,ap@slash-date.example.com,USD,100.00,31/10/2026,2026-11-30,,,open
+T6-E05,Negative Amount Co,,ap@negative.example.com,USD,-50.00,2026-10-01,2026-10-31,,,open
+T6-016,Alder Studio,Mira Kent,accounts@alder-studio.example.com,USD,800.00,2026-10-20,2026-11-19,,,open
+T6-017,Pebble Media,Ines Costa,finance@pebble-media.example.com,EUR,2200.00,2026-10-01,2026-10-31,,,open
+T6-018,Quartz Systems,Dan Wu,ap@quartz-systems.example.com,USD,999.99,2026-10-01,2026-10-31,,,open
+T6-019,Reed Architects,Ella Brooks,accounts@reed-architects.example.com,GBP,1750.25,2026-10-01,2026-10-31,,,open
+T6-020,Sage Interiors,Maya Patel,finance@sage-interiors.example.com,USD,12345.67,2026-10-01,2026-10-31,,,open

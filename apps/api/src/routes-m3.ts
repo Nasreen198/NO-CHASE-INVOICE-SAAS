@@ -104,11 +104,12 @@ async function timeline(tx: Tx, invoiceId: string, businessId: string) {
       case "payment:recorded": text = `${KIND[String(a.kind)] ?? "Payment"}: ${a.currency} ${a.amount}${a.reference ? ` (ref ${a.reference})` : ""}, on ${a.paid_on}`; break;
       case "hold:hold_added": text = `Hold added: ${a.label}${a.until ? ` (until ${a.until})` : ""}`; break;
       case "hold:hold_released": text = `Hold released: ${a.label ?? HOLD_NAMES[String(a.type)] ?? a.type}${a.note ? `. ${a.note}` : ""}`; break;
-      case "promise:promise_reopened": text = "Promise open again (the payment bounced)"; break;
+      case "promise:promise_reopened": text = r.reason ? `Promise open again: ${r.reason.toLowerCase()}` : "Promise open again (the payment bounced)"; break;
       case "invoice:overpayment_reviewed": text = `Overpayment reviewed${a.note ? `: ${a.note}` : ""}`; break;
       case "promise:promise_recorded": text = `Promise recorded: ${a.amount ? `${a.currency} ${a.amount}` : "full balance"} by ${a.date}`; break;
       case "promise:promise_replaced": text = "Earlier promise replaced"; break;
       case "promise:promise_kept": text = "Promise kept"; break;
+      case "promise:promise_broken": text = `Promise broken: not paid by ${a.promised_date} plus the grace days`; break;
       case "dispute:dispute_opened": text = `Dispute opened: ${a.reason_label}${a.note ? `. ${a.note}` : ""}`; break;
       case "dispute:dispute_resolved": text = `Dispute resolved: ${a.outcome === "upheld" ? "upheld (client was right)" : "rejected"}${a.note ? `. ${a.note}` : ""}`; break;
       case "contact:opted_out": text = "Contact opted out of reminders"; break;
@@ -265,7 +266,11 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
         tx.query(`select id, type::text, reason, until_date::text as until, created_at::text from public.holds
                    where invoice_id = $1 and released_at is null order by created_at`, [id]),
         tx.query(`select id, reason, note, created_at::text from public.disputes where invoice_id = $1 and status = 'open'`, [id]),
-        tx.query(`select id, promised_date::text as date, amount_minor::text, channel from public.promises where invoice_id = $1 and status = 'open'`, [id]),
+        // the open promise, else the newest one when it was saved as broken (A8), as the status reads it
+        tx.query(`select id, date, amount_minor, channel, status from (
+                    select id, promised_date::text as date, amount_minor::text, channel, status::text from public.promises
+                     where invoice_id = $1 order by (status = 'open') desc, created_at desc limit 1) p
+                   where p.status in ('open', 'broken')`, [id]),
         tx.query(`select id, name, email, opted_out, opted_out_at::text from public.contacts
                    where customer_id = $1 and business_id = $2 and is_billing`, [inv.customer_id, mm.businessId]),
         evaluateInvoices(tx, mm.businessId, [id]),
