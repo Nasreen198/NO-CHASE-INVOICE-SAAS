@@ -3,6 +3,7 @@
  * the contact controls (opt-in, opt-out, "Remind by") and the status tile (never a secret).
  * Roles are checked before any input is read.
  */
+import { Buffer } from "node:buffer"; // not a global on the Supabase runtime (M13-42)
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Db, Tx } from "./db.js";

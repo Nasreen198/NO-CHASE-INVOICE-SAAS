@@ -13,6 +13,7 @@
  *     interactive REPLY BUTTONS (at most 3).
  *   - Outside it: an approved TEMPLATE only. Template quick-reply buttons carry a payload we get back on a tap.
  */
+import { Buffer } from "node:buffer"; // not a global on the Supabase runtime (M13-42)
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 // ---------------------------------------------------------------- what we send
