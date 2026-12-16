@@ -24,7 +24,7 @@ import { writeAudit } from "./audit.js";
 import { enqueueJob } from "./jobs.js";
 import { toDecimal } from "./money.js";
 import { minorOf } from "./accounting-sync.js";
-import { BooksServiceError } from "./accounting.js";
+import { BooksServiceError, type BooksConnectionStatus } from "./accounting.js";
 import {
   checkAgainstXero, newCode, nochaseCheck, pushConnection, pushOff, ROW_SELECT, xeroTrouble,
   type ConfigWithPush, type PushRow, type XeroResult,
@@ -333,10 +333,14 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
     if (!c || c.status !== "connected") throw conflict("not_connected", "Connect Xero first.");
     const target = c.push_pending_account_id ?? c.push_connected_account_id;
     if (!target) throw conflict("not_started", "Start with \"Set up push\".");
-    let s: { active: boolean; orgName: string | null; orgId: string | null };
+    let s: BooksConnectionStatus;
     try { s = await cfg.connector.connectionStatus(target, mm.businessId); } catch (e) { throw setupError("couldn't confirm the push sign-in", e); }
     // the write access must be for the same Xero organisation as the read connection, never another one
-    const sameOrg = s.active && s.orgId !== null && s.orgId === c.org_id;
+    // (it may reach several; every call names the connected one, V14-25)
+    const reached = s.orgs ?? (s.orgId ? [{ id: s.orgId, name: s.orgName ?? "" }] : []);
+    const found = reached.find((o) => o.id === c.org_id);
+    const sameOrg = s.active && Boolean(found);
+    const orgName = found?.name || s.orgName || reached.map((o) => o.name).join(", ").slice(0, 200) || null;
     const toRevoke: string[] = [];
     const result = await asUser(req, async (tx, user) => {
       const now = await pushConnection(tx, mm.businessId, true);
@@ -357,11 +361,11 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
         if (sameOrg) await enqueueJob(tx, "accounting_push"); // reconnected: approved pushes waiting on it continue
       }
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "accounting", entityId: mm.businessId, action: sameOrg ? "push_connected" : "push_connect_failed",
-        after: { org_name: s.orgName, same_organisation: sameOrg } });
-      return { push_status: sameOrg ? "connected" : "failed", org_name: s.orgName,
+        after: { org_name: orgName, same_organisation: sameOrg } });
+      return { push_status: sameOrg ? "connected" : "failed", org_name: orgName,
         message: sameOrg ? "Push access to Xero is set up." : s.active ? "That sign-in was for another Xero organisation; it was removed. Sign in to the same organisation." : "The push sign-in didn't finish. Try again." };
     });
-    for (const id of toRevoke) { try { await cfg.connector.disconnect(id); } catch { /* listed nowhere: the access is unused */ } }
+    for (const id of toRevoke) { try { await cfg.connector.disconnect(id, { keepAccess: true }); } catch { /* listed nowhere: the access is unused */ } }
     return result;
   });
 

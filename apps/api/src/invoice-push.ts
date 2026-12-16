@@ -423,6 +423,9 @@ async function processInvoice(push: PushConfig, db: Db, row0: InvoicePushRow, ac
 export function makePushJob(cfg: ConfigWithPush): JobHandler {
   return async (_payload, ctx) => {
     if (!ctx.businessId) throw new Error("push job without a business");
+    // A server without the push settings (a local one, say) must not finish the job: what was approved would wait for
+    // nothing. Back in the queue, for a server that can do it (found in M14-L01, V14-24).
+    if (!cfg.push) throw new Error("push to Xero is off on this server; left for one where it is on");
     let failed: unknown;
     try { await runInvoicePushJob(cfg, ctx.db, ctx.businessId); } catch (e) { failed = e; } // never in the way of payments
     await runPushJob(cfg, ctx.db, ctx.businessId);
