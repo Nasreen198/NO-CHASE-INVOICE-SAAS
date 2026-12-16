@@ -26,7 +26,7 @@ export type OutgoingWhatsApp =
 /** uncertain = Meta may have sent it (timeout, network error, 5xx): never treated as "not sent". */
 export type WaSendResult = { ok: true; providerId: string } | { ok: false; error: string; uncertain: boolean };
 export interface WhatsAppProvider {
-  readonly name: "meta" | "fake" | "simulation";
+  readonly name: "meta" | "kapso" | "fake" | "simulation";
   send(m: OutgoingWhatsApp): Promise<WaSendResult>;
 }
 
@@ -44,7 +44,11 @@ export interface WhatsAppConfig {
   displayNumber: string | null;
   /** our sending number's id at Meta: a signed webhook call about another number is ignored (V13-13). Not set = not checked. */
   phoneNumberId?: string | null;
+  /** Kapso's sandbox (D88, tests and demo only): what is needed to trust and read its incoming calls. Not set = its address refuses everything. */
+  kapso?: { webhookSecret: string; phoneNumberId: string } | null;
 }
+/** Could a client's STOP reach us through the service that would send this message? If not, nothing may be sent (V13-05). */
+export const canHearReplies = (wa: WhatsAppConfig): boolean => (wa.provider?.name === "kapso" ? !!wa.kapso : !!wa.appSecret);
 export const NO_WHATSAPP: WhatsAppConfig = { provider: null, allowlist: [], appSecret: null, verifyToken: null, template: null, displayNumber: null };
 
 const digits = (e164: string) => e164.replace(/\D/g, "");
@@ -100,6 +104,45 @@ export class MetaCloudWhatsApp implements WhatsAppProvider {
 }
 
 /**
+ * Kapso's sandbox (D88): a shared test number, for tests and the demo only. Same message bodies as Meta, sent to Kapso's
+ * address with Kapso's key. Only a phone that has joined the sandbox with its code can receive anything, and the sandbox has
+ * no templates, so it can only answer a client who wrote in the last 24 hours. Every NoChase gate applies as for Meta.
+ */
+export class KapsoWhatsApp implements WhatsAppProvider {
+  readonly name = "kapso" as const;
+  private bodies = new MetaCloudWhatsApp("", "");
+  constructor(private apiKey: string, private phoneNumberId: string, private timeoutMs = 10_000) {}
+
+  async send(m: OutgoingWhatsApp): Promise<WaSendResult> {
+    if (m.kind === "template") return { ok: false, uncertain: false, error: "WhatsApp: the Kapso test number cannot send templates" };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+    try {
+      const res = await fetch(`https://api.kapso.ai/meta/whatsapp/v24.0/${this.phoneNumberId}/messages`, {
+        method: "POST",
+        signal: ctrl.signal,
+        redirect: "error", // the key must never follow a redirect to another address
+        headers: { "X-API-Key": this.apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify(this.bodies.payloadFor(m)),
+      });
+      const json = (await res.json().catch(() => ({}))) as { messages?: Array<{ id?: string }>; error?: string | { code?: number; message?: string } };
+      const id = json?.messages?.[0]?.id;
+      if (!res.ok || !id) {
+        // Kapso's own refusals are plain text ("Active sandbox session required..."); Meta's, passed on, are an object.
+        const e = typeof json?.error === "string" ? { message: json.error } : json?.error;
+        const code = e && "code" in e && e.code ? ` (${e.code})` : "";
+        return { ok: false, uncertain: res.ok || res.status === 408 || res.status >= 500, error: `WhatsApp ${res.status}${code}: ${(e?.message ?? "no message id").slice(0, 200)}` };
+      }
+      return { ok: true, providerId: id };
+    } catch (err) {
+      return { ok: false, uncertain: true, error: ctrl.signal.aborted ? `WhatsApp (Kapso) did not answer within ${this.timeoutMs / 1000} s` : `WhatsApp (Kapso) unreachable: ${(err as Error).message.slice(0, 150)}` };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
  * Simulation mode (businesses.whatsapp_simulation): the message goes to the on-screen phone inside NoChase. This class has no
  * token, no address and no network call, so nothing can reach Meta through it.
  */
@@ -143,14 +186,23 @@ export function whatsappConfigFromEnv(get: (k: string) => string | undefined): W
   const token = (get("WHATSAPP_ACCESS_TOKEN") ?? "").trim();
   const phoneId = (get("WHATSAPP_PHONE_NUMBER_ID") ?? "").trim();
   const tpl = (get("WHATSAPP_TEMPLATE_REMINDER") ?? "").trim();
+  // Kapso (D88) sends only when it is named here. If its key is missing, nothing is sent: it never falls back to Meta unnoticed.
+  const useKapso = (get("WHATSAPP_PROVIDER") ?? "").trim().toLowerCase() === "kapso";
+  const kKey = (get("KAPSO_API_KEY") ?? "").trim();
+  const kPhone = (get("KAPSO_PHONE_NUMBER_ID") ?? "").trim();
+  const kSecret = (get("KAPSO_WEBHOOK_SECRET") ?? "").trim();
+  const kPhoneOk = /^\d{5,30}$/.test(kPhone);
   return {
-    provider: token && /^\d{5,30}$/.test(phoneId) ? new MetaCloudWhatsApp(token, phoneId, get("WHATSAPP_GRAPH_VERSION")?.trim() || "v21.0") : null,
+    provider: useKapso ? (kKey && kPhoneOk ? new KapsoWhatsApp(kKey, kPhone) : null)
+      : token && /^\d{5,30}$/.test(phoneId) ? new MetaCloudWhatsApp(token, phoneId, get("WHATSAPP_GRAPH_VERSION")?.trim() || "v21.0") : null,
     allowlist: (get("WHATSAPP_ALLOWLIST") ?? "").split(",").map((s) => normalisePhone(s)).filter((s): s is string => !!s),
     appSecret: (get("WHATSAPP_APP_SECRET") ?? "").trim() || null,
     verifyToken: (get("WHATSAPP_VERIFY_TOKEN") ?? "").trim() || null,
-    template: tpl ? { name: tpl, language: (get("WHATSAPP_TEMPLATE_LANGUAGE") ?? "").trim() || "en" } : null,
-    displayNumber: (get("WHATSAPP_DISPLAY_NUMBER") ?? "").trim() || null,
+    template: tpl && !useKapso ? { name: tpl, language: (get("WHATSAPP_TEMPLATE_LANGUAGE") ?? "").trim() || "en" } : null,
+    displayNumber: (get(useKapso ? "KAPSO_DISPLAY_NUMBER" : "WHATSAPP_DISPLAY_NUMBER") ?? "").trim() || null,
     phoneNumberId: phoneId || null,
+    // Read even when Kapso is not the sender: a STOP sent to the test number must still be heard after switching back.
+    kapso: kSecret && kPhoneOk ? { webhookSecret: kSecret, phoneNumberId: kPhone } : null,
   };
 }
 
@@ -164,6 +216,10 @@ export function verifySignature(rawBody: string, header: string | undefined, app
   return timingSafeEqual(Buffer.from(given, "hex"), want);
 }
 export const signBody = (rawBody: string, appSecret: string) => `sha256=${createHmac("sha256", appSecret).update(rawBody, "utf8").digest("hex")}`;
+
+/** Kapso signs the raw body too: X-Webhook-Signature = the HMAC-SHA256 in hex, with no "sha256=" in front. */
+export const verifyKapsoSignature = (rawBody: string, header: string | undefined, secret: string | null): boolean =>
+  typeof header === "string" && verifySignature(rawBody, `sha256=${header}`, secret);
 
 export interface WaStatus { id: string; status: "sent" | "delivered" | "read" | "failed"; recipient: string | null; at: number | null; code: number | null; title: string | null }
 export interface WaMessage {
@@ -234,6 +290,32 @@ export function parseWebhook(body: unknown, phoneNumberId: string | null = null)
     }
   }
   return out;
+}
+
+/**
+ * Kapso's payload, turned into Meta's and read by the same parser, so both follow the same rules. Its webhook can send:
+ *   - Meta's own payload, passed on unchanged (kind "meta"), or
+ *   - Kapso's: one { message, conversation, phone_number_id }, or a batch of them in "data" (kind "kapso").
+ * The sandbox number is shared with other Kapso customers, so anything not marked with our number id is ignored.
+ */
+export function parseKapsoWebhook(body: unknown, phoneNumberId: string): ReturnType<typeof parseWebhook> {
+  const b = obj(body);
+  if (!b || Array.isArray(b.entry)) return parseWebhook(b, phoneNumberId);
+  const changes = ((Array.isArray(b.data) ? b.data : [b]) as unknown[]).flatMap((item): Array<{ value: Record<string, unknown> }> => {
+    const it = obj(item);
+    const m = obj(it?.message);
+    const k = obj(m?.kapso);
+    const conv = obj(it?.conversation);
+    if (!it || !m || !k || k.passive === true) return [];
+    const metadata = { phone_number_id: it.phone_number_id ?? conv?.phone_number_id ?? k.phone_number_id };
+    // a batch can leave out "from"; the conversation then has the client's number
+    if (k.direction === "inbound") return [{ value: { metadata, messages: [{ ...m, from: m.from ?? conv?.phone_number }] } }];
+    if (k.direction !== "outbound") return [];
+    // "statuses" is the whole history, oldest first: the last entry with the current status has Meta's error code
+    const last = (Array.isArray(k.statuses) ? k.statuses : []).map(obj).filter((s) => s?.status === k.status).pop();
+    return [{ value: { metadata, statuses: [last ?? { id: m.id, status: k.status, timestamp: m.timestamp, recipient_id: m.to ?? conv?.phone_number }] } }];
+  });
+  return parseWebhook({ entry: [{ changes }] }, phoneNumberId);
 }
 
 // ---------------------------------------------------------------- STOP

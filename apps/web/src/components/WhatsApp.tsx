@@ -318,7 +318,7 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
 
 // ------------------------------------------------------------------------------------------------ Settings: the integration tile
 interface WaStatus {
-  provider: "meta" | "fake" | null; display_number: string | null; allowlist_count: number; webhook_ready: boolean; template_set: boolean;
+  provider: "meta" | "kapso" | "fake" | null; display_number: string | null; allowlist_count: number; webhook_ready: boolean; template_set: boolean;
   daily_limit: number; sending_enabled: boolean; auto_replies?: boolean; simulation?: boolean; sent_today: number; platform_sent_today?: number;
   last_error: { code: number; title: string | null; at: string | null } | null; last_ok_at: string | null;
 }
@@ -348,7 +348,7 @@ export function WhatsAppTile() {
     : s.simulation ? <Pill tone="warn">Simulation</Pill>
     : !s.provider ? <Pill>Not set up</Pill>
     : broken ? <Pill tone="warn">Needs attention</Pill>
-    : <Pill tone="ok">{s.provider === "fake" ? "Ready (test mode)" : "Ready (test number)"}</Pill>;
+    : <Pill tone="ok">{s.provider === "fake" ? "Ready (test mode)" : s.provider === "kapso" ? "Ready (Kapso test number)" : "Ready (test number)"}</Pill>;
   return (
     <li className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 max-w-xl">
@@ -364,7 +364,7 @@ export function WhatsAppTile() {
             {s.display_number ? <li>Sending number: {s.display_number}</li> : null}
             <li>Test phones allowed: {s.allowlist_count}{s.allowlist_count ? "" : " (none: nothing can be sent)"}</li>
             <li>Replies from clients: {s.webhook_ready ? "set up" : "not set up yet (the webhook needs its secrets)"}</li>
-            <li>Approved template for first messages: {s.template_set ? "set" : "not set (only clients who wrote in the last 24 hours can be reached)"}</li>
+            <li>Approved template for first messages: {s.provider === "kapso" ? "not possible on the test number (the tester must join it and write first)" : s.template_set ? "set" : "not set (only clients who wrote in the last 24 hours can be reached)"}</li>
             <li>Automatic replies to a client's tap: {s.auto_replies !== true ? "off (a tap becomes a note for you; the STOP confirmation still goes)" : "on"}</li>
             <li>Sending switch: {s.sending_enabled ? "on" : "off (nothing is sent)"}. Sent today by your company: {s.sent_today} (email and WhatsApp together). The limit of {s.daily_limit} a day is shared by all companies{s.platform_sent_today !== undefined ? `; ${s.platform_sent_today} used today (NoChase staff only)` : ""}.</li>
           </ul>

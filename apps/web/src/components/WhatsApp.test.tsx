@@ -176,6 +176,12 @@ describe("M13-W03: the Settings tile and the draft options", () => {
     await screen.findByText("Not set up");
     expect(screen.getByText(/Not connected yet: reminders go by email/)).toBeTruthy();
   });
+  it("Kapso's test number: named as such, and says the tester must write first", async () => {
+    waStatus.value = { ...st, provider: "kapso", template_set: false };
+    shell(<ul><WhatsAppTile /></ul>);
+    await screen.findByText("Ready (Kapso test number)");
+    expect(screen.getByText(/not possible on the test number \(the tester must join it and write first\)/)).toBeTruthy();
+  });
   it("ready: shows what is set up and the one daily limit, and never a secret", async () => {
     waStatus.value = st;
     const { container } = shell(<ul><WhatsAppTile /></ul>);

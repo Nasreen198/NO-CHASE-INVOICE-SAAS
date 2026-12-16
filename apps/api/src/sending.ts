@@ -15,7 +15,7 @@ import type { EmailConfig, OutgoingEmail } from "./email.js";
 import { buildCandidate, cancelDraft, contentHash, draftStaleness, factsKey, insertDraft, recheckDrafts } from "./reminders.js";
 import { businessContext, evaluateInvoices } from "./status.js";
 import { renderWhatsApp, type FactsSnapshot } from "./templates.js";
-import { LIST_BUTTON_LABEL, NO_WHATSAPP, SIMULATED_WHATSAPP, reminderOptions, type OutgoingWhatsApp, type WhatsAppConfig } from "./whatsapp.js";
+import { LIST_BUTTON_LABEL, NO_WHATSAPP, SIMULATED_WHATSAPP, canHearReplies, reminderOptions, type OutgoingWhatsApp, type WhatsAppConfig } from "./whatsapp.js";
 
 export const APPROVAL_HOURS = 48; // decision D4
 /** A send still "pending" after this long is treated as interrupted (crash between provider call and record; V5-01). */
@@ -257,7 +257,7 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     if (!sim && !wa.provider) return wait("WhatsApp sending is not set up yet.");
     // Without the app secret every incoming call from Meta is refused (401), so a client's STOP and Meta's failure reports would never
     // arrive. A reminder must not go out while we could not hear the answer (V13-05). It stays approved; nothing is sent.
-    if (!sim && !wa.appSecret) return wait("WhatsApp is not fully set up: the app secret for incoming messages is missing, so a client's STOP could not be received. Nothing was sent: set it, then press Send again.");
+    if (!sim && !canHearReplies(wa)) return wait("WhatsApp is not fully set up: the app secret for incoming messages is missing, so a client's STOP could not be received. Nothing was sent: set it, then press Send again.");
     // The words that go out are exactly the approved words, and fit WhatsApp's limit.
     const filled = renderWhatsApp(r.facts_snapshot);
     if (filled.body !== r.body) return block("The WhatsApp wording no longer matches the approved template");
@@ -270,6 +270,8 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     } else if (wa.template) {
       msg = { kind: "template", to: r.recipient, name: wa.template.name, language: wa.template.language, bodyParams: filled.params,
         quickReplyPayloads: reminderOptions(id).map((o) => o.id) };
+    } else if (wa.provider!.name === "kapso") {
+      return wait("This client has not written to the WhatsApp test number in the last 24 hours, so nothing was sent. The test number can't start a chat: ask the tester to send it a message, then press Send again.");
     } else {
       return wait("This client has not written to you in the last 24 hours, and no approved WhatsApp template is set up, so nothing was sent. A template must be approved by Meta first.");
     }
