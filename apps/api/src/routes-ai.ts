@@ -17,7 +17,7 @@ import { businessContext } from "./status.js";
 import { checkCurrency, type Exponent } from "./money.js";
 import { MAX_LINES, parseQuantity, parseUnitPrice } from "./invoice-math.js";
 import { EMAIL, PHONE } from "./routes-m9.js";
-import { INVOICE_DRAFT_FIELDS, INVOICE_DRAFT_SYSTEM, invoiceTextBlock, readJsonObject, realDate, redact, type AiAnswer, type AiConfig } from "./ai.js";
+import { aiFailureText, INVOICE_DRAFT_FIELDS, INVOICE_DRAFT_SYSTEM, invoiceTextBlock, readJsonObject, realDate, redact, type AiAnswer, type AiConfig } from "./ai.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -217,9 +217,9 @@ export function registerAi(app: FastifyInstance, h: AiRouteHelpers) {
     let answer: AiAnswer;
     try {
       answer = await ai.provider.complete(INVOICE_DRAFT_SYSTEM, invoiceTextBlock(safe, input.today));
-    } catch {
+    } catch (e) {
       await markCall(req, callId, false);
-      throw new ApiError(503, "ai_unavailable", "AI help isn't available right now. Fill in the invoice yourself; everything else works as usual.");
+      throw new ApiError(503, "ai_unavailable", aiFailureText(e, "Or fill in the invoice yourself; everything else works as usual."));
     }
     const draft = checkInvoiceDraft(answer.text, { original: input.text, redacted: safe, homeCurrency: input.homeCurrency });
     const f = draft.fields;

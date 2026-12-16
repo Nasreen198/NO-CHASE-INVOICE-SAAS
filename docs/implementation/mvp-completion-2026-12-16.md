@@ -25,12 +25,18 @@ Live site: https://nochase.pages.dev (demo project, synthetic data, test inboxes
 
 No real message was sent and no invoice was created in Xero in this work.
 
+## Update, 2026-12-17
+- **Xero trial (M14-L01): passed** on the Xero Demo Company, from the test project. NC-2001 was sent once as a draft with the same total, approved in Xero and linked, a 10.00 USD payment was pushed and not counted twice, then both were cancelled and NoChase marked the invoice void. The test database shows 1 send, invoice void, payment reversed.
+- **Trial clean-up: done.** NC-1002 and Brightline Media, which came from the wrong Xero organisation, were deleted from SVT Logistics on the test project.
+- **Released after this report:** PR #18 (client emails open inside NoChase) and PR #19 (the Xero fixes from the trial). `main` is `c652362`; the demo API is v30. Sending invoices to Xero is still off on the demo site.
+- **Xero on the demo site works again.** The sign-in had expired. Nasreen reconnected it to "Nochase" at 19:42 UTC on 2026-12-16 and the next sync passed with no changes. The separate sign-in for pushing payments has not been tried since.
+- **AI works on the demo site with a free model.** Between 19:38 and 19:58 UTC on 2026-12-16, `z-ai/glm-5.3:free` answered 3 of 7 requests: invoice details, a reply suggestion and friendlier wording, all correct. The other 4 got no answer. Nasreen chose to stay with free models. Backup free models and a retry are built (CHG-30).
+
 ## 4. Blocked outside NoChase
 | What | Needs |
 |---|---|
 | Real WhatsApp delivery (error 131031) | Meta's business verification result, then one approved test send |
 | First WhatsApp message outside 24 hours | Meta's approval of the reminder template |
-| Invoices to a real Xero organisation (M14-L01) | One trial invoice to the Xero Demo Company with Nasreen |
 | WhatsApp on the demo site | Nasreen sets the secrets there, after Meta unlocks the account. Until then: the simulator |
 
 ## 5. Independently reviewed
