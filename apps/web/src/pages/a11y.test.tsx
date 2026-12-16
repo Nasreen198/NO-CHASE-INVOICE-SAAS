@@ -140,10 +140,13 @@ const importedContacts = { contacts: [{ id: "c1", name: "Ridgeway University", p
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
+const simulator = { simulation: true, phones: [{ contact_id: "ct1", contact_name: "Asha", customer_id: "c1", customer_name: "Nova Studios", phone: "+919000000001", opted_out: false, messages: [
+  { id: "m1", direction: "to_client", body: "Reminder: INV-1 is overdue.", options: [{ id: "nc1.pay.r1", title: "I will pay" }, { id: "nc1.more.r1", title: "More options" }], at: "2026-12-16T10:00:00Z" },
+  { id: "m2", direction: "from_client", body: "hello", options: [], at: "2026-12-16T10:01:00Z" }] }] };
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/accounting/push" ? pushList : path === "/accounting/push/candidates" ? pushCands : path === "/accounting/imported/invoices" ? imported
+  api: vi.fn(async (path: string) => (path === "/whatsapp/simulator" ? simulator : path === "/whatsapp/simulator/messages" ? { ok: true } : path === "/accounting/push" ? pushList : path === "/accounting/push/candidates" ? pushCands : path === "/accounting/imported/invoices" ? imported
     : path === "/accounting/imported/contacts" ? importedContacts : path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : path === "/clients" ? clientsByPath : path === "/invoices" ? { id: "new-1" } : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
     : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/payments?") ? paymentsList : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path.startsWith("/dashboard/overview") ? overview : path.startsWith("/dashboard/recent") ? recent : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
@@ -163,6 +166,7 @@ const { InvoiceDetail } = await import("./InvoiceDetail");
 const { Priority } = await import("./Priority");
 const { Drafts, DraftReview } = await import("./Drafts");
 const { Replies } = await import("./Replies");
+const { WhatsAppSimulator } = await import("./WhatsAppSimulator");
 const { Audit } = await import("./Audit");
 const { Team } = await import("./Team");
 const { Clients, ClientDetail } = await import("./Clients");
@@ -358,6 +362,33 @@ describe("M1-T13 accessibility (axe-core)", () => {
     await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/settings", expect.objectContaining({ method: "PATCH", body: { whatsapp_auto_replies: false } })));
     view.unmount();
   });
+
+  it("settings: an Admin turns WhatsApp simulation on from the Sending panel, which says what stays real", async () => {
+    const { api } = await import("../lib/api");
+    const view = render(atSettings("sending"));
+    await view.findByText("WhatsApp simulation mode");
+    expect(view.container.textContent).toMatch(/Emails are not simulated/);
+    vi.mocked(api).mockClear();
+    fireEvent.click(within(view.container).getByRole("button", { name: "Turn simulation on" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/settings", expect.objectContaining({ method: "PATCH", body: { whatsapp_simulation: true } })));
+    view.unmount();
+  });
+
+  it("the WhatsApp simulator says nothing is sent, has no violations, and a button and a text go to the simulator only", async () => {
+    const { api } = await import("../lib/api");
+    const view = render(inShell(<WhatsAppSimulator />, "/whatsapp-simulator"));
+    const q = within(view.container);
+    await q.findByText("Nothing here is sent to WhatsApp.");
+    expect(await violations(view.container)).toEqual([]);
+    fireEvent.click(q.getByRole("button", { name: "I will pay" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/whatsapp/simulator/messages", { method: "POST", body: { contact_id: "ct1", option: "nc1.pay.r1" } }));
+    const box = q.getByRole("textbox", { name: "Write as the client" });
+    await vi.waitFor(() => expect((q.getByRole("button", { name: "I will pay" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(box, { target: { value: " 20 December " } });
+    fireEvent.click(q.getByRole("button", { name: "Send" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/whatsapp/simulator/messages", { method: "POST", body: { contact_id: "ct1", text: "20 December" } }));
+    view.unmount();
+  }, 30_000);
 
   it("settings: the notification sound can be turned off and previewed; a browser that can't play says so", async () => {
     localStorage.removeItem("nochase-sound");

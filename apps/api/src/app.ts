@@ -102,6 +102,7 @@ const SETTINGS_FIELDS = {
   sending_enabled: { type: "boolean" },
   // M13, D82 condition 2: switches off the AUTOMATIC fixed-wording WhatsApp replies for this business (the STOP confirmation always goes)
   whatsapp_auto_replies: { type: "boolean" },
+  whatsapp_simulation: { type: "boolean" }, // M13: on = WhatsApp goes to the on-screen simulator, never to Meta
   // M9 (D63 #2, #4): shown on created invoices
   address: { anyOf: [{ type: "string", maxLength: 500 }, { type: "null" }] },
   tax_number: { anyOf: [{ type: "string", maxLength: 50 }, { type: "null" }] },
@@ -117,7 +118,7 @@ const FIELD_LABELS: Record<string, string> = {
   name: "Business name", time_zone: "Time zone", home_currency: "Home currency", reply_to_email: "Accounts email",
   grace_days: "Promise grace", min_gap_days: "Minimum gap", claim_check_days: "'Client says paid' check",
   freshness_days: "Payment data freshness", escalation_after: "Escalate after",
-  admin_only_approval: "Admin-only approval", sending_enabled: "Sending", whatsapp_auto_replies: "Automatic WhatsApp replies",
+  admin_only_approval: "Admin-only approval", sending_enabled: "Sending", whatsapp_auto_replies: "Automatic WhatsApp replies", whatsapp_simulation: "WhatsApp simulation mode",
   address: "Address", tax_number: "Tax number", billing_email: "Email on invoices", invoice_prefix: "Invoice number prefix", phone_e164: "Contact number",
 };
 

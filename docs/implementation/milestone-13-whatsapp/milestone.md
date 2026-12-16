@@ -88,5 +88,15 @@ Template to submit to Meta (category *Utility*, language English): the body abov
 2. When unlocked: a permanent system-user token, the app secret, a verify token you choose, set as function secrets on the **test** project first (then demo): `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ALLOWLIST` (your test phones), `WHATSAPP_TEMPLATE_REMINDER` once Meta approves it. Then, in the Meta app, the webhook address `…/functions/v1/api/webhooks/whatsapp` with the `messages` field.
 3. Apply the two migrations to the **demo** project after the tests pass (they are applied to test only).
 
+## Simulation mode (added 2026-12-16)
+**Why:** Meta blocks all delivery (131031) while it reviews the business, and there is no registered company behind NoChase, so approval is uncertain. Nasreen asked for a simulator so a demo does not depend on Meta. Razeen should be told; it changes no rule he approved.
+
+- **Switch:** Settings > Sending, per business, Admin only, audited, **off by default** (`businesses.whatsapp_simulation`).
+- **On-screen phone:** `/whatsapp-simulator`. It shows the reminder with its buttons; a person presses them or writes as the client, and the WhatsApp replies list beside it reacts. It is opened from Settings, Integrations, Replies and a WhatsApp reminder. The word "Simulation" is always visible.
+- **Same logic:** drafts, approval, the facts re-check, the 7-day gap, the reply flow, pauses and STOP are the real code.
+- **What does not apply, because nothing leaves NoChase:** the sending kill switch, the test-phone list, Meta's set-up, the template and the daily limit. All of them are unchanged for real messages.
+- **Nothing reaches Meta while it is on,** not even an answer to a real message. A real message is still recorded and a real STOP still works, but its confirmation is not sent. That is an exception to D82 condition 4, only while the mode is on.
+- **Know before a demo:** a simulated reminder is marked as sent and counts for the 7-day gap; a simulated STOP opts the contact out for good, as a real one does, so use a spare client for it; emails are not simulated. A simulated first reminder does not need Meta's approved template, but a real one does.
+
 ## Risks
 Meta lock and approval timing; the template path and Meta's real payload shapes are tested against the fake and Meta's documentation, not live; Meta policy on "debt collection" (our reading, not Meta's); free test limits (about 5 recipients); the shared test project makes long test runs slow (see issues.md).

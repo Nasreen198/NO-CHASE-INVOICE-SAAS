@@ -290,7 +290,7 @@ describe("E7. the kill switch, the test-phone allowlist and the provider are enf
       expect(sentCount()).toBe(sent);
       // a tap is recorded, but our question is NOT sent
       await h.ok(h.hook(h.tapMsg(h.phoneOf("Ekill"), "pay", id)));
-      expect(await h.lastItem("Ekill")).toMatchObject({ kind: "promise", status: "collecting" });
+      expect(await h.lastItem("Ekill")).toMatchObject({ kind: "promise", status: "pending" }); // no question went out, so a person sees it (D84)
       const out = await h.outbound("Ekill");
       expect(out[out.length - 1]).toMatchObject({ result: "skipped", skipped_reason: "Sending is switched off" });
       expect(sentCount()).toBe(sent);

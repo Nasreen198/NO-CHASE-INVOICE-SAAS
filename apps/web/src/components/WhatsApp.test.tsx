@@ -181,7 +181,7 @@ describe("M13-W03: the Settings tile and the draft options", () => {
     const { container } = shell(<ul><WhatsAppTile /></ul>);
     await screen.findByText("Ready (test mode)");
     expect(screen.getByText(/Test phones allowed: 2/)).toBeTruthy();
-    expect(screen.getByText(/Sent today: 4 of 100 \(email and WhatsApp together\)/)).toBeTruthy();
+    expect(screen.getByText(/Sent today by your company: 4 \(email and WhatsApp together\)\. The limit of 100 a day is shared/)).toBeTruthy();
     expect(container.textContent).not.toMatch(/token|secret/i);
     expect(await violations(container)).toEqual([]);
   });
@@ -201,7 +201,7 @@ describe("M13-W03: the Settings tile and the draft options", () => {
     shell(<ul><WhatsAppTile /></ul>);
     await screen.findByText("Needs attention");
     const alert = screen.getByRole("alert");
-    expect(within(alert).getByText(/error 131031: Business Account locked/)).toBeTruthy();
+    expect(within(alert).getByText(/\(error 131031\): Business Account locked/)).toBeTruthy();
     expect(within(alert).getByText(/Business Support Home/)).toBeTruthy();
   });
   it("not set up: an old error left in the account health is not shown as an alert", async () => {

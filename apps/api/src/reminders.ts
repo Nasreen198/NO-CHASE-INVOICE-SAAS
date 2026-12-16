@@ -47,7 +47,7 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
   const { rows: contacts } = await tx.query<{ id: string; name: string | null; email: string | null; opted_out: boolean; customer_id: string;
     phone_e164: string | null; preferred_channel: string; wa_opt_in: boolean; wa_opted_out: boolean }>(
     `select id, name, email, opted_out, customer_id, phone_e164, preferred_channel::text as preferred_channel,
-            whatsapp_opt_in_at is not null as wa_opt_in, whatsapp_opted_out_at is not null as wa_opted_out
+            whatsapp_opt_in_at is not null as wa_opt_in, (whatsapp_opted_out_at is not null or private.whatsapp_phone_suppressed(phone_e164)) as wa_opted_out
        from public.contacts where business_id = $1 and customer_id = $2 and is_billing`, [businessId, customerId]);
   const k = contacts[0];
   if (!k) return { ok: false, reason: "No billing contact" };
@@ -109,7 +109,8 @@ export async function buildCandidate(tx: Tx, businessId: string, customerId: str
 
 /** What must be identical for a draft to stay valid. */
 export function factsKey(s: FactsSnapshot): string {
-  const wa = s.recipient.channel === "whatsapp" ? [s.recipient.channel, s.recipient.phone] : []; // email keys are unchanged
+  // WhatsApp words say how many days overdue it is, so a new day means new words (V13-07); email keys are unchanged
+  const wa = s.recipient.channel === "whatsapp" ? [s.recipient.channel, s.recipient.phone, s.invoices.map((i) => i.days_late)] : [];
   return JSON.stringify([s.template, s.recipient.email, s.invoices.map((i) => [i.id, i.balance_minor, i.received_minor, i.credit_minor, i.due_date, i.promise_date]), ...wa]);
 }
 export function contentHash(recipient: string, subject: string, body: string, s: FactsSnapshot): string {

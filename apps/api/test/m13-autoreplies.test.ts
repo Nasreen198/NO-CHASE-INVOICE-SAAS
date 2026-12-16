@@ -26,10 +26,10 @@ const visibleItems = async () => ((await h.call(h.member, "GET", "/whatsapp/item
 const sent = () => h.fakeWa.sent.length;
 
 describe("D82 condition 2: the switch itself", () => {
-  it("is ON by default, readable by every member, changeable by Admins only, audited, and per business", async () => {
+  it("is readable by every member, changeable by Admins only, audited, and per business", async () => {
     const g = await h.call(h.viewer, "GET", "/settings");
     expect(g.statusCode, g.body).toBe(200);
-    expect(g.json().whatsapp_auto_replies).toBe(true); // default on: what Razeen approved (option A)
+    expect(g.json().whatsapp_auto_replies).toBe(true); // the harness switched it on; the default is off (m13-approved-rules)
     for (const u of [h.member, h.viewer]) {
       const r = await h.call(u, "PATCH", "/settings", { whatsapp_auto_replies: false });
       expect(r.statusCode, r.body).toBe(403);

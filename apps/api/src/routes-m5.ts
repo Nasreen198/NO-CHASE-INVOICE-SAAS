@@ -7,7 +7,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Tx } from "./db.js";
 import { ApiError } from "./errors.js";
 import type { EmailConfig } from "./email.js";
-import { NO_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
+import { NO_WHATSAPP, SIMULATED_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
 import { notFoundLogged } from "./routes-m2.js";
 import { approveReminder, completeSend, notNow, prepareSend, type SendPlan } from "./sending.js";
 import { businessContext } from "./status.js";
@@ -120,7 +120,8 @@ export function registerM5(app: FastifyInstance, h: M5Helpers) {
     if (plan.kind !== "send") return { id, status: plan.status, message: plan.message };
     // The checks passed and the delivery row is saved: now (and only now) the provider is called.
     // (prepareSend only returns a send plan when the matching provider exists)
-    const result = plan.channel === "whatsapp" ? await whatsapp.provider!.send(plan.whatsapp!) : await email.provider!.send(plan.email!);
+    // Simulation mode was read with the checks, in the same transaction: the plan decides, so Meta can't be called by a late change.
+    const result = plan.channel === "whatsapp" ? await (plan.simulated ? SIMULATED_WHATSAPP.send() : whatsapp.provider!.send(plan.whatsapp!)) : await email.provider!.send(plan.email!);
     // Phase 3: recorded even if the sender's role changed meanwhile (the authorization happened in phase 1; V5-04).
     return asUser(req, async (tx) => completeSend(tx, id, plan, result));
   });

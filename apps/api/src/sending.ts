@@ -15,7 +15,7 @@ import type { EmailConfig, OutgoingEmail } from "./email.js";
 import { buildCandidate, cancelDraft, contentHash, draftStaleness, factsKey, insertDraft, recheckDrafts } from "./reminders.js";
 import { businessContext, evaluateInvoices } from "./status.js";
 import { renderWhatsApp, type FactsSnapshot } from "./templates.js";
-import { LIST_BUTTON_LABEL, NO_WHATSAPP, reminderOptions, type OutgoingWhatsApp, type WhatsAppConfig } from "./whatsapp.js";
+import { LIST_BUTTON_LABEL, NO_WHATSAPP, SIMULATED_WHATSAPP, reminderOptions, type OutgoingWhatsApp, type WhatsAppConfig } from "./whatsapp.js";
 
 export const APPROVAL_HOURS = 48; // decision D4
 /** A send still "pending" after this long is treated as interrupted (crash between provider call and record; V5-01). */
@@ -160,7 +160,9 @@ export type SendPlan =
   // saved, then reported as 409 by the route (an error thrown inside the transaction would undo these changes)
   | { kind: "conflict"; code: "facts_changed" | "approval_expired"; message: string; newDraftId?: string }
   // exactly one of email / whatsapp is set, matching channel; `to` is the address or the E.164 number
-  | { kind: "send"; deliveryId: string; channel: "email" | "whatsapp"; to: string; email?: OutgoingEmail; whatsapp?: OutgoingWhatsApp; invoiceIds: string[] };
+  | { kind: "send"; deliveryId: string; channel: "email" | "whatsapp"; to: string; email?: OutgoingEmail; whatsapp?: OutgoingWhatsApp; invoiceIds: string[];
+      /** set = simulation mode: the route must use the simulator, never Meta; the customer is for the on-screen phone */
+      simulated?: { businessId: string; customerId: string } };
 
 function blockReasonFor(code: string, label: string, chaseReason: string): string {
   if (code === "paid" || code === "overpaid") return "Settled";
@@ -246,13 +248,16 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
 
   if (isWa) {
     // WhatsApp (M13). Same order as email: allowlist, kill switch, provider, ONE daily limit, a delivery row before the call.
-    if (!wa.allowlist.includes(r.recipient)) return block("Live sending not enabled: only test phones can receive WhatsApp messages in the demo");
-    const { rows: bz } = await tx.query<{ sending_enabled: boolean }>("select sending_enabled from public.businesses where id = $1", [businessId]);
-    if (!bz[0]!.sending_enabled) return wait("Sending is switched off (Settings). Nothing was sent: switch it on, then press Send again.");
-    if (!wa.provider) return wait("WhatsApp sending is not set up yet.");
+    const { rows: bz } = await tx.query<{ sending_enabled: boolean; sim: boolean }>("select sending_enabled, whatsapp_simulation as sim from public.businesses where id = $1", [businessId]);
+    // Simulation mode: the message can't leave NoChase, so the gates about leaving (test phones, kill switch, Meta's set-up, the
+    // template, the daily limit) don't apply. Everything else does: approval, the facts re-check, the 7-day gap and the wording.
+    const sim = bz[0]!.sim === true;
+    if (!sim && !wa.allowlist.includes(r.recipient)) return block("Live sending not enabled: only test phones can receive WhatsApp messages in the demo");
+    if (!sim && !bz[0]!.sending_enabled) return wait("Sending is switched off (Settings). Nothing was sent: switch it on, then press Send again.");
+    if (!sim && !wa.provider) return wait("WhatsApp sending is not set up yet.");
     // Without the app secret every incoming call from Meta is refused (401), so a client's STOP and Meta's failure reports would never
     // arrive. A reminder must not go out while we could not hear the answer (V13-05). It stays approved; nothing is sent.
-    if (!wa.appSecret) return wait("WhatsApp is not fully set up: the app secret for incoming messages is missing, so a client's STOP could not be received. Nothing was sent: set it, then press Send again.");
+    if (!sim && !wa.appSecret) return wait("WhatsApp is not fully set up: the app secret for incoming messages is missing, so a client's STOP could not be received. Nothing was sent: set it, then press Send again.");
     // The words that go out are exactly the approved words, and fit WhatsApp's limit.
     const filled = renderWhatsApp(r.facts_snapshot);
     if (filled.body !== r.body) return block("The WhatsApp wording no longer matches the approved template");
@@ -260,7 +265,7 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     // Free text inside the 24-hour window (the client wrote to us); the approved template outside it.
     const { rows: wo } = await tx.query<{ o: boolean }>("select private.whatsapp_window_open($1, $2) as o", [businessId, r.recipient]);
     let msg: OutgoingWhatsApp;
-    if (wo[0]!.o) {
+    if (sim || wo[0]!.o) {
       msg = { kind: "list", to: r.recipient, body: filled.body, buttonLabel: LIST_BUTTON_LABEL, rows: reminderOptions(id) };
     } else if (wa.template) {
       msg = { kind: "template", to: r.recipient, name: wa.template.name, language: wa.template.language, bodyParams: filled.params,
@@ -268,7 +273,8 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     } else {
       return wait("This client has not written to you in the last 24 hours, and no approved WhatsApp template is set up, so nothing was sent. A template must be approved by Meta first.");
     }
-    const key = `${id}:${hash}`;
+    // a simulated send has its own key: it is never mistaken for a real one, nor the other way round
+    const key = sim ? `${id}:${hash}:simulation` : `${id}:${hash}`;
     const { rows: ex } = await tx.query<{ id: string; result: string }>("select id, result::text from public.deliveries where idempotency_key = $1 for update", [key]);
     if (ex[0]?.result === "sent") {
       await tx.query("update public.reminders set status = 'sent', block_reason = null where id = $1", [id]);
@@ -276,7 +282,7 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     }
     await tx.query("select pg_advisory_xact_lock(hashtext('nochase_email_daily_limit'))");
     const { rows: q } = await tx.query<{ n: number }>("select private.messages_sent_today() as n");
-    if (q[0]!.n >= cfg.dailyLimit) return wait("Waiting for quota: today's sending limit (email and WhatsApp together) is reached. Nothing was sent: press Send again tomorrow.");
+    if (!sim && q[0]!.n >= cfg.dailyLimit) return wait("Waiting for quota: today's sending limit (email and WhatsApp together) is reached. Nothing was sent: press Send again tomorrow.");
     let deliveryId: string;
     if (ex[0]) {
       await tx.query("update public.deliveries set result = 'pending', attempted_at = now(), error = null, completed_at = null, claimed_by = $2 where id = $1", [ex[0].id, actor]);
@@ -284,11 +290,12 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     } else {
       const { rows: d } = await tx.query<{ id: string }>(
         `insert into public.deliveries (business_id, reminder_id, channel, provider, idempotency_key, result, recipient, content_hash, claimed_by, first_attempted_at)
-         values ($1, $2, 'whatsapp', $3, $4, 'pending', $5, $6, $7, now()) returning id`, [businessId, id, wa.provider.name, key, r.recipient, hash, actor]);
+         values ($1, $2, 'whatsapp', $3, $4, 'pending', $5, $6, $7, now()) returning id`, [businessId, id, sim ? SIMULATED_WHATSAPP.name : wa.provider!.name, key, r.recipient, hash, actor]);
       deliveryId = d[0]!.id;
     }
     await tx.query("update public.reminders set status = 'queued', block_reason = 'Sending…', updated_at = now() where id = $1", [id]);
-    return { kind: "send", deliveryId, invoiceIds: invIds, channel: "whatsapp", to: r.recipient, whatsapp: msg };
+    return { kind: "send", deliveryId, invoiceIds: invIds, channel: "whatsapp", to: r.recipient, whatsapp: msg,
+      ...(sim ? { simulated: { businessId, customerId: r.customer_id } } : {}) };
   }
 
   // 3. Test inboxes only: the backend allowlist (REQ-SAFE-001, AT-F9-02).
@@ -347,12 +354,25 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
  * same person, so it works even if their role changed during the send (V5-04) and never touches anything else.
  * The provider's own error text stays in deliveries.error; people see a plain reason (V5-07).
  */
+/** Simulation mode: what the on-screen phone shows, with the same words and buttons the real message would carry. */
+export async function showOnSimulatedPhone(tx: Tx, businessId: string, customerId: string, m: OutgoingWhatsApp) {
+  if (m.kind === "template") throw new Error("a simulated message is never a template"); // prepareSend builds a list in simulation mode
+  const options = m.kind === "list" ? m.rows : m.kind === "buttons" ? m.buttons : [];
+  await tx.query(
+    "insert into public.whatsapp_simulated_messages (business_id, customer_id, phone, direction, body, options) values ($1, $2, $3, 'to_client', $4, $5::jsonb)",
+    [businessId, customerId, m.to, m.body, JSON.stringify(options)]);
+}
+
 export async function completeSend(tx: Tx, id: string, plan: Extract<SendPlan, { kind: "send" }>,
   result: { ok: true; providerId: string } | { ok: false; error: string; uncertain: boolean }) {
   const outcome = result.ok ? "sent" : result.uncertain ? "unknown" : "failed";
   const { rows } = await tx.query<{ r: string }>("select private.complete_delivery($1, $2, $3, $4) as r",
     [plan.deliveryId, outcome, result.ok ? result.providerId : null, result.ok ? null : result.error]);
   const recorded = rows[0]?.r;
+  if (plan.simulated && outcome === "sent") {
+    if (recorded === "sent") await showOnSimulatedPhone(tx, plan.simulated.businessId, plan.simulated.customerId, plan.whatsapp!);
+    return { id, status: "sent" as const, recorded, simulated: true, message: "Simulated: the reminder is on the on-screen phone (WhatsApp simulator). Nothing was sent to WhatsApp." };
+  }
   if (outcome === "sent") return { id, status: "sent" as const, message: `Sent to ${plan.to}.`, recorded };
   if (plan.channel === "whatsapp") {
     if (outcome === "unknown") {

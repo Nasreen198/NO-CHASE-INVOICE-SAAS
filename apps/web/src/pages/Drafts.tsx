@@ -3,7 +3,7 @@ import { cn } from "../lib/cn";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, MailCheck } from "lucide-react";
 import { AiWording } from "../components/AiHelp";
-import { ChannelPill, WhatsAppOptionsPreview } from "../components/WhatsApp";
+import { ChannelPill, SimulationNotice, WhatsAppOptionsPreview } from "../components/WhatsApp";
 import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime, REPLY_LABEL, type Draft, type ReplyCategory } from "../lib/api";
@@ -326,7 +326,7 @@ export function DraftReview() {
             <ul className="list-disc pl-5 text-accent2">{(d.checks?.problems ?? []).map((p) => <li key={p}>{p}</li>)}</ul>
           )}
         </div>
-        {notice ? <p role="status" className="mt-3 text-[12.5px] text-ok">{notice}</p> : null}
+        {notice ? <p role="status" className="mt-3 text-[12.5px] text-ok">{notice}{notice.startsWith("Simulated") ? <> <Link className="text-accent2 underline" to="/whatsapp-simulator">Open the simulator</Link></> : null}</p> : null}
         {error ? <div className="mt-3"><ErrorNote>{error}</ErrorNote></div> : null}
         {open && canWrite ? (
           <div className="mt-4 flex flex-wrap gap-2">
@@ -351,6 +351,7 @@ export function DraftReview() {
       {open && canWrite ? (
         <Panel>
           <PanelTitle aside="a person approves the exact text">Approve and send</PanelTitle>
+          {d.channel === "whatsapp" ? <div className="mb-3 empty:hidden"><SimulationNotice /></div> : null}
           {d.status === "draft" ? (
             <div className="flex flex-col gap-3 text-[12.5px]">
               {needsRecipientOk ? (

@@ -14,7 +14,7 @@
  *   - Outside it: an approved TEMPLATE only. Template quick-reply buttons carry a payload we get back on a tap.
  */
 import { Buffer } from "node:buffer"; // not a global on the Supabase runtime (M13-42)
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 
 // ---------------------------------------------------------------- what we send
 export type OutgoingWhatsApp =
@@ -26,7 +26,7 @@ export type OutgoingWhatsApp =
 /** uncertain = Meta may have sent it (timeout, network error, 5xx): never treated as "not sent". */
 export type WaSendResult = { ok: true; providerId: string } | { ok: false; error: string; uncertain: boolean };
 export interface WhatsAppProvider {
-  readonly name: "meta" | "fake";
+  readonly name: "meta" | "fake" | "simulation";
   send(m: OutgoingWhatsApp): Promise<WaSendResult>;
 }
 
@@ -42,6 +42,8 @@ export interface WhatsAppConfig {
   template: { name: string; language: string } | null;
   /** the sending number as shown in Meta (display only; never a secret) */
   displayNumber: string | null;
+  /** our sending number's id at Meta: a signed webhook call about another number is ignored (V13-13). Not set = not checked. */
+  phoneNumberId?: string | null;
 }
 export const NO_WHATSAPP: WhatsAppConfig = { provider: null, allowlist: [], appSecret: null, verifyToken: null, template: null, displayNumber: null };
 
@@ -97,6 +99,19 @@ export class MetaCloudWhatsApp implements WhatsAppProvider {
   }
 }
 
+/**
+ * Simulation mode (businesses.whatsapp_simulation): the message goes to the on-screen phone inside NoChase. This class has no
+ * token, no address and no network call, so nothing can reach Meta through it.
+ */
+export const SIM_ID_PREFIX = "sim.";
+export class SimulatedWhatsApp implements WhatsAppProvider {
+  readonly name = "simulation" as const;
+  async send(): Promise<WaSendResult> {
+    return { ok: true, providerId: `${SIM_ID_PREFIX}${randomUUID()}` };
+  }
+}
+export const SIMULATED_WHATSAPP = new SimulatedWhatsApp();
+
 /** For tests: records every call; can be told to fail or hang. Never sends anything. */
 export class FakeWhatsApp implements WhatsAppProvider {
   readonly name = "fake" as const;
@@ -135,6 +150,7 @@ export function whatsappConfigFromEnv(get: (k: string) => string | undefined): W
     verifyToken: (get("WHATSAPP_VERIFY_TOKEN") ?? "").trim() || null,
     template: tpl ? { name: tpl, language: (get("WHATSAPP_TEMPLATE_LANGUAGE") ?? "").trim() || "en" } : null,
     displayNumber: (get("WHATSAPP_DISPLAY_NUMBER") ?? "").trim() || null,
+    phoneNumberId: phoneId || null,
   };
 }
 
@@ -176,7 +192,7 @@ const strOf = (v: unknown, max = 4096): string | null => {
 export const m13Debug = (): boolean => process.env.M13_DEBUG === "1" && process.env.NODE_ENV !== "production";
 
 /** Reads Meta's payload; anything of an unknown shape is ignored (never throws). */
-export function parseWebhook(body: unknown): { statuses: WaStatus[]; messages: WaMessage[] } {
+export function parseWebhook(body: unknown, phoneNumberId: string | null = null): { statuses: WaStatus[]; messages: WaMessage[] } {
   const out = { statuses: [] as WaStatus[], messages: [] as WaMessage[] };
   const entries = Array.isArray(obj(body)?.entry) ? (obj(body)!.entry as unknown[]) : [];
   for (const e of entries) {
@@ -184,6 +200,7 @@ export function parseWebhook(body: unknown): { statuses: WaStatus[]; messages: W
     for (const ch of changes) {
       const v = obj(obj(ch)?.value);
       if (!v) continue;
+      if (phoneNumberId && strOf(obj(v.metadata)?.phone_number_id, 40) !== phoneNumberId) continue;
       for (const s of Array.isArray(v.statuses) ? v.statuses : []) {
         const so = obj(s);
         const id = strOf(so?.id, 300);
@@ -280,8 +297,15 @@ const addDaysIso = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00
  * Understood: 2026-12-20, "20 December", "20th Dec 2026", "December 20", "Dec 20, 2026", "today", "tomorrow".
  * Not guessed: "5/12" (5 December or 12 May?), "next week", "end of the month": date = null, so a person decides.
  * A date with no year takes the year that puts it closest to today in the wanted direction.
+ * Two different dates ("half on 20 December, the rest on 5 January"): neither is picked (V13-09); a person decides.
  */
 export function parseReplyDate(text: string, today: string, prefer: "future" | "past"): { date: string | null; rest: string } {
+  const one = parseOneDate(text, today, prefer);
+  if (!one.date) return one;
+  const second = parseOneDate(one.rest, today, prefer).date;
+  return second && second !== one.date ? { date: null, rest: text.trim().slice(0, 1000) } : one;
+}
+function parseOneDate(text: string, today: string, prefer: "future" | "past"): { date: string | null; rest: string } {
   const t = text.trim();
   const fin = (date: string | null, m: RegExpExecArray | null) => ({
     date,

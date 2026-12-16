@@ -11,8 +11,8 @@ import { ApiError } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { recheckDrafts } from "./reminders.js";
 import { notFoundLogged } from "./routes-m2.js";
-import { approveItem, handleInbound, handleStatus, listItems, rejectItem, resolveItem, resumeItem, type FlowEnv } from "./whatsapp-flow.js";
-import { m13Debug, parseWebhook, verifySignature, type WhatsAppConfig } from "./whatsapp.js";
+import { approveItem, handleHeld, handleInbound, handleSimulated, handleStatus, listItems, rejectItem, resolveItem, resumeItem, type FlowEnv, type HeldTarget } from "./whatsapp-flow.js";
+import { cleanText, m13Debug, parseWebhook, verifySignature, type WhatsAppConfig } from "./whatsapp.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -59,6 +59,11 @@ const safeEqual = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
+async function staffOnly(tx: Tx) {
+  const { rows } = await tx.query<{ ok: boolean }>("select private.is_staff() as ok");
+  if (!rows[0]?.ok) throw new ApiError(403, "forbidden", "NoChase staff only.");
+}
+
 export const OPT_IN_SOURCES = ["form", "email", "verbal_noted", "other"] as const;
 
 export function registerM13(app: FastifyInstance, h: M13Helpers) {
@@ -68,10 +73,7 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
   // ---- the webhook: signed by Meta. Its own scope keeps the raw body for the signature without changing other routes. ----
   app.register(async (scope) => {
     scope.removeContentTypeParser("application/json");
-    scope.addContentTypeParser("application/json", { parseAs: "string", bodyLimit: 256 * 1024 }, (req, body, done) => {
-      (req as unknown as { rawBody: string }).rawBody = body as string;
-      try { done(null, body ? JSON.parse(body as string) : {}); } catch { done(null, {}); }
-    });
+    scope.addContentTypeParser("application/json", { parseAs: "string", bodyLimit: 3 * 1024 * 1024 }, (_req, body, done) => done(null, body)); // Meta's largest call is 3 MB; it is read only after the signature is checked
 
     // Meta's one-time handshake when the webhook address is saved in the app dashboard.
     scope.get("/webhooks/whatsapp", { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } }, async (req, reply) => {
@@ -87,17 +89,19 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
     });
 
     scope.post("/webhooks/whatsapp", { config: { rateLimit: { max: 600, timeWindow: "1 minute" } } }, async (req, reply) => {
-      const raw = (req as unknown as { rawBody?: string }).rawBody ?? "";
+      const raw = typeof req.body === "string" ? req.body : "";
       if (!verifySignature(raw, req.headers["x-hub-signature-256"] as string | undefined, whatsapp.appSecret)) {
         reply.status(401);
         return { code: "unauthorized", message: "Not signed.", details: null };
       }
-      const { statuses, messages } = parseWebhook(req.body);
+      let body: unknown = {};
+      try { body = JSON.parse(raw); } catch { /* signed, but not JSON: nothing to do */ }
+      const { statuses, messages } = parseWebhook(body, whatsapp.phoneNumberId ?? null);
       let failed = 0;
-      for (const s of statuses.slice(0, 100)) {
+      for (const s of statuses) {
         try { await handleStatus(env, s); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp status not stored"); if (m13Debug()) console.error("[m13 status]", e); }
       }
-      for (const m of messages.slice(0, 100)) {
+      for (const m of messages) {
         try { await handleInbound(env, m); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp message not handled"); if (m13Debug()) console.error("[m13 message]", e); }
       }
       // Anything that failed for a passing reason makes Meta retry the whole call; messages already handled are skipped (duplicate protection).
@@ -169,7 +173,8 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
 
       if (action === "opt_in") {
         if (!c.phone_e164) throw conflict("no_phone", "This contact has no phone number. Add one first.");
-        if (c.opted_out) throw conflict("opted_out", c.out_source === "customer_stop"
+        const { rows: sp } = await tx.query<{ s: boolean }>("select private.whatsapp_phone_suppressed($1) as s", [c.phone_e164]);
+        if (c.opted_out || sp[0]?.s) throw conflict("opted_out", sp[0]?.s || c.out_source === "customer_stop"
           ? "This contact sent STOP on WhatsApp. WhatsApp can't be switched on again by a person."
           : "WhatsApp was withdrawn for this contact. A new opt-in needs the client's fresh agreement; ask an Admin.");
         const source = typeof b.source === "string" && (OPT_IN_SOURCES as readonly string[]).includes(b.source) ? b.source : null;
@@ -206,16 +211,124 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
     }),
   );
 
+  // ---- simulation mode: the on-screen phone. Testing and demo only; nothing here can reach Meta. ----
+  app.get("/whatsapp/simulator", async (req) =>
+    asUser(req, async (tx, _user, m) => {
+      const mm = requireRole(m, ["admin", "member", "viewer"]);
+      const { rows: b } = await tx.query<{ sim: boolean }>("select whatsapp_simulation as sim from public.businesses where id = $1", [mm.businessId]);
+      const { rows: phones } = await tx.query<{ contact_id: string; contact_name: string | null; customer_id: string; customer_name: string; phone: string; opted_out: boolean }>(
+        `select c.id as contact_id, c.name as contact_name, c.customer_id, k.name as customer_name, c.phone_e164 as phone, c.whatsapp_opted_out_at is not null as opted_out
+           from public.contacts c join public.customers k on k.id = c.customer_id and k.business_id = c.business_id
+          where c.business_id = $1 and c.phone_e164 is not null and c.whatsapp_opt_in_at is not null
+          order by k.name, c.name limit 200`, [mm.businessId]);
+      const { rows: msgs } = await tx.query<{ id: string; customer_id: string; phone: string; direction: string; body: string; options: Array<{ id: string; title: string }>; at: string }>(
+        `select id, customer_id, phone, direction, body, options, created_at as at from public.whatsapp_simulated_messages
+          where business_id = $1 order by created_at desc, id limit 500`, [mm.businessId]);
+      msgs.reverse();
+      return {
+        simulation: b[0]?.sim === true,
+        phones: phones.map((p) => ({ ...p, messages: msgs.filter((x) => x.phone === p.phone && x.customer_id === p.customer_id)
+          .map(({ id, direction, body, options, at }) => ({ id, direction, body, options, at })) })),
+      };
+    }),
+  );
+
+  app.post("/whatsapp/simulator/messages", WRITE, async (req) => {
+    const go = await asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const b = readBody(req, { contact_id: "string", text: "string", option: "string" });
+      if (typeof b.contact_id !== "string" || !UUID.test(b.contact_id)) throw bad("Contact: please check this value.", "contact_id");
+      const words = text(b.text, "text", 1000);
+      const option = text(b.option, "option", 256);
+      if (!words === !option) throw bad("Send either a text or one of the options.", "text");
+      const { rows: bz } = await tx.query<{ sim: boolean }>("select whatsapp_simulation as sim from public.businesses where id = $1", [mm.businessId]);
+      if (!bz[0]?.sim) throw conflict("simulation_off", "Simulation mode is off. An Admin can switch it on in Settings, Sending.");
+      const { rows } = await tx.query<{ customer_id: string; phone: string | null; opted_in: boolean }>(
+        "select customer_id, phone_e164 as phone, whatsapp_opt_in_at is not null as opted_in from public.contacts where id = $1 and business_id = $2", [b.contact_id, mm.businessId]);
+      if (!rows[0]) await notFoundLogged(tx, "contact_business", b.contact_id, mm.businessId, user.id);
+      const c = rows[0]!;
+      if (!c.phone || !c.opted_in) throw conflict("not_on_whatsapp", "This contact has no phone number or has not agreed to WhatsApp.");
+      let title: string | null = null;
+      if (option) {
+        // only a button that is really on this phone's screen can be pressed
+        const { rows: o } = await tx.query<{ title: string }>(
+          `select x ->> 'title' as title from public.whatsapp_simulated_messages s, jsonb_array_elements(s.options) x
+            where s.business_id = $1 and s.phone = $2 and s.customer_id = $3 and x ->> 'id' = $4 limit 1`, [mm.businessId, c.phone, c.customer_id, option]);
+        if (!o[0]) throw bad("This option is not on the phone's screen.", "option");
+        title = o[0].title;
+      }
+      const clean = words ? cleanText(words).trim() : null;
+      if (words && !clean) throw bad("Write a message first.", "text");
+      // as for a real message: the reminder the tap belongs to, or else the latest one this phone received
+      const { rows: rem } = await tx.query<{ id: string }>(
+        `select r.id from public.deliveries d join public.reminders r on r.id = d.reminder_id and r.business_id = d.business_id
+          where d.business_id = $1 and d.provider = 'simulation' and d.recipient = $2 and r.customer_id = $3 and d.result::text = 'sent'
+          order by (r.id::text = $4) desc, d.attempted_at desc limit 1`, [mm.businessId, c.phone, c.customer_id, option?.split(".")[2] ?? ""]);
+      return { at: { businessId: mm.businessId, customerId: c.customer_id, contactId: b.contact_id, reminderId: rem[0]?.id ?? null, actor: user.id },
+        m: { phone: c.phone, text: title ?? clean, option: option ?? null } };
+    });
+    const { result } = await handleSimulated(env, go.at, go.m);
+    return { ok: true, result };
+  });
+
+  // ---- D83: messages that could be for more than one business. NoChase staff only; a business can never read this list. ----
+  app.get("/ops/whatsapp-held", async (req) =>
+    asUser(req, async (tx) => {
+      await staffOnly(tx);
+      const { rows } = await tx.query<{ l: unknown[] }>("select private.whatsapp_held_list() as l");
+      return { messages: rows[0]?.l ?? [] };
+    }),
+  );
+  app.post("/ops/whatsapp-held/:id", WRITE, async (req) => {
+    const go = await asUser(req, async (tx) => {
+      await staffOnly(tx);
+      const id = idParam(req);
+      const b = readBody(req, { action: "string", business_id: "string" });
+      if (b.action === "dismiss") {
+        const { rows } = await tx.query<{ ok: boolean }>("select private.whatsapp_held_close($1, null) as ok", [id]);
+        if (!rows[0]?.ok) throw conflict("already_handled", "This message was already handled.");
+        return { id, held: null, business: null };
+      }
+      if (b.action !== "assign") throw bad("Action must be assign or dismiss.", "action");
+      if (typeof b.business_id !== "string" || !UUID.test(b.business_id)) throw bad("Business: please check this value.", "business_id");
+      const { rows } = await tx.query<{ h: ({ message_id: string; phone: string; kind: "text" | "tap" | "other"; body: string | null; at: number; route: HeldTarget; not_a_candidate?: boolean }) | null }>(
+        "select private.whatsapp_held_open($1, $2) as h", [id, b.business_id]);
+      const held = rows[0]?.h;
+      if (!held) throw conflict("already_handled", "This message was already handled.");
+      if (held.not_a_candidate) throw bad("This number has no connection with that business.", "business_id");
+      return { id, held, business: b.business_id };
+    });
+    if (!go.held) return { ok: true, result: "dismissed" };
+    // first the message is saved in the business (a repeat is recognised there), then it leaves the list
+    const { result } = await handleHeld(env, go.held.route, go.held);
+    await asUser(req, async (tx) => { await tx.query("select private.whatsapp_held_close($1, $2)", [go.id, go.business]); });
+    return { ok: true, result };
+  });
+
   // ---- the status tile: what is set up, never a secret ----
   app.get("/whatsapp/status", async (req) => {
     const out = await asUser(req, async (tx, _user, m) => {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
-      const { rows } = await tx.query<{ sending_enabled: boolean; auto: boolean }>("select sending_enabled, whatsapp_auto_replies as auto from public.businesses where id = $1", [mm.businessId]);
-      const { rows: hl } = await tx.query<{ h: { last_error_code: number | null; last_error_title: string | null; last_error_at: string | null; last_ok_at: string | null } | null }>(
-        "select private.whatsapp_health_get() as h");
-      const { rows: n } = await tx.query<{ n: number }>("select private.messages_sent_today() as n");
-      const err = hl[0]?.h;
-      return { sending_enabled: !!rows[0]?.sending_enabled, auto_replies: rows[0]?.auto !== false, health: err ?? null, sent_today: n[0]?.n ?? 0, role: mm.role };
+      const { rows } = await tx.query<{ sending_enabled: boolean; auto: boolean; sim: boolean }>("select sending_enabled, whatsapp_auto_replies as auto, whatsapp_simulation as sim from public.businesses where id = $1", [mm.businessId]);
+      // D86: a business sees only its OWN failures and its own count; the count for the whole platform is for NoChase staff.
+      const { rows: own } = await tx.query<{ error: string | null; code: number | null; at: string | null; ok_at: string | null; sent: number; platform: number | null }>(
+        `with m as (
+           select result::text as result, error, coalesce(completed_at, attempted_at) as at from public.deliveries
+            where business_id = $1 and channel = 'whatsapp' and provider <> 'simulation'
+           union all
+           select result, case when delivery_status = 'failed' or result = 'failed' then error end, coalesce(completed_at, created_at) from public.whatsapp_outbound
+            where business_id = $1 and provider <> 'simulation' and result <> 'skipped'),
+         bad as (select error, at from m where error is not null and at is not null and result in ('failed', 'sent') order by at desc limit 1)
+         select (select error from bad) as error, (select at::text from bad) as at,
+                (select substring(error from '[0-9]{3,6}')::int from bad) as code,
+                (select max(at)::text from m where result = 'sent' and error is null) as ok_at,
+                (select count(*)::int from public.deliveries where business_id = $1 and provider <> 'simulation' and result::text in ('sent', 'pending', 'unknown')
+                    and attempted_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc')
+              + (select count(*)::int from public.whatsapp_outbound where business_id = $1 and provider <> 'simulation' and result in ('sent', 'pending', 'unknown')
+                    and created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc') as sent,
+                case when private.is_staff() then private.messages_sent_today() end as platform`, [mm.businessId]);
+      const o = own[0]!;
+      return { sending_enabled: !!rows[0]?.sending_enabled, auto_replies: rows[0]?.auto === true, simulation: rows[0]?.sim === true, own: o };
     });
     return {
       provider: whatsapp.provider ? whatsapp.provider.name : null,
@@ -226,9 +339,11 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       daily_limit: h.dailyLimit(),
       sending_enabled: out.sending_enabled,
       auto_replies: out.auto_replies,
-      sent_today: out.sent_today,
-      last_error: out.health?.last_error_code ? { code: out.health.last_error_code, title: out.health.last_error_title, at: out.health.last_error_at } : null,
-      last_ok_at: out.health?.last_ok_at ?? null,
+      simulation: out.simulation,
+      sent_today: out.own.sent,
+      ...(out.own.platform !== null ? { platform_sent_today: out.own.platform } : {}),
+      last_error: out.own.error ? { code: out.own.code ?? 0, title: out.own.error.replace(/^WhatsApp\s+\d+:\s*/, "").slice(0, 200) || null, at: out.own.at } : null,
+      last_ok_at: out.own.ok_at,
     };
   });
 }

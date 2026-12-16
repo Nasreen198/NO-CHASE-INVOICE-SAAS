@@ -191,7 +191,7 @@ function ItemCard({ item, canWrite, onDone }: { item: WaItem; canWrite: boolean;
 }
 
 /** Replies page: what clients answered on WhatsApp. Renders nothing for a business with no WhatsApp activity. */
-export function WhatsAppReplies() {
+export function WhatsAppReplies({ showEmpty = false }: { showEmpty?: boolean } = {}) {
   const { me } = useAuth();
   const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
   const [items, setItems] = useState<WaItem[] | null>(null);
@@ -203,7 +203,9 @@ export function WhatsAppReplies() {
   useEffect(load, [load]);
   if (!items && !error) return <Panel><PanelTitle>WhatsApp replies</PanelTitle><SkeletonRows rows={2} label="Loading WhatsApp replies…" /></Panel>;
   if (error && !items) return <Panel><PanelTitle>WhatsApp replies</PanelTitle><ErrorNote>{error}</ErrorNote></Panel>;
-  if (!items?.length) return null;
+  if (!items?.length) {
+    return showEmpty ? <Panel><PanelTitle>WhatsApp replies</PanelTitle><p className="text-[12.5px] text-muted">Nothing yet. What the client answers appears here, for you to decide.</p></Panel> : null;
+  }
   const waiting = items.filter((i) => i.status === "pending" || (i.pause_active && i.status === "resolved"));
   const rest = items.filter((i) => !waiting.includes(i));
   return (
@@ -301,8 +303,21 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
 // ------------------------------------------------------------------------------------------------ Settings: the integration tile
 interface WaStatus {
   provider: "meta" | "fake" | null; display_number: string | null; allowlist_count: number; webhook_ready: boolean; template_set: boolean;
-  daily_limit: number; sending_enabled: boolean; auto_replies?: boolean; sent_today: number;
+  daily_limit: number; sending_enabled: boolean; auto_replies?: boolean; simulation?: boolean; sent_today: number; platform_sent_today?: number;
   last_error: { code: number; title: string | null; at: string | null } | null; last_ok_at: string | null;
+}
+
+/** Shown wherever a person could mistake a simulated message for a real one. Nothing is shown when the mode is off. */
+export function SimulationNotice() {
+  const [on, setOn] = useState(false);
+  useEffect(() => { api<WaStatus>("/whatsapp/status").then((s) => setOn(s?.simulation === true)).catch(() => setOn(false)); }, []);
+  if (!on) return null;
+  return (
+    <p role="status" className="rounded-xl bg-warn/10 px-3 py-2 text-[12.5px] text-warn">
+      <b className="font-semibold">WhatsApp simulation is on.</b> WhatsApp messages appear on an on-screen phone and are not sent.{" "}
+      <Link className="underline" to="/whatsapp-simulator">Open the simulator</Link>
+    </p>
+  );
 }
 
 export function WhatsAppTile() {
@@ -312,6 +327,7 @@ export function WhatsAppTile() {
   // Meta's errors matter only once WhatsApp is connected: a tile for something not set up raises no alert
   const broken = !!s?.provider && !!s.last_error && (!s.last_ok_at || (s.last_error.at ?? "") > s.last_ok_at);
   const state = !s ? <Pill>{error ? "Unavailable" : "Checking…"}</Pill>
+    : s.simulation ? <Pill tone="warn">Simulation</Pill>
     : !s.provider ? <Pill>Not set up</Pill>
     : broken ? <Pill tone="warn">Needs attention</Pill>
     : <Pill tone="ok">{s.provider === "fake" ? "Ready (test mode)" : "Ready (test number)"}</Pill>;
@@ -321,22 +337,23 @@ export function WhatsAppTile() {
         <p className="text-[13px] font-semibold">WhatsApp</p>
         <p className="text-[12px] text-muted">
           {!s ? "Reminders and replies on WhatsApp, for clients who agreed to it."
+            : s.simulation ? <>Simulation mode is on: messages appear on an on-screen phone and nothing is sent to WhatsApp. <Link className="text-accent2 underline" to="/whatsapp-simulator">Open the simulator</Link></>
             : !s.provider ? "Reminders and replies on WhatsApp, for clients who agreed to it. Not connected yet: reminders go by email."
             : "Reminders and replies on WhatsApp, for clients who agreed to it. Email stays the default and the fallback."}
         </p>
-        {s?.provider ? (
+        {s?.provider && !s.simulation ? (
           <ul className="mt-1.5 list-disc pl-4 text-[12px] text-muted">
             {s.display_number ? <li>Sending number: {s.display_number}</li> : null}
             <li>Test phones allowed: {s.allowlist_count}{s.allowlist_count ? "" : " (none: nothing can be sent)"}</li>
             <li>Replies from clients: {s.webhook_ready ? "set up" : "not set up yet (the webhook needs its secrets)"}</li>
             <li>Approved template for first messages: {s.template_set ? "set" : "not set (only clients who wrote in the last 24 hours can be reached)"}</li>
-            <li>Automatic replies to a client's tap: {s.auto_replies === false ? "off (a tap becomes a note for you; the STOP confirmation still goes)" : "on"}</li>
-            <li>Sending switch: {s.sending_enabled ? "on" : "off (nothing is sent)"}. Sent today: {s.sent_today} of {s.daily_limit} (email and WhatsApp together).</li>
+            <li>Automatic replies to a client's tap: {s.auto_replies !== true ? "off (a tap becomes a note for you; the STOP confirmation still goes)" : "on"}</li>
+            <li>Sending switch: {s.sending_enabled ? "on" : "off (nothing is sent)"}. Sent today by your company: {s.sent_today} (email and WhatsApp together). The limit of {s.daily_limit} a day is shared by all companies{s.platform_sent_today !== undefined ? `; ${s.platform_sent_today} used today (NoChase staff only)` : ""}.</li>
           </ul>
         ) : null}
-        {broken && s?.last_error ? (
+        {broken && !s?.simulation && s?.last_error ? (
           <p role="alert" className="mt-1.5 rounded-lg bg-warn/10 px-2.5 py-1.5 text-[12px] text-warn">
-            WhatsApp reported error {s.last_error.code}{s.last_error.title ? `: ${s.last_error.title}` : ""}. Messages may not be delivered.
+            Your last WhatsApp message failed{s.last_error.code ? ` (error ${s.last_error.code})` : ""}{s.last_error.title ? `: ${s.last_error.title}` : ""}. New messages may not be delivered.
             {s.last_error.code === 131031 ? " This is a restriction on the WhatsApp Business account at Meta; check Business Support Home in Meta." : ""}
           </p>
         ) : null}

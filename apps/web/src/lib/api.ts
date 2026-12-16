@@ -68,6 +68,8 @@ export interface Settings {
   sending_enabled: boolean;
   /** D82: false = no automatic fixed-wording WhatsApp reply (the STOP confirmation always goes) */
   whatsapp_auto_replies: boolean;
+  /** M13: true = WhatsApp goes to the on-screen simulator, never to Meta */
+  whatsapp_simulation?: boolean;
   // M9 (D63 #2, #4)
   address?: string | null;
   tax_number?: string | null;

@@ -48,6 +48,15 @@ Each approved fix of the post-audit pass has a regression test. Results are in `
 | V13-11 | approve, reject, resolve and resume with another business's item id answer 404 and write `cross_tenant_access_refused` in the caller's business; an id that exists nowhere is a plain 404 |
 | V13-24 | `M13_DEBUG` is on only for the exact value `1`, and never in production |
 
+## Simulation mode (`apps/api/test/m13-simulation.test.ts`, 11 tests)
+The provider in these tests is the **real** Meta class with a made-up token, and `fetch` is watched: after every test, the number of calls to Meta must be 0.
+- The whole story with sending off, no test phone allowed and a used-up daily limit: reminder, "I will pay", a date, the proposal, a person's approval.
+- A query pauses reminders; More options then Stop opts the contact out and shows the confirmation.
+- Never mixed: the real 24-hour window, the routing of real messages, real messages during the mode, and every gate back when it is off.
+- Roles: only an Admin switches it; a Viewer can look but not press; another business gets 404; only a button on the screen can be pressed.
+
+Web: two tests in `a11y.test.tsx` (the switch, and the simulator page with no accessibility violations).
+
 ## The daily limit in tests (a trap to know about)
 The limit counts **email, WhatsApp and our own replies together, account-wide, per UTC day**, and every test file shares the one test project. M13's own tests send hundreds of messages a day there. A test that starts the app with a small `dailyLimit` (the old files used 100) will find its sends waiting in `queued` once the day's counter is high (it read 196 on 2026-12-14; see issues.md M13-19). So:
 - Tests that are **not** about the limit start the app with `dailyLimit: 1_000_000`.
