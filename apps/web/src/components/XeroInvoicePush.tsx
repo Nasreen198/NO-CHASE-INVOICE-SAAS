@@ -297,7 +297,7 @@ export function InvoicesPush({ pushes, onChanged, onPermissions }: { pushes: Ret
         <>
           <dl className="mb-3 grid gap-x-6 gap-y-2 text-[12.5px] sm:grid-cols-2">
             <Fact label="Sales account in Xero">{s.sales_account ? `${s.sales_account.name ?? "Account"} (${s.sales_account.code})` : "Not chosen"}</Fact>
-            <Fact label="Tax rates">{s.tax_map.length ? s.tax_map.map((t) => <span key={t.rate} className="block">{t.rate}% = {t.tax_name}</span>) : "Not matched"}{missing.length ? <span className="block text-accent2">Not matched: {missing.map((r) => `${r}%`).join(", ")}</span> : null}</Fact>
+            <Fact label="Tax rates">{s.tax_map.length ? s.tax_map.map((t) => <span key={t.rate} className="block">{t.rate}% = {t.tax_name}</span>) : missing.length ? null : "None yet"}{missing.length ? <span className="block text-accent2">Not matched: {missing.map((r) => `${r}%`).join(", ")}</span> : null}</Fact>
           </dl>
           {isAdmin && access ? (
             opts ? (

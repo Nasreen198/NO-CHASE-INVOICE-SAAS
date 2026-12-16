@@ -306,8 +306,8 @@ function PaymentsPush({ push, pushes: p, onChanged }: { push: PushInfo; pushes: 
     const what = `${i.amount} ${i.currency} on ${i.invoice_number ?? "the invoice"}`;
     const b: ReactNode[] = [];
     if (isAdmin && i.status === "waiting_approval") {
-      b.push(<Button key="a" ref={(el) => { if (el) approveRefs.current.set(i.id, el); else approveRefs.current.delete(i.id); }} variant="accent" className={smallButton} aria-label={`Approve ${what}`}
-        disabled={busy !== "" || !live} onClick={() => setConfirm(i)}>Approve</Button>);
+      b.push(<Button key="a" ref={(el) => { if (el) approveRefs.current.set(i.id, el); else approveRefs.current.delete(i.id); }} variant="accent" className={smallButton} aria-label={`Review and approve ${what}`}
+        disabled={busy !== "" || !live} onClick={() => setConfirm(i)}>Review and approve</Button>);
     }
     if (isAdmin && (i.status === "failed" || i.status === "blocked")) b.push(<Button key="r" variant="ghost" className={smallButton} aria-label={`Retry ${what}`} disabled={busy !== ""} onClick={() => void act("retrying", () => api(`/accounting/push/${i.id}/retry`, { method: "POST" }), () => "Checked Xero again. It waits for approval.")}>Retry</Button>);
     if (isAdmin && i.status === "blocked" && i.possible_match_in_xero) b.push(<Button key="m" variant="ghost" className={smallButton} aria-label={`Mark ${what} as already in Xero`} disabled={busy !== ""} onClick={() => void act("marking", () => api(`/accounting/push/${i.id}/mark-in-xero`, { method: "POST" }), () => "Linked to the payment already in Xero. Nothing was sent.")}>Mark as already in Xero</Button>);

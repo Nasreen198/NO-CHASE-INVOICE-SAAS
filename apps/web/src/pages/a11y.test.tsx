@@ -709,7 +709,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
       expect(prep.textContent).toMatch(/\(1\)/);
       // waiting for approval: an Admin approves, after a confirm that names the amount, the invoice, the account and the marker
       const waiting = q.getByRole("heading", { name: "Waiting for approval (1)" }).closest("section")!;
-      const approveBtn = within(waiting).getByRole("button", { name: "Approve 400.00 USD on INV-0027" });
+      const approveBtn = within(waiting).getByRole("button", { name: "Review and approve 400.00 USD on INV-0027" });
       expect(waiting.textContent).toMatch(/Xero owing when prepared: 1000\.00 USD/);
       fireEvent.click(approveBtn);
       // the facts side by side: NoChase's payment and Xero as it was when prepared
@@ -748,7 +748,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
       await qv.findByText("Payments that can be pushed");
       await qv.findByText("INV-0031");
       expect(qv.queryAllByRole("checkbox")).toHaveLength(0);
-      expect(qv.queryByRole("button", { name: /Prepare for approval|^Approve|^Retry|^Cancel|Set up push|Sign in again|Remove push access|Switch (payments|invoices)/ })).toBeNull();
+      expect(qv.queryByRole("button", { name: /Prepare for approval|pprove|^Retry|^Cancel|Set up push|Sign in again|Remove push access|Switch (payments|invoices)/ })).toBeNull();
       w.unmount();
     } finally { delete conn.push; me.membership.role = "admin"; }
   }, 30_000);
@@ -996,7 +996,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
       expect(q.getByRole("heading", { level: 2, name: /Pull from Xero/ }).closest("section")).not.toBe(push);
       expect(q.queryByRole("heading", { name: /Send invoices to Xero/ })).toBeNull();
       // separate switches: invoices on, payments off; so an invoice can be approved and a payment can't
-      const payment = await pay.findByRole("button", { name: "Approve 400.00 USD on INV-0027" }) as HTMLButtonElement;
+      const payment = await pay.findByRole("button", { name: "Review and approve 400.00 USD on INV-0027" }) as HTMLButtonElement;
       expect(payment.disabled).toBe(true);
       expect(pay.getByText(/Payments are switched off/)).toBeTruthy();
       expect((inv.getByRole("button", { name: "Review and approve NC-1007" }) as HTMLButtonElement).disabled).toBe(false);
