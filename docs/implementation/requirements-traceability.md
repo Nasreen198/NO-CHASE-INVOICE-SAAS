@@ -87,6 +87,10 @@ QuickBooks (gate 🟡) and Xero are built and merged. Zoho Books is being built 
 | REQ-ACC-005 | Daily sync before the daily check, plus Sync now; one at a time; logged | M11-T05 | `jobs.ts`, `routes-m11.ts`, migration 3200 | PASS |
 | REQ-ACC-006 | Problems listed with reasons; the rest still syncs | M11-T06 | `accounting-sync.ts` | PASS |
 | REQ-ACC-007 | Read only: no call writes to the books | M11-T07; `m11-xero.test.ts` | `accounting.ts` (read tools only) | PASS |
+| REQ-ACC-020 | Invoices made in NoChase are created in Xero as drafts, only after an Admin approves exactly what is shown | M14-T01 to T05 (`m14.test.ts`) | `invoice-push.ts`, `routes-m14.ts` | PASS (stand-in); M14-L01 open |
+| REQ-ACC-021 | Nothing is created twice: key, look-up before every new send, stopped workers recovered | M14-T07 to T09, V14-01, V14-02 | `invoice-push.ts`, `accounting-push.ts` | PASS (stand-in); M14-L01 open |
+| REQ-ACC-022 | Once in Xero, Xero is the master: total, dates, payments and void follow; a deleted draft is unlinked | M14-T11, T12, T14, V14-03 | `accounting-sync.ts`, migration 20261216140000 | PASS (stand-in) |
+| REQ-ACC-023 | One Push to Xero section; invoices and payments keep separate switches, settings and approvals; one history | M14-W01 to W03 (`a11y.test.tsx`) | `XeroPush.tsx`, `XeroInvoicePush.tsx`, `XeroPushParts.tsx` | PASS |
 | Live | A real QuickBooks company; Xero's Demo Company; Zoho Books | M11-T10, M11-T11, Zoho test | — | NOT RUN: QuickBooks needs Nasreen's Intuit login, Xero needs the Demo Company connected, Zoho Books isn't built yet |
 
 ## UI and client-details decisions (D72–D77, live)
