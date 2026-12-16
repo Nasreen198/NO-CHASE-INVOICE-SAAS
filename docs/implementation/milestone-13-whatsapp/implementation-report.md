@@ -66,7 +66,7 @@ Source: Nasreen's approved M13 plan, D79 / CHG-22 (WhatsApp through Meta's Cloud
 ## 6. Blocked, or needs someone else
 - **Meta (Nasreen):** the business account is locked (error 131031 on the test message). Until it is unlocked nothing can be sent live. Meta's approval of the reminder template is also needed; until then only clients who wrote in the last 24 hours can be reached. Neither is worked around.
 - **Credentials (Nasreen enters them; I never do):** `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ALLOWLIST`, `WHATSAPP_TEMPLATE_REMINDER`, set on the **test** project first.
-- **Razeen:** D79's route and fees are answered (2026-12-15, relayed); **D82** (our fixed-wording replies after a tap go out automatically; an exception to PRD rule 2; **no off-switch exists yet**: if Razeen says no, one has to be built. Corrected 2026-12-14, audit V13-01; this report first said they could be switched off with no other change, which was wrong), the template wording, and from M12 V12-08 / V12-12.
+- **Razeen:** answered on 2026-12-15 and 2026-12-16 (relayed by Nasreen): D79's route and fees, D82 (approved with conditions; **the off-switch is still to be built**), D83 to D86. The subscription price is deferred ("can be fixed later"). The changes his answers require are **not built yet**.
 - **Demo project:** the two migrations and the function are not there. They go after the Green Gate.
 - **Audit and gate:** the M13 audit (`docs/prompts/02-nochase-milestone-audit-prompt.md`) has **not** been run, so M13 has **no Green-Gate status yet**. M14 must not start before it.
 

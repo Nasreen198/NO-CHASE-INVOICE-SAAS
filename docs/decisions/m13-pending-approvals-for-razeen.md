@@ -2,7 +2,7 @@
 
 **For:** Razeen Shaheed (founder approval).
 **Prepared:** 2026-12-15 by a Claude session for Nasreen. **Status: draft for Nasreen to check before it goes to Razeen.**
-**Topic 3 (who pays Meta) was answered on 2026-12-15** (Razeen's words, relayed by Nasreen in chat) and is recorded below as such. **Everything else is still undecided:** its answers, approvals and dates are blank. I did not answer anything on Razeen's behalf: the one answer here comes from Nasreen's relay, and I recorded it in her words.
+**Answered (all relayed by Nasreen in chat):** topic 3 (who pays Meta) on 2026-12-15, confirmed on 2026-12-16: **NoChase pays**. On 2026-12-16 Razeen's answer to everything else was **"approved as recommended"**, so each choice below that I recommended is recorded as his choice, with the conditions I attached to it. He added that **the subscription price can be fixed later**. I did not answer anything for him: every entry is his answer as Nasreen relayed it, and the build work that follows is **not done yet**.
 
 **How to answer.** For each topic, tick one choice (or write your own under "Other"), add any conditions, and mark **Approved**, **Rejected** or **Needs revision**. As for D79 (Xero) on 2026-12-10, an answer relayed by Nasreen in chat is fine: write "relayed by Nasreen" and the date. The register at the end collects all the answers on one page.
 
@@ -23,6 +23,8 @@
 7. **"PRD rule 2".** The M13 documents call the approval requirement "PRD rule 2". I could not find a numbered rule with that wording. The nearest PRD text is goal **PG2** ("Every reminder is accurate, approved and re-checked", `docs/prd/nochase-prd-v2.md` line 137) and the safety line at line 927 ("every send passes approval ... and the final re-check"). I cite those.
 
 ## At a glance
+
+**Status 2026-12-16:** all five topics and the smaller items are answered ("approved as recommended"; topic 3: option A, NoChase pays). The register at the end has each answer.
 
 | # | Topic | Registry ID | The question in a line | My recommendation (details in each topic) | Needs your answer before |
 |---|---|---|---|---|---|
@@ -78,10 +80,10 @@ Part B below lists **eight smaller decisions** I found while reading the documen
 **Why:** the client started the exchange by tapping a button we offered; the texts are fixed and hold no facts, links or threats; with B a tap would look like a broken button, and the window may close before a person replies. **Why not simply B:** it is the strictest reading of the rule and costs only convenience, so choose it if the rule should have no exceptions.
 
 ### Your answer
-**Choice:** ☐ A ☐ B ☐ C / Other: ______________________________
-**Conditions or changes:** ______________________________________________
-**Decision:** ☐ Approved ☐ Rejected ☐ Needs revision
-**Name, date, how received** (for example "relayed by Nasreen in chat"): ______________________
+**Choice:** ☒ A
+**Conditions or changes:** the four conditions of my recommendation: (1) the eight texts exactly as listed above, and any later change needs Razeen's approval; (2) a per-business off-switch is built (none exists today); (3) kill switch, allowlist, window, shared daily limit and no reply after STOP stay; (4) the STOP confirmation always goes
+**Decision:** ☒ Approved ☐ Rejected ☐ Needs revision
+**Name, date, how received:** Razeen, relayed by Nasreen in chat, 2026-12-16 ("approved as recommended")
 
 ---
 
@@ -119,10 +121,10 @@ Part B below lists **eight smaller decisions** I found while reading the documen
 - This topic **disappears in large part if topic 3 is answered B** (each business with its own WhatsApp number): a client's STOP would go to the number it was sent to.
 
 ### Your answer
-**2a choice:** ☐ A ☐ B ☐ C / Other: ____________________  **2b choice:** ☐ A ☐ B ☐ C / Other: ____________________
-**Conditions or changes:** ______________________________________________
-**Decision:** ☐ Approved ☐ Rejected ☐ Needs revision
-**Name, date, how received:** ______________________
+**2a choice:** ☒ A  **2b choice:** ☒ A
+**Conditions or changes:** as recommended. 2a routes a reply only when exactly one business can be the answer, and otherwise holds it where no business can read it; that **needs a platform-level review queue to be built**, and until it exists a fixed reply asks the client to answer using the buttons on the specific reminder (**that reply's wording needs Razeen's approval**, as for D82). 2b opts the number out in every business, immediately; email is unaffected
+**Decision:** ☒ Approved ☐ Rejected ☐ Needs revision
+**Name, date, how received:** Razeen, relayed by Nasreen in chat, 2026-12-16 ("approved as recommended")
 
 ---
 
@@ -173,8 +175,8 @@ Nasreen relayed Razeen's answer: "nochase will pay and collect from vendor throu
 
 ### Your answer
 **Choice:** ☒ A  (his words as relayed: "nochase will pay and collect from vendor through subscription")
-**For the test / demo period only:** ☐ A (NoChase pays) ☐ Not yet
-**Conditions or changes:** none stated. Open follow-ups, not stated by Razeen: price and per-business limits; Meta's written confirmation; the test/demo-only question; the overall OK of the route (B1)
+**For the test / demo period only:** not needed: NoChase pays throughout. **Confirmed 2026-12-16 (Nasreen): "its nochase is gonna pay"**, replacing my recommendation of B for production
+**Conditions or changes:** none stated. **Subscription price: to be fixed later (Razeen, relayed 2026-12-16).** Open follow-ups, not stated by Razeen: per-business limits (not built); Meta's written confirmation about the shared account
 **Decision:** ☒ Approved (option A, as relayed) ☐ Rejected ☐ Needs revision
 **Name, date, how received:** Razeen, relayed by Nasreen in chat, 2026-12-15
 
@@ -214,11 +216,11 @@ Nasreen relayed Razeen's answer: "nochase will pay and collect from vendor throu
 **O1.** It is the order the version numbers and the test project already use, it needs no exception, and the Xero migration is inert while its switches are off. If you want to keep Xero's "demo gets nothing until the live proof" rule, **O2** is the next best. In both cases the order is only a plan until the demo project's real table is read.
 
 ### Your answer
-**Choice:** ☐ O1 ☐ O2 ☐ O3 / Other: ______________________
-**May Xero's migrations reach demo before its live proof?** ☐ Yes ☐ No
-**Conditions or changes:** ______________________________________________
-**Decision:** ☐ Approved ☐ Rejected ☐ Needs revision
-**Name, date, how received:** ______________________
+**Choice:** ☒ O1
+**May Xero's migrations reach demo before its live proof?** ☒ Yes ☐ No
+**Conditions or changes:** as recommended: the order remains a plan until the demo project's migration table has been read and the two branches are merged (five text conflicts)
+**Decision:** ☒ Approved ☐ Rejected ☐ Needs revision
+**Name, date, how received:** Razeen, relayed by Nasreen in chat, 2026-12-16 ("approved as recommended")
 
 ---
 
@@ -247,15 +249,17 @@ An invoice can stay paused, and a client's query or payment claim can go unseen,
 **C.** A tap after STOP can still be a real query or a payment claim, and the pause protects the client from a wrong chase. The fix is to make the item visible so the pause cannot be forgotten. **Decide topic 5 together with the general hidden-item problem (V13-10),** because the same change would solve both. It needs a small code change after your answer.
 
 ### Your answer
-**Choice:** ☐ A ☐ B ☐ C ☐ D / Other: ______________________
-**Also fix the general case (client taps, never writes)?** ☐ Yes ☐ No
-**Conditions or changes:** ______________________________________________
-**Decision:** ☐ Approved ☐ Rejected ☐ Needs revision
-**Name, date, how received:** ______________________
+**Choice:** ☒ C
+**Also fix the general case (client taps, never writes)?** ☒ Yes ☐ No
+**Conditions or changes:** as recommended: show the item at once in Replies as a note, and keep the pause for "I have a query" and "Already paid"
+**Decision:** ☒ Approved ☐ Rejected ☐ Needs revision
+**Name, date, how received:** Razeen, relayed by Nasreen in chat, 2026-12-16 ("approved as recommended")
 
 ---
 
 # Part B: smaller decisions I found that are also waiting
+
+**Answered 2026-12-16 ("approved as recommended", relayed by Nasreen):** every item below is approved as I recommended; see the register for each. Nothing else on this page is open.
 
 These are **not** in the five topics. I list them so that nothing is waiting unnoticed; skip any you want Nasreen to decide. Each gives my short recommendation; none is decided.
 
@@ -280,28 +284,30 @@ Leave "Razeen's answer", "Approved / rejected / needs revision" and "Date" blank
 
 | Decision ID | Question | Razeen's answer | Approved / rejected / needs revision | Date | Follow-up implementation required (depends on the answer) |
 |---|---|---|---|---|---|
-| **D82** / V13-01 | May the eight fixed replies be sent automatically (A), or must every customer-facing reply wait for approval (B)? | | ☐ ☐ ☐ | | **A:** build a per-business off-switch; record the approved wording; **B:** build a reply-approval queue and remove auto-send |
-| **V13-02, ordinary replies** | A route by a stated rule, hold only when ambiguous; B hold every shared-number message; C other | | ☐ ☐ ☐ | | **A/B:** a routing rule; **a platform-level review queue where no business sees another's client** |
-| **V13-02, STOP** | A opt out the number in every business; B hold an ambiguous STOP; C other | | ☐ ☐ ☐ | | **A:** a phone-level suppression record checked at opt-in and at send; a test with one phone in two businesses |
+| **D82** / V13-01 | May the eight fixed replies be sent automatically (A), or must every customer-facing reply wait for approval (B)? | **A**, with the four conditions (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | **A:** build a per-business off-switch; record the approved wording; **B:** build a reply-approval queue and remove auto-send |
+| **V13-02, ordinary replies** | A route by a stated rule, hold only when ambiguous; B hold every shared-number message; C other | **A**: route when exactly one business can be the answer, otherwise hold (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | **A/B:** a routing rule; **a platform-level review queue where no business sees another's client** |
+| **V13-02, STOP** | A opt out the number in every business; B hold an ambiguous STOP; C other | **A**: opt the number out in every business (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | **A:** a phone-level suppression record checked at opt-in and at send; a test with one phone in two businesses |
 | **D79 (WhatsApp)**, fees | A NoChase owns the shared WABA and pays; B each business its own account; C other. Test/demo period only: NoChase pays? | **A: "nochase will pay and collect from vendor through subscription"** (relayed by Nasreen). Test/demo-only question: not answered | ☒ Approved (option A) ☐ ☐ | 2026-12-15 | Price and per-business limits (not built); Meta's written confirmation about the shared account; Nasreen fixes the WABA payment method (error 141006); update the D79 row and `integration.md` (done 2026-12-15) |
-| **V13-18** | Migration order O1, O2 or O3; may Xero's migrations reach demo before its live proof? | | ☐ ☐ ☐ | | Merge or order the branches; resolve five text conflicts; read the demo project's migration table; apply in the approved order, with the code |
-| **V13-06 / V13-10** | Tap after STOP: A as is, B show and no pause, C show and keep the pause, D ignore; and the general hidden-item case | | ☐ ☐ ☐ | | **B/C/D:** a small change in the reply flow and the Replies list, with tests |
+| **V13-18** | Migration order O1, O2 or O3; may Xero's migrations reach demo before its live proof? | **O1**; Xero's migrations may reach demo before its live proof: **yes** (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | Merge or order the branches; resolve five text conflicts; read the demo project's migration table; apply in the approved order, with the code |
+| **V13-06 / V13-10** | Tap after STOP: A as is, B show and no pause, C show and keep the pause, D ignore; and the general hidden-item case | **C**; the general hidden-item case also fixed (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | **B/C/D:** a small change in the reply flow and the Replies list, with tests |
 | **D79 (WhatsApp)**, route | Approve the Meta Cloud API route (B1) | **"whatsapp connects through meta only"** (relayed by Nasreen) | ☒ Approved ☐ ☐ | 2026-12-15 | Recorded in `decisions.md` (done). D50 and D55 are superseded as D79 says. Kapso fallback (D79 point 5) dropped, recorded 2026-12-16 (Nasreen's words) |
-| **D81 #4 to #6** (B2) | Accept the three as-built differences | | ☐ ☐ ☐ | | Update the D81 status |
-| **Template wording** (B3) | Approve the reminder template text | | ☐ ☐ ☐ | | Submit to Meta (Nasreen); wording changes are code and tests |
-| **V13-20** (B4) | Keep the five STOP words; add more? | | ☐ ☐ ☐ | | Only if you change the words |
-| **V13-12** (B5) | A per-number cap; reserve part of the limit for reminders | | ☐ ☐ ☐ | | A small code change and a test |
-| **V13-16** (B6) | Show each business only its own failures | | ☐ ☐ ☐ | | A change to the status route and the tile |
-| **V12-08** (B7) | Bounced payments while Xero or QuickBooks is connected | | ☐ ☐ ☐ | | None if kept as built |
-| **V12-12** (B7) | Source of the AI suggestion record | | ☐ ☐ ☐ | | None if kept as built |
-| **D79 ID clash** (B8) | Which line keeps D79 | | ☐ ☐ ☐ | | Renumber the other and update every reference |
+| **D81 #4 to #6** (B2) | Accept the three as-built differences | Accepted as built (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | Update the D81 status |
+| **Template wording** (B3) | Approve the reminder template text | Approved as written in `milestone.md` (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | Submit to Meta (Nasreen); wording changes are code and tests |
+| **V13-20** (B4) | Keep the five STOP words; add more? | Keep the five STOP words (approved as recommended). The extra phrases were only "consider": not decided | ☒ Approved ☐ ☐ | 2026-12-16 | Only if you change the words |
+| **V13-12** (B5) | A per-number cap; reserve part of the limit for reminders | A per-number cap, and part of the daily limit reserved for reminders (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | A small code change and a test |
+| **V13-16** (B6) | Show each business only its own failures | Each business sees only its own failures; the platform count for staff (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | A change to the status route and the tile |
+| **V12-08** (B7) | Bounced payments while Xero or QuickBooks is connected | Keep as built: no (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | None if kept as built |
+| **V12-12** (B7) | Source of the AI suggestion record | Keep as built (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | None if kept as built |
+| **D79 ID clash** (B8) | Which line keeps D79 | Xero keeps D79; the WhatsApp one is renumbered at merge (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | Renumber the other and update every reference |
 
 ---
 
 # Part D: what stays a technical task for Nasreen (no decision from Razeen needed)
 
 - Review, then commit and push the uncommitted fixes, the D82 row, the new migration file and this document.
-- Set the subscription price and per-business limits with Razeen, build the per-business message count and caps, and get Meta's written confirmation about the shared account (from the answer to topic 3).
+- **Build the approved changes** (decisions D82 to D86): the per-business off-switch for the automatic replies; the phone-level STOP rule and the shared-number routing, with a platform-level review queue; showing a tap after STOP (and any item that never gets details) in Replies at once; the per-number cap and the reserved share of the daily limit; each business seeing only its own failures. Each needs tests and a fresh audit.
+- **Wording that still needs Razeen's approval:** the stop-gap reply for an ambiguous shared-number message (D83).
+- The subscription price is deferred ("can be fixed later"). Still to do: the per-business message count and limits (not built) and Meta's written confirmation about the shared account.
 - Run the whole 41-file API test set again before any commit gate (only the affected files were re-run after the latest fixes).
 - Meta: fix the WABA payment method (error 141006), start business verification, and subscribe the app to the `messages` webhook after the WhatsApp API is deployed to the test project and its secrets are set. The credentials are entered by Nasreen only.
 - Read the demo project's real migration table (read-only) before any order is approved, and check PR #14's current state.
