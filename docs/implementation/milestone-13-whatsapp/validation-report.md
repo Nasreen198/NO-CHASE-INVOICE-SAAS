@@ -265,3 +265,50 @@ PRD (FR-16, FR-27) → D79 / D81 / D82 → REQ-WA-001..014 → `milestone.md` �
 
 ### Not required now
 All P4 items (they are recorded, not blocking).
+
+---
+
+# Re-audit, 2026-12-16 (after D82 to D87 were built)
+
+**Who:** a fresh reviewer agent that had not built or audited M13 before. It read `a1dfb32` against `origin/main`, then the fixes in `a1dfb32..6b77a20`. It read code only. The builder checked its findings in the code, fixed them and ran the tests.
+
+## The conditions above
+| Condition | Now |
+|---|---|
+| V13-01: off-switch for automatic replies | Built. Off by default (D87) |
+| V13-02: STOP and typed words on a shared phone | Built (D83) |
+| V13-03, 04, 05, 06, 07, 09, 11, 13, 24 | Fixed and tested |
+| V13-08: special characters in client text | The endless 500 is fixed; the smaller remainder is still open |
+| V13-10: hidden taps and pauses | Built (D84) |
+| V13-12, V13-16: fair use, own failures only | Built (D86) |
+| V13-14, V13-15: opt-in tied to the number, enforced by the database | STOP is kept by the database; a changed number needs a new opt-in. The opt-in rule itself is still checked in the API only |
+| V13-18: order of the Xero and WhatsApp migrations | Filename order; confirmed by the reviewer and on TEST |
+| V13-17: gaps in the activity log | Partly open |
+
+## New findings
+No P0 and no blocker. Three important (RV-1 to RV-3) and three minor (RV-4 to RV-6): all fixed, see `issues.md` M13-55 to M13-60. The re-check called RV-1 to RV-5 closed and RV-6 partly closed; the rest of RV-6 was fixed afterwards and has not been reviewed again.
+
+## Tests (TEST project, one file per process)
+| File | Result |
+|---|---|
+| `m13-approved-rules` | 20/20 |
+| `m13-edge` | 29/29 |
+| `m13` | 19/19 |
+| `m13-simulation` | 11/11 |
+| `m13-fixes` / `m13-autoreplies` | 9/9 each |
+| `m13-unit` / `m13-fixes-unit` | 15/15, 10/10 |
+| `mvp-gaps` | 4/4 |
+
+Every other API test file passed as well. `task09` and `m1` each lost one test in their first run and passed when run again (M13-67, M13-40). This was not one unbroken run, and small fixes were made while it was going. Web: 94/94.
+
+**In the browser** (signed in, TEST data): phone number, opt-in, WhatsApp draft, approval, simulated send, "I will pay", promise approved, STOP, opt-in again offered, and 8 pages at phone width.
+
+## Not proved
+- Delivery through Meta: blocked by 131031. No approved template.
+- A real client reply reaching the deployed app with the new rules.
+
+## Final Green-Gate Status
+**🟡 MILESTONE CONDITIONALLY VERIFIED.** What remains does not block the next step.
+
+## Permission to Proceed
+**YES** to the demo project, where no WhatsApp provider is set up: only the simulator works there. **NO** to messaging any real client until Meta unlocks the account, the template is approved, and Razeen has answered the open questions (the wording for a shared number, the limits 10 and 20%, a new number after STOP).
