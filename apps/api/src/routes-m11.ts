@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Tx } from "./db.js";
 import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
-import { BooksServiceError, PROVIDER_NAMES, type AccountingConfig, type BooksProvider } from "./accounting.js";
+import { BooksServiceError, PROVIDER_NAMES, type AccountingConfig, type BooksConnectionStatus, type BooksProvider } from "./accounting.js";
 import { runSync } from "./accounting-sync.js";
 
 type Role = "admin" | "member" | "viewer";
@@ -107,9 +107,20 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
     if (!c || c.status === "disconnected") throw conflict("not_started", "Start with Connect.");
     const adapter = accounting.adapters[c.provider];
     if (!adapter) throw off(c.provider);
+    const asked = (req.body ?? {}) as { org_id?: unknown };
+    if (asked.org_id !== undefined && (typeof asked.org_id !== "string" || !asked.org_id || asked.org_id.length > 100)) throw new ApiError(400, "validation_failed", "Choose a company from the list.", { field: "org_id" });
     const target = c.pending_account_id ?? c.connected_account_id;
-    let s: { active: boolean; orgName: string | null; orgId: string | null };
+    let s: BooksConnectionStatus;
     try { s = await adapter.connectionStatus(target, mm.businessId); } catch (e) { throw setupError("couldn't confirm the connection", e); }
+    // One sign-in can reach several companies (Xero lists all that person ever connected): a person says which (V14-25).
+    if (s.active && s.orgs) {
+      // only checking a connection that works: it stays with its own company
+      const keep = c.status === "connected" && !c.pending_account_id ? s.orgs.find((o) => o.id === c.org_id) : undefined;
+      const picked = asked.org_id ? s.orgs.find((o) => o.id === asked.org_id) : keep;
+      if (asked.org_id && !picked) throw new ApiError(400, "validation_failed", "That company isn't in this sign-in. Choose one from the list.", { field: "org_id" });
+      if (!picked) return { status: "choose_company", provider: c.provider, org_name: null, company_known: false, companies: s.orgs, previous_company: s.orgs.find((o) => o.id === c.org_id)?.id ?? null };
+      s = { active: true, orgId: picked.id, orgName: picked.name };
+    } else if (asked.org_id && s.orgId !== asked.org_id) throw new ApiError(400, "validation_failed", "That company isn't in this sign-in any more. Sign in again.", { field: "org_id" });
     let oldToRevoke: string | null = null;
     const result = await asUser(req, async (tx, user) => {
       const now = await connection(tx, mm.businessId, true);
@@ -132,7 +143,7 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
       const after = await connection(tx, mm.businessId);
       return { status: after?.status ?? "failed", provider: c.provider, org_name: after?.org_name ?? null, company_known: Boolean(after?.org_id) };
     });
-    if (oldToRevoke && oldToRevoke !== target) { try { await adapter.disconnect(oldToRevoke); } catch { /* the new one works */ } }
+    if (oldToRevoke && oldToRevoke !== target) { try { await adapter.disconnect(oldToRevoke, { keepAccess: true }); } catch { /* the new one works */ } }
     return result;
   });
 

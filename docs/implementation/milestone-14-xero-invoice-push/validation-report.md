@@ -13,7 +13,7 @@ An independent reviewer agent that did not build it (code at `c6e088c`, read onl
 - The reviewer found **no way to create an invoice twice in Xero and no way to read another business's data**. No P0, no P1.
 - It found **23 issues**: 3 P2, 8 P3, 12 P4, plus two suspicions about real Xero. The three P2s could leave a push waiting for ever, or cut a linked invoice off from the sync. **All three are fixed and tested.**
 - Three P3 questions need Razeen. They concern rare cases and don't block the live test on the Demo Company.
-- **Nothing here has been tested against the real Xero** beyond the evidence runs E10–E15. M14-L01 is still to do.
+- **At the audit, nothing had been tested against the real Xero** beyond the evidence runs E10–E15. Since then M14-L01 has run on the Demo Company: see "Live test M14-L01" below.
 
 ## Requirements Coverage
 | Decision (D82) | Result |
@@ -41,10 +41,29 @@ Xero and Composio are stand-ins in every automated test. Real Xero: only E10–E
 - that Xero keeps every amount in 2 decimals (our knowledge, not yet seen in a run);
 - the whole path from the button to the draft. All go into M14-L01.
 
+## Live test M14-L01 (2026-12-16, after the audit)
+TEST project, function v49 (commit `5eb9cce`), real Xero Demo Company, done in NoChase and Xero by Nasreen; the state was read back from the TEST database.
+
+| Step | Result |
+|---|---|
+| Invoice NC-2001, 100.00 + 8.25% tax = 108.25 USD, for a client Xero didn't have | **PASS**: one send, a draft in Xero with a new contact, the same total |
+| Approved in Xero, then synced | **PASS**: the invoice was linked, not imported a second time |
+| Payment of 10.00 recorded in NoChase, approved, pushed | **PASS**: one send, accepted |
+| Synced again | **PASS**: 0 new payments, so it wasn't counted twice |
+| Clean-up: void it in Xero, and the sync voids it in NoChase | **Not done yet** |
+
+This also proved the contact search for a name that isn't there. **Still not proved:** finding an existing contact by name, sending a number again after its draft was deleted, and amounts in 0- or 3-decimal currencies.
+
+It found three problems (V14-24 to 26 below). None created or changed anything twice in Xero:
+- **V14-24.** The first approval wasn't sent. A second API on the same queue had no push settings, took the job and marked it done. Switching Invoices off and on sent it, once.
+- **V14-25.** After signing in to Xero again, NoChase connected the first organisation in Xero's list, "Nochase", instead of the Demo Company. Push switched itself off, as designed, but one sync brought in NC-1002 and the client Brightline Media.
+- **V14-26.** Sign-ins stopped working soon after another was replaced. Xero's documentation says that revoking one sign-in removes **all** that person's connections to the app, and NoChase revoked the old one each time. This is the likely cause; it isn't proved.
+
 ## Regression Testing
 - Before the fixes (`e455fe8`): the whole API suite, 782 of 784. The 2 failures were older job tests held up by a full TEST queue; both passed when run again.
 - After the fixes: the payment push (M12), sync (M11), invoices (M9) and import (M2) tests, 172 of 173. The one failure was a speed limit (1,000 rows imported in 11.2 s; the limit is 10 s) while TEST was busy. `m2.test.ts` run again: 46 of 46. M14 doesn't change the import code.
 - Web: 71 of 71 (9 files). Python reference checks: 253 of 253.
+- After the fixes for V14-24 to 26 (2026-12-17): M11 (QuickBooks and Xero), M12 and M14 on TEST, 91 of 92. The one failure was an expected list of activity-log entries that the new checks in that test had made longer; corrected, and that group run again: 3 of 3. Web 96 of 96.
 - **Not done:** one fully green run of the whole API suite, before or after the fixes.
 
 ## Database Validation
@@ -108,8 +127,12 @@ One, cautious, to confirm with Razeen: an invoice in a currency without decimals
 | V14-22 | P4 | A changed client email blocks an approved push even when it isn't sent | Accepted: it's prepared again |
 | V14-23 | P4 | A stored error could hold the idempotency key | Fixed |
 
+| V14-24 | P2 | A server without push settings takes a push job and marks it done, so an approved push waits until something re-queues it (found in M14-L01) | Fixed: the job goes back to the queue, and every sync re-queues what is still waiting |
+| V14-25 | P2 | A sign-in that reaches several Xero organisations connects the first one in the list (found in M14-L01) | Fixed: nothing is connected until an Admin chooses. A push sign-in counts if it reaches the connected organisation |
+| V14-26 | P2 | Replacing a sign-in revokes it, which in Xero can end the new one and those of other businesses that use the same app and person (found in M14-L01) | Fixed for replaced and refused sign-ins: they're deleted without revoking. **Disconnect still revokes on purpose** |
+
 ## Issues Fixed
-V14-01 to 04, 06, 07, 09, 10, 12 to 15, 17, 18, 20, 23. Database part: `20261216213000_m14_audit_fixes.sql`.
+V14-01 to 04, 06, 07, 09, 10, 12 to 15, 17, 18, 20, 23. Database part: `20261216213000_m14_audit_fixes.sql`. After M14-L01: V14-24 to 26, branch `fix/m14-push-job-kept` (no migration).
 
 ## Remaining Issues
 **For Razeen (none blocks the next step):**
@@ -118,7 +141,7 @@ V14-01 to 04, 06, 07, 09, 10, 12 to 15, 17, 18, 20, 23. Database part: `20261216
 3. **V14-11:** may NoChase treat a gap of up to 0.01 per line as paid? Recommended: yes.
 4. **V14-04:** keep refusing yen invoices Xero can't hold exactly? Recommended: yes.
 
-**Others:** M14-L01; one fully green run of the whole API suite (the leftover "Perf Co" businesses on TEST slow it down; deleting them needs Nasreen's yes); the top menu at 1280 px.
+**Others:** the clean-up step of M14-L01; TEST and the live site share one Xero app and one Xero user, so **Disconnect on one can end the other's sign-in** until the live site has its own app (R-32); one fully green run of the whole API suite (the leftover "Perf Co" businesses on TEST slow it down; deleting them needs Nasreen's yes); the top menu at 1280 px.
 
 ## Risk Assessment
 Low for the Demo Company test. V14-08 and the separate Xero app for the live site should be settled before any real organisation is connected.
@@ -130,4 +153,4 @@ Complete: REQ-ACC-020 to 023 in `requirements-traceability.md`.
 🟡 **MILESTONE CONDITIONALLY VERIFIED**: only non-blocking issues remain. They don't affect the next step.
 
 ## Permission to Proceed
-**YES**, to M14-L01 on the Xero Demo Company. Going live waits for M14-L01 to pass and Nasreen's OK.
+**YES**, to M14-L01 on the Xero Demo Company. Switching invoices on for the live site waits for the last step of M14-L01, the fixes for V14-24 to 26 being deployed, and Nasreen's OK.

@@ -30,7 +30,7 @@ import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { toDecimal } from "./money.js";
 import { minorOf } from "./accounting-sync.js";
-import { ComposioXero, decimalOf, findListOrNull, xeroDay, type AccountingConfig, type BooksAdapter } from "./accounting.js";
+import { ComposioXero, decimalOf, findListOrNull, xeroDay, type AccountingConfig, type BooksAdapter, type BooksConnectionStatus } from "./accounting.js";
 
 const BASE = "https://backend.composio.dev/api/v3.1";
 const XERO = "https://api.xero.com/api.xro/2.0";
@@ -914,9 +914,12 @@ export class FakeXeroWriter implements BooksWriter {
 
 /** Stand-in for the write-enabled Composio connection (link, status, revoke). */
 export class FakePushConnector implements BooksAdapter {
-  links = 0; active = true; orgId = "9341"; orgName = "Demo Company (Global)"; disconnected: string[] = [];
+  links = 0; active = true; orgId = "9341"; orgName = "Demo Company (Global)"; disconnected: string[] = []; kept: string[] = []; orgs: Array<{ id: string; name: string }> | undefined;
   async connectLink(businessId: string) { this.links += 1; return { redirectUrl: `https://connect.composio.dev/xero-write/${businessId}`, connectedAccountId: `xw_${businessId.slice(0, 8)}_${this.links}` }; }
-  async connectionStatus() { return { active: this.active, orgName: this.active ? this.orgName : null, orgId: this.active ? this.orgId : null }; }
-  async disconnect(id: string) { this.disconnected.push(id); }
+  async connectionStatus(): Promise<BooksConnectionStatus> {
+    if (this.active && this.orgs) return { active: true, orgName: null, orgId: null, orgs: this.orgs };
+    return { active: this.active, orgName: this.active ? this.orgName : null, orgId: this.active ? this.orgId : null };
+  }
+  async disconnect(id: string, opts: { keepAccess?: boolean } = {}) { this.disconnected.push(id); if (opts.keepAccess) this.kept.push(id); }
   async snapshot(): Promise<never> { throw new Error("the push connection doesn't read the books"); }
 }

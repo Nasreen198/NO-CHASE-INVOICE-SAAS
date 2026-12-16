@@ -102,6 +102,21 @@ describe("the Xero reader against a Composio stand-in", () => {
     }
     composio(() => ({ nothing: true }));
     expect(await xero().connectionStatus("ca_1", "biz")).toEqual({ active: true, orgName: null, orgId: null });
+    // several organisations: never the first one by itself (V14-25); the same one twice is one
+    composio(() => [{ tenantId: "n", tenantName: "Nochase" }, { tenantId: ORG, tenantName: "A" }, { tenantId: ORG, tenantName: "A" }]);
+    expect(await xero().connectionStatus("ca_1", "biz")).toEqual({ active: true, orgName: null, orgId: null, orgs: [{ id: "n", name: "Nochase" }, { id: ORG, name: "A" }] });
+    await expect(xero().snapshot("ca_1", "biz", "2026-11-01T00:00:00Z", [])).rejects.toThrow();
+    composio(() => [{ tenantId: ORG, tenantName: "A" }, { tenantId: ORG, tenantName: "A" }]);
+    expect(await xero().connectionStatus("ca_1", "biz")).toEqual({ active: true, orgName: "A", orgId: ORG });
+  });
+
+  it("a replaced sign-in is deleted without cancelling the access in Xero; a real disconnect cancels it (V14-26)", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: string | URL) => { urls.push(String(u)); return new Response("{}", { status: 200, headers: { "content-type": "application/json" } }); }));
+    await xero().disconnect("ca_1", { keepAccess: true });
+    await xero().disconnect("ca_1");
+    expect(urls[0]).toMatch(/connected_accounts\/ca_1$/);
+    expect(urls[1]).toMatch(/ca_1\?revoke_on_delete=true$/);
   });
 
   it("paging: a short page ends it; Xero's page count wins over the page size; a repeated page or the cap is listed as unfinished", async () => {

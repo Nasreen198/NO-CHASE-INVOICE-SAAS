@@ -22,7 +22,7 @@
  *   - anything that can't come in is listed with a reason; the rest still syncs.
  */
 import { withUser, type Tx } from "./db.js";
-import type { JobHandler } from "./jobs.js";
+import { enqueueJob, type JobHandler } from "./jobs.js";
 import { ApiError, conflict } from "./errors.js";
 import { applyPayments, businessToday, isIsoDate, syncLifecycle, type PlannedPayment } from "./imports.js";
 import { checkCurrency, toDecimal, type Exponent } from "./money.js";
@@ -469,6 +469,14 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
       await tx.query(`insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
                       values ($1, $2, 'accounting', $3, 'books_synced', $4)`,
         [businessId, actor, start.runId, JSON.stringify({ provider: start.provider, trigger, status, ...counts, problems: problems.length })]);
+      // a safety net: something approved that no queued job is going to send (V14-24)
+      if ((cfg as { push?: unknown }).push) {
+        const { rowCount: waiting } = await tx.query(
+          `select 1 from public.accounting_connections c where c.business_id = $1 and c.push_status = 'connected' and (
+              (c.push_enabled and exists (select 1 from public.accounting_push_items p where p.business_id = $1 and p.status in ('approved', 'unknown') and (p.next_attempt_at is null or p.next_attempt_at <= now())))
+           or (c.invoice_push_enabled and exists (select 1 from public.accounting_invoice_pushes p where p.business_id = $1 and p.status in ('approved', 'unknown') and (p.next_attempt_at is null or p.next_attempt_at <= now()))))`, [businessId]);
+        if (waiting) await enqueueJob(tx, "accounting_push");
+      }
       return { id: start.runId, status, ...counts, problems };
     });
   } catch (e) {

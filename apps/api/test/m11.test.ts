@@ -277,6 +277,33 @@ describe("M11-T02..T05: syncing the books", () => {
     expect(await invoice("7001")).toMatchObject({ external_id: "7777:130" });
   });
 
+  it("V14-25/26: a sign-in that reaches several companies connects nothing until an Admin chooses; a replaced sign-in is only forgotten", async () => {
+    const conn = async () => (await owner.query("select org_id, org_name, status, connected_account_id, pending_account_id from accounting_connections where business_id = $1", [biz])).rows[0];
+    const confirm = (body?: unknown) => call(admin, "POST", "/accounting/connection/confirm", body);
+    books.orgs = [{ id: "5555", name: "Another Company" }, { id: "7777", name: "Second Company" }];
+    const start = await conn();
+    // checking a connection that works doesn't ask, and never moves to the first company in the list
+    expect((await confirm()).json()).toMatchObject({ status: "connected", org_name: "Second Company" });
+    expect(await conn()).toMatchObject({ org_id: "7777", connected_account_id: start.connected_account_id });
+    // signing in again asks; nothing changes meanwhile
+    await call(admin, "POST", "/accounting/connect", { provider: "quickbooks" });
+    const waiting = await conn();
+    expect((await confirm()).json()).toEqual({ status: "choose_company", provider: "quickbooks", org_name: null, company_known: false, companies: books.orgs, previous_company: "7777" });
+    expect(await conn()).toEqual(waiting);
+    expect((await confirm({ org_id: "9999" })).statusCode).toBe(400);
+    expect((await confirm({ org_id: 5 })).statusCode).toBe(400);
+    expect((await call(member, "POST", "/accounting/connection/confirm", { org_id: "7777" })).statusCode).toBe(403);
+    expect(await conn()).toEqual(waiting);
+    const n = books.disconnected.length;
+    expect((await confirm({ org_id: "7777" })).json()).toMatchObject({ status: "connected", org_name: "Second Company", company_known: true });
+    expect(await conn()).toMatchObject({ org_id: "7777", status: "connected", connected_account_id: waiting.pending_account_id, pending_account_id: null });
+    // the old sign-in is forgotten, but its access isn't cancelled: that would end the new one too
+    expect(books.disconnected.slice(n)).toEqual([start.connected_account_id]);
+    expect(books.kept).toContain(start.connected_account_id);
+    books.orgs = undefined;
+    await call(admin, "POST", "/accounting/connect", { provider: "quickbooks" }); // one waits, for the disconnect below
+  });
+
   it("disconnect keeps the synced invoices and stops syncing", async () => {
     expect((await call(member, "DELETE", "/accounting/connection")).statusCode).toBe(403);
     expect((await call(admin, "DELETE", "/accounting/connection")).json()).toEqual({ status: "disconnected", revoke_failed: false });
