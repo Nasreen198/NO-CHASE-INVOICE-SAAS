@@ -84,6 +84,7 @@ All are listed in `decisions.md` (C1–C9, D1–D76) and `changelog.md` (CHG-01�
 | M10 | Client email (Gmail) | `milestone-10-client-email/` | M9 |
 | M10b | Outlook | `milestone-10b-outlook/` | M10 |
 | M11 | Accounting sync (QuickBooks, Xero, Zoho Books) | `milestone-11-accounting-sync/` | M10 |
+| M12 | Xero two-way sync: push of approved payments (D79, Nasreen; approved by Razeen 2026-12-10) | `milestone-12-xero-two-way-sync/` | M11; built and audited 2026-12-10: 🟡 conditionally verified, switched off (TEST only); live push test (after M11-T11) to come |
 
 Every milestone follows the workflow in `CLAUDE.md`: a branch, `implementation-report.md`, the Prompt 2 audit, then `validation-report.md` with one Green-Gate status. The next milestone starts only after 🟢 or 🟡.
 

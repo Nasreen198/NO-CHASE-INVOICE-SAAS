@@ -21,14 +21,19 @@ const ACTION: Record<string, string> = {
   books_synced: "Accounting sync", books_connected: "Accounting connected", books_connect_started: "Accounting sign-in started",
   books_connect_failed: "Accounting connection failed", books_disconnected: "Accounting disconnected",
   synced_in: "Added by an accounting sync", updated_by_sync: "Changed by an accounting sync",
+  // pushing approved payments to Xero (M12, D79)
+  push_prepared: "Push to Xero prepared", push_approved: "Push to Xero approved", push_sent: "Payment recorded in Xero", push_blocked: "Push to Xero blocked",
+  push_failed: "Push to Xero failed", push_cancelled: "Push to Xero cancelled", push_retried: "Push to Xero retried", push_marked_in_xero: "Marked as already in Xero",
+  push_connect_started: "Push sign-in started", push_connected: "Push access set up", push_connect_failed: "Push access failed",
+  push_disconnected: "Push access removed", push_settings_changed: "Push settings changed",
 };
 const ENTITY: Record<string, string> = {
   invoice: "Invoice", customer: "Client", contact: "Contact", reminder: "Reminder", hold: "Hold", promise: "Promise", dispute: "Dispute",
-  payment: "Payment", import: "Import", business: "Settings", membership: "Team", task: "Task", job: "Daily check", accounting: "Accounting",
+  payment: "Payment", import: "Import", business: "Settings", membership: "Team", task: "Task", job: "Daily check", accounting: "Accounting", accounting_push: "Push to Xero",
 };
 const label = (a: string) => ACTION[a] ?? a.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 /** Ids are left out of the details line. */
-const HIDDEN = new Set(["invoice_id", "customer_id", "contact_id", "delivery_id", "provider_message_id", "reminder_id"]);
+const HIDDEN = new Set(["invoice_id", "customer_id", "contact_id", "delivery_id", "provider_message_id", "reminder_id", "payment_id", "approved_by"]);
 /** A short, readable line for the details (no raw JSON). */
 function details(v: unknown): string {
   if (!v || typeof v !== "object") return "";

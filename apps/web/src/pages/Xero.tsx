@@ -4,15 +4,17 @@
  *   - the connection: GET /accounting/connection, POST /accounting/connect and /connection/confirm, DELETE /connection;
  *   - pulling from the books: POST /accounting/sync. One sync brings in invoices, clients and payments together (credit
  *     notes count through the amount due); there's no sync of one kind on its own, so the page doesn't offer one;
- *   - pushing to the books: nothing. NoChase is read only towards the books (D69), so that group says so and has no buttons;
+ *   - pushing to the books (M12, D79): approved payments only, in XeroPushPanel; while the server switch is off (the
+ *     default) that group says nothing is pushed and has no buttons;
  *   - sync activity: the last syncs the API returns (5), with what each changed and what couldn't come in.
  * Xero stays the system of record; NoChase follows its amounts and keeps its own items (holds, promises, reminders).
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { ArrowDownToLine, ArrowUpFromLine, CalendarClock, CircleCheck, CreditCard, FileText, History, Lock, PlugZap, ReceiptText, RefreshCw, TriangleAlert, Users } from "lucide-react";
+import { ArrowDownToLine, CalendarClock, CircleCheck, CreditCard, FileText, History, Lock, PlugZap, ReceiptText, RefreshCw, TriangleAlert, Users } from "lucide-react";
 import { Button, EmptyState, ErrorNote, ErrorState, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { changesIn, NAMES, plural, runSummary, useBooks, when, type Run } from "../components/Accounting";
+import { ImportedPanel, pushLive, XeroPushPanel } from "../components/XeroPush";
 import { cn } from "../lib/cn";
 
 const RESULT: Record<Run["status"], { label: string; tone: "ok" | "warn" | "neutral" | "accent" }> = {
@@ -63,7 +65,7 @@ export function XeroPage() {
             <span aria-hidden className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent2"><PlugZap size={20} /></span>
             <div className="min-w-0">
               <h2 className="text-[17px] font-semibold tracking-tight text-ink">{name}</h2>
-              <p className="max-w-2xl text-[12.5px] text-muted">Read only. NoChase never changes your books.</p>
+              <p className="max-w-2xl text-[12.5px] text-muted">{pushLive(info.push) && connected ? "Reads your books. Pushes only payments an Admin approves; never anything else." : "Read only. NoChase never changes your books."}</p>
             </div>
           </div>
           {!setUp ? <Pill>Not set up yet</Pill> : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
@@ -141,14 +143,7 @@ export function XeroPage() {
           {canSyncHere ? <div className="mt-3 flex flex-wrap items-center gap-2">{syncButton(`Sync all from ${name}`)}</div> : null}
         </Panel>
 
-        <Panel className="border-dashed">
-          <Direction icon={<ArrowUpFromLine size={15} />} title={`Push to ${name}`} flow={`NoChase → ${name}`} tone="neutral" />
-          <p className="mb-3 text-[12.5px] text-muted">Not available: NoChase only reads your books.</p>
-          <ul className="flex flex-col gap-2">
-            <Operation off icon={<FileText size={16} />} title="Approved invoice changes" text={`Change it in ${name}; the next sync brings it in.`} />
-            <Operation off icon={<CreditCard size={16} />} title="Recorded payments" text={`Record it in ${name} too; it won't count twice.`} />
-          </ul>
-        </Panel>
+        <XeroPushPanel push={c?.provider === "xero" || !c ? info.push : undefined} connected={connected && c?.provider === "xero"} onChanged={() => void b.load()} />
       </div>
 
       {/* ---- needs attention ---- */}
@@ -170,6 +165,9 @@ export function XeroPage() {
           ) : <EmptyState icon={<CircleCheck size={18} />} title="Nothing needs attention">{lastOk ? "Everything in the last sync came in." : "Items that can't come in are listed here after a sync."}</EmptyState>}
         </Panel>
       ) : null}
+
+      {/* ---- read only: what came in (M12) ---- */}
+      {connected ? <ImportedPanel name={name} /> : null}
 
       {/* ---- sync activity ---- */}
       <Panel>
