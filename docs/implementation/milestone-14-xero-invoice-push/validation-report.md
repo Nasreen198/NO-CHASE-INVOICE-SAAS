@@ -52,7 +52,7 @@ TEST project, function v49 (commit `5eb9cce`), real Xero Demo Company, done in N
 | Synced again | **PASS**: 0 new payments, so it wasn't counted twice |
 | Clean-up: payment reversed in NoChase, removed in Xero, invoice voided in Xero, synced | **PASS**: the sync at 19:24 UTC voided it in NoChase; still one send |
 
-**Result: M14-L01 PASSED.** Left over from V14-25: NC-1002 and Brightline Media, still in the TEST business.
+**Result: M14-L01 PASSED.** The two rows V14-25 left on TEST (NC-1002 and Brightline Media) were deleted on 2026-12-17 with Nasreen's yes; nothing was linked to them.
 
 This also proved the contact search for a name that isn't there. **Still not proved:** finding an existing contact by name, sending a number again after its draft was deleted, and amounts in 0- or 3-decimal currencies.
 
