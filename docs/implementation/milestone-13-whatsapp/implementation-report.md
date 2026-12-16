@@ -77,5 +77,16 @@ Source: Nasreen's approved M13 plan, D79 / CHG-22 (WhatsApp through Meta's Cloud
 | Tested | yes, on the test project with fakes; see section 4 for the exact counts |
 | Committed | yes, on `milestone-13-whatsapp` |
 | Pushed | the branch only (never `main`) |
-| Deployed | **no**: not to test, not to demo; `main` untouched, so the website is unchanged |
-| Sent to Meta | **no**, ever |
+| Deployed | *When first written (2026-12-14): no.* **Since 2026-12-16: the TEST function only** (v47, commit `52f6cad`, without the simulator and without section 8). Not on the demo project |
+| Sent to Meta | *When first written: no.* **2026-12-16:** one approved text to the one allowlisted test phone and one test message from Meta's own page; both accepted, then failed with 131031 (issues M13-44, M13-45) |
+
+## 8. Added on 2026-12-16
+**Simulator.** With "WhatsApp simulation mode" on (Settings, Sending; Admin only), messages appear on an on-screen phone and go through the same approval, checks and reply logic as real ones. Nothing is sent to Meta, whatever the kill switch says. Simulated and real messages are marked and never mixed. A simulated reminder shows as "sent" on the reminder and invoice pages; the activity log says it was simulated.
+
+**Approved rules D83, D84, D86, and D87.** STOP closes the phone number in every business; a message that could be for several businesses waits for NoChase staff; a tap that gets no question is shown to a person; 10 automatic replies a number a day with 20% of the limit kept for reminders; a business sees only its own failures; automatic replies are off until an Admin switches them on.
+
+**Database:** `20261216000100` (off-switch), `20261216200000` and `20261216210000` (simulator), `20261217000100` (approved rules). All four on the TEST project only.
+
+**Tests:** `m13-approved-rules` 17 of 17, `m13-simulation` 11 of 11, `m13-autoreplies` 9 of 9, unit tests 25 of 25.
+
+**Not built:** the fixed reply that asks a client with a shared number to use the buttons. Its wording needs Razeen (D83).
