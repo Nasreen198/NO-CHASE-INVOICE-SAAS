@@ -64,6 +64,17 @@ export interface AccountingConfig { adapters: Partial<Record<BooksProvider, Book
 export class BooksServiceError extends Error {
   constructor(public status: number, public reason: string | null) { super(`accounting service answered ${status}`); }
 }
+/**
+ * The person's sign-in has ended, so only signing in again helps (V14-27): Composio's "EXPIRED state" (410), or the
+ * tool refusing the token. A bare 401 is Composio refusing NoChase's own key: signing in again wouldn't help.
+ */
+export const signInEnded = (status: number, reason: string | null) =>
+  status === 410 || (status !== 401 && /token.{0,20}expired|expired state|unauthori[sz]ed|invalid_grant|revoked|AuthenticationUnsuccessful/i.test(reason ?? ""));
+/** The same, from the reason a failed sync keeps ("Xero answered 410: …"). */
+export function syncErrorSignInEnded(error: string | null): boolean {
+  const m = / answered (\d{3})(?:: ([\s\S]*))?$/.exec(error ?? "");
+  return Boolean(m && signInEnded(Number(m[1]), m[2] ?? null));
+}
 
 /** Every Composio tool this file may call. All of them only read (M11-T07). */
 export const READ_TOOLS = ["QUICKBOOKS_GET_COMPANY_INFO", "QUICKBOOKS_QUERY_ENTITIES",
@@ -243,7 +254,10 @@ export class ComposioQuickBooks implements BooksAdapter {
       const info = findObject(d, "CompanyInfo") ?? {};
       orgName = str(info.CompanyName ?? findValue(d, "CompanyName")).slice(0, 200) || null;
       orgId = str(info.Id).slice(0, 100) || null;
-    } catch { /* checked below: without the company id the connection isn't used */ }
+    } catch (e) {
+      if (e instanceof BooksServiceError && signInEnded(e.status, e.reason)) return { active: false, orgName: null, orgId: null };
+      /* else checked below: without the company id the connection isn't used */
+    }
     // the realm id is also on Composio's connection record on some versions
     if (!orgId) orgId = str(findValue(r, "realmId") ?? findValue(r, "realm_id")).slice(0, 100) || null;
     return { active, orgName, orgId };
@@ -382,7 +396,11 @@ export class ComposioXero extends ComposioQuickBooks {
       if (all.length > 1) return { active, orgName: null, orgId: null, orgs: all.map((t) => ({ id: t.id.slice(0, 100), name: t.name.slice(0, 200) || "Company without a name" })) };
       const t = all[0];
       return { active, orgName: t?.name.slice(0, 200) || null, orgId: t?.id.slice(0, 100) || null };
-    } catch { return { active, orgName: null, orgId: null }; }
+    } catch (e) {
+      // Composio can still say ACTIVE while Xero refuses the token (V14-27). Anything else isn't known: the caller changes nothing
+      if (e instanceof BooksServiceError && signInEnded(e.status, e.reason)) return { active: false, orgName: null, orgId: null };
+      throw e;
+    }
   }
   override async snapshot(cid: string, bid: string, since: string, knownOpen: string[], orgId?: string): Promise<BooksSnapshot> {
     let tenantId = orgId;
@@ -441,14 +459,18 @@ export class FakeBooks implements BooksAdapter {
   disconnected: string[] = [];
   kept: string[] = [];
   orgs: Array<{ id: string; name: string }> | undefined;
+  /** sign-ins that were never finished, or have ended */
+  dead = new Set<string>();
+  failWith = new BooksServiceError(500, "books down");
   async connectLink(businessId: string) { this.links += 1; return { redirectUrl: `https://connect.example.com/qb/${businessId}`, connectedAccountId: `qb_${businessId.slice(0, 8)}_${this.links}` }; }
-  async connectionStatus(): Promise<BooksConnectionStatus> {
+  async connectionStatus(id?: string): Promise<BooksConnectionStatus> {
+    if (id && this.dead.has(id)) return { active: false, orgName: null, orgId: null };
     if (this.active && this.orgs) return { active: true, orgName: null, orgId: null, orgs: this.orgs };
     return { active: this.active, orgName: this.active ? this.orgName : null, orgId: this.active ? this.orgId : null };
   }
   async disconnect(id: string, opts: { keepAccess?: boolean } = {}) { this.disconnected.push(id); if (opts.keepAccess) this.kept.push(id); }
   async snapshot(_c: string, _b: string, since: string, knownOpen: string[]) {
-    if (this.fail) throw new BooksServiceError(500, "books down");
+    if (this.fail) throw this.failWith;
     this.sinceAsked.push(since);
     this.knownAsked.push(knownOpen);
     const have = new Set(this.invoices.map((i) => i.id));

@@ -27,7 +27,7 @@ import { ApiError, conflict } from "./errors.js";
 import { applyPayments, businessToday, isIsoDate, syncLifecycle, type PlannedPayment } from "./imports.js";
 import { checkCurrency, toDecimal, type Exponent } from "./money.js";
 import { recheckDrafts } from "./reminders.js";
-import { BooksServiceError, PROVIDER_NAMES, type AccountingConfig, type BookInvoice, type BooksProvider, type BooksSnapshot } from "./accounting.js";
+import { BooksServiceError, PROVIDER_NAMES, syncErrorSignInEnded, type AccountingConfig, type BookInvoice, type BooksProvider, type BooksSnapshot } from "./accounting.js";
 
 export interface Problem { kind: string; ref: string; reason: string }
 export interface SyncCounts { customers_added: number; invoices_added: number; invoices_updated: number; invoices_voided: number; payments_recorded: number }
@@ -450,6 +450,7 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
   } catch (e) {
     const why = e instanceof BooksServiceError ? `${PROVIDER_NAMES[start.provider]} answered ${e.status}${e.reason ? `: ${e.reason}` : ""}` : `${PROVIDER_NAMES[start.provider]} couldn't be reached`;
     await finish(why);
+    if (syncErrorSignInEnded(why)) throw new ApiError(502, "accounting_unavailable", `The ${PROVIDER_NAMES[start.provider]} sign-in has ended. Nothing was changed. An Admin signs in again on the Xero page, then syncs.`, { sign_in_ended: true });
     throw new ApiError(502, "accounting_unavailable", `${why}. Nothing was changed; try again later.`);
   }
 

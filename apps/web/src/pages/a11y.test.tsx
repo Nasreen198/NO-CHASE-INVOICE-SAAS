@@ -1088,6 +1088,42 @@ describe("M1-T13 accessibility (axe-core)", () => {
     } finally { pushList.items = wasItems; delete conn.push; salesOff(); }
   }, 30_000);
 
+  it("V14-27: a sign-in that has ended is shown, and an Admin signs in again without disconnecting; a working one can too", async () => {
+    const { api } = await import("../lib/api");
+    const { XeroPage } = await import("./Xero");
+    const real = vi.mocked(api).getMockImplementation()!;
+    const sent: unknown[] = [];
+    let check = { status: "failed", provider: "xero", org_name: "Demo Company (Global)", sign_in_unfinished: true };
+    const raw = "Xero answered 410: 1820: Connected account ca_1 for toolkit 'xero' is in EXPIRED state";
+    const dead = { ...booksConn, connection: { ...booksConn.connection, sign_in_ended: true }, runs: [{ ...booksConn.runs[0], status: "failed", error: raw, problems: [] }, ...booksConn.runs.slice(1)] };
+    vi.mocked(api).mockImplementation(async (...a) => {
+      if (a[0] === "/accounting/connection") return dead;
+      if (a[0] === "/accounting/connection/confirm") return check;
+      if (a[0] === "/accounting/connect") { sent.push((a[1] as { body?: unknown }).body); throw new Error("stop here"); }
+      return real(...a);
+    });
+    try {
+      const v = render(inShell(<XeroPage />, "/integrations/xero"));
+      const q = within(v.container);
+      await q.findByText("Sign-in ended");
+      expect(q.queryByText("Connected", { exact: true })).toBeNull();
+      q.getByText(/sign-in has ended, so nothing syncs\. Sign in again and choose Demo Company \(Global\); don’t disconnect/);
+      expect(q.queryByText(/The last sync failed/)).toBeNull();
+      expect(await violations(v.container)).toEqual([]);
+      fireEvent.click(q.getByRole("button", { name: "Sign in again" }));
+      await waitFor(() => expect(sent).toEqual([{ provider: "xero" }]));
+      fireEvent.click(await q.findByRole("button", { name: "Check the connection" }));
+      await q.findByText("The new sign-in wasn't finished. Xero isn't connected now. Sign in again.");
+      // the check works after all: the warning goes
+      check = { status: "connected", provider: "xero", org_name: "Demo Company (Global)" } as typeof check;
+      fireEvent.click(q.getByRole("button", { name: "Check the connection" }));
+      await q.findByText("The connection works.");
+      await waitFor(() => expect(q.queryByText("Sign-in ended")).toBeNull());
+      q.getByRole("button", { name: "Sign in again" }); // still there, for another company or a new person
+      v.unmount();
+    } finally { vi.mocked(api).mockImplementation(real); }
+  }, 30_000);
+
   // M14-L01 finding V14-25: Xero lists every company the person ever connected
   it("M14-W04: a sign-in that reaches several Xero companies asks which one, warns about another than before, and sends the choice", async () => {
     const { api } = await import("../lib/api");

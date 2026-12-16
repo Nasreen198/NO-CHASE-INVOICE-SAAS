@@ -160,6 +160,8 @@ export class ComposioXeroWriter implements BooksWriter {
     let j: Record<string, unknown> = {};
     try { j = text ? JSON.parse(text) as Record<string, unknown> : {}; } catch { /* not JSON */ }
     if (res.status === 401 || res.status === 403) return { kind: "auth" as const, status: res.status, message: "The accounting service refused NoChase's key" };
+    // the push sign-in is in Composio's EXPIRED state (V14-28): Composio stops the call, so Xero never sees it
+    if (res.status === 410) return { kind: "auth" as const, status: 410, message: "The push sign-in has ended (sign in again)" };
     if (!res.ok) return { kind: "no_answer" as const, status: res.status, message: `The accounting service answered ${res.status}` };
     // Xero's own answer inside Composio's. Documented and seen on the Demo Company (next-steps.md §3 E3–E5, 2026-12-14):
     // { data: Xero's body, status: Xero's status, headers: Xero's headers }, with Composio's own status 200 even when
