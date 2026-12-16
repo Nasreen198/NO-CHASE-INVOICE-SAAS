@@ -89,6 +89,56 @@ describe("M13-W01: the contact's WhatsApp card", () => {
   });
 });
 
+describe("M13-W04: the phone number's country code", () => {
+  const none = { id: "k-1", phone_e164: null, is_billing: true, preferred_channel: "email" };
+  const open = (c: Parameters<typeof WhatsAppContact>[0]["c"], button: string) => {
+    const r = shell(<WhatsAppContact c={c} canWrite onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    return { ...r, code: screen.getByLabelText("Country code") as HTMLSelectElement, number: screen.getByLabelText("Phone number") as HTMLInputElement, save: screen.getByRole("button", { name: "Save number" }) as HTMLButtonElement };
+  };
+  it("starts at the business's country, shows the full number, and saves it with the chosen code", async () => {
+    const { container, code, number, save } = open(none, "Add phone number");
+    expect(code.value).toBe("US"); // home currency USD
+    expect(save.disabled).toBe(true);
+    fireEvent.change(code, { target: { value: "IN" } });
+    fireEvent.change(number, { target: { value: "098765 43210" } });
+    expect(screen.getByText("Will be saved as +919876543210")).toBeTruthy();
+    expect(await violations(container)).toEqual([]);
+    fireEvent.click(save);
+    await waitFor(() => expect(posted("/whatsapp")).toMatchObject({ body: { action: "set_phone", phone: "+919876543210" } }));
+  });
+  it("a number pasted with its code picks the country", () => {
+    const { code, number } = open(none, "Add phone number");
+    fireEvent.change(number, { target: { value: "+44 7700 900123" } });
+    expect([code.value, number.value]).toEqual(["GB", "7700900123"]);
+  });
+  it("a code typed twice is refused with the reason; 00 works like +", () => {
+    const { code, number, save } = open(none, "Add phone number");
+    fireEvent.change(code, { target: { value: "IN" } });
+    fireEvent.change(number, { target: { value: "91 98765 43210" } });
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText(/This number is too long/)).toBeTruthy();
+    fireEvent.change(number, { target: { value: "0044 7700 900123" } });
+    expect(screen.getByText("Will be saved as +447700900123")).toBeTruthy();
+    fireEvent.change(number, { target: { value: "91987 65432" } }); // a real 10-digit number that happens to start with 91
+    expect(screen.getByText("Will be saved as +919198765432")).toBeTruthy();
+  });
+  it("a +1 number opens as the United States, not Canada, for a US business", () => {
+    expect(open({ ...none, phone_e164: "+12125550100" }, "Change phone number").code.value).toBe("US");
+  });
+  it("changing a saved number starts from that number; one from a country not in the list is kept whole", () => {
+    const a = open({ ...none, phone_e164: "+919876543210" }, "Change phone number");
+    expect([a.code.value, a.number.value]).toEqual(["IN", "9876543210"]);
+    cleanup();
+    open({ ...none, phone_e164: "+37061234567" }, "Change phone number");
+    expect(screen.getByText("Will be saved as +37061234567")).toBeTruthy();
+  });
+  it("an Italian landline keeps its first 0", () => {
+    open({ ...none, phone_e164: "+390612345678" }, "Change phone number");
+    expect(screen.getByText("Will be saved as +390612345678")).toBeTruthy();
+  });
+});
+
 describe("M13-W02: WhatsApp replies waiting for a person", () => {
   it("shows nothing at all for a business with no WhatsApp activity", async () => {
     const { container } = shell(<WhatsAppReplies />);
@@ -175,6 +225,12 @@ describe("M13-W03: the Settings tile and the draft options", () => {
     shell(<ul><WhatsAppTile /></ul>);
     await screen.findByText("Not set up");
     expect(screen.getByText(/Not connected yet: reminders go by email/)).toBeTruthy();
+  });
+  it("Kapso's test number: named as such, and says the tester must write first", async () => {
+    waStatus.value = { ...st, provider: "kapso", template_set: false };
+    shell(<ul><WhatsAppTile /></ul>);
+    await screen.findByText("Ready (Kapso test number)");
+    expect(screen.getByText(/not possible on the test number \(the tester must join it and write first\)/)).toBeTruthy();
   });
   it("ready: shows what is set up and the one daily limit, and never a secret", async () => {
     waStatus.value = st;

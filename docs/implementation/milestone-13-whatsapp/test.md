@@ -63,6 +63,12 @@ The limit counts **email, WhatsApp and our own replies together, account-wide, p
 - Tests that **are** about the limit (`M5-T10`, `M13-T10` / E4) set their own value and restore it.
 - The limit is read live (`dailyLimit: () => number`), so a test can change it after the app has started.
 
+## Kapso's sandbox (D88)
+- `m13-kapso-unit.test.ts` (K1 to K4): the request, refusals and unsure answers, settings, signature, payloads. No network.
+- `m13-kapso.test.ts` (K5): the real Kapso class with its address faked. The tester writes first, the reminder goes, the report and the tap come back; STOP; every gate; wrong signatures; another customer's number on the shared sandbox.
+- Regression with Kapso added, 2026-12-16 (TEST project): m13, m13-fixes, m13-simulation, m13-autoreplies and m13-approved-rules, 68 of 68; the three offline M13 files pass; web 95 of 95. m13-edge and m5, 56 of 56. Not re-run: the other API files.
+- With the real sandbox, 2026-12-17 (TEST v51): the 4-choice list, the read report, "I will pay", "Need more time" with a date, "More options" and "Already paid" work. A query and STOP are still to try for real.
+
 ## Run record
 Actual results are in `implementation-report.md` (what ran, how many passed). A test that has not run is not claimed.
 

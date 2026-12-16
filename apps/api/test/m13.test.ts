@@ -148,8 +148,11 @@ const openDraft = async (name: string) =>
   (await owner.query("select id, channel::text, status::text from reminders where business_id = $1 and customer_id = $2 and status in ('draft','blocked') order by created_at desc limit 1", [biz, await cid(name)])).rows[0] as J | undefined;
 /** run the daily check, then the queued batches, until this client has its draft (or give up and let the test say so) */
 async function dailyUntilDraft(name: string) {
-  await daily();
-  for (let i = 0; i < 8 && !(await openDraft(name)); i++) await runJobs(db, { max: 5 });
+  // The TEST project's own worker also takes these jobs. A check started while an older one is still being finished loses its
+  // later batches (M13-76), so start only when none is left, and start once more if that happened all the same.
+  const left = async () => (await owner.query("select count(*)::int n from pgmq.q_nochase_jobs where message->'payload'->>'business_id' = $1", [biz])).rows[0].n as number;
+  const settle = async () => { for (let i = 0; i < 24 && (await left()); i++) { await runJobs(db, { max: 5 }); if (await left()) await new Promise((r) => setTimeout(r, 5_000)); } };
+  for (let round = 0; round < 2 && !(await openDraft(name)); round++) { await settle(); await daily(); await settle(); }
   return openDraft(name);
 }
 /** time passes: the reminders already sent to this client are `days` old (the 7-day gap counts from them, on either channel) */

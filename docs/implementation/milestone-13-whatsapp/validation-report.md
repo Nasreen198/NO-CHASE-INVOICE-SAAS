@@ -312,3 +312,26 @@ Every other API test file passed as well. `task09` and `m1` each lost one test i
 
 ## Permission to Proceed
 **YES** to the demo project, where no WhatsApp provider is set up: only the simulator works there. **NO** to messaging any real client until Meta unlocks the account, the template is approved, and Razeen has answered the open questions (the wording for a shared number, the limits 10 and 20%, a new number after STOP).
+
+---
+
+# Addendum: Kapso's sandbox for tests and the demo (D88, CHG-31), 2026-12-17
+
+**Scope:** PR #21 against `main` `57caf12`: the second WhatsApp sender, its webhook, migration `20261217120000`, and the country-code list on the client's phone form. Not a full re-audit of M13.
+
+**Reviewer:** an independent agent that did not build it, in three looks. First look: no P0 or P1; 3 P2 and 6 P3. Second look: one of the fixes would have broken every retry of a failed WhatsApp reminder (P1); it was taken out before any release. Third look: no new problem. Findings: `issues.md` M13-70 to M13-75. Later changes (a merge of `main`, one test helper) were not reviewed again.
+
+| Check | Result |
+|---|---|
+| Same gates as Meta: approval, facts re-check, kill switch, test-phone list, daily limit, 7-day gap, STOP, simulation, no double send | Reviewer: no way round them. Kapso tests 7/7 |
+| WhatsApp and sending tests on TEST | `m13-kapso` 7, `m13` 19, `m13-fixes` 9, `m13-edge` 29, `m13-approved-rules` 20, `m13-autoreplies` 9, `m13-simulation` 11, `m5` 27: all pass |
+| Offline | API 206, web 104, reference checks 50, 74, 60, 52 and 17, type checks, Deno check: pass |
+| On a real phone (TEST v51) | Reminder delivered and read; "I will pay"; "Need more time" with a date; "More options"; "Already paid" |
+
+**How the tests ran:** not one unbroken run. `m13` failed in two runs and passed in the third, after its helper was changed to wait for an older daily check (M13-76, a small fault that is also on `main`). `m13-fixes` did not start in one run (its test company could not be created; cause not found) and passed when repeated. `edge`, `approved-rules`, `autoreplies`, `simulation` and `m5` ran before PR #22 (Xero sign-in) was merged in; it does not touch their code. The other API database files were not run again.
+
+**Not proved:** a query and STOP on a real phone; Kapso on the demo project.
+
+**Open, not blocking:** M13-69 (24-hour window per phone), M13-74 (service name on a retry), M13-75 (one project at a time), M13-76 (overlapping daily checks).
+
+**Status: 🟡 MILESTONE CONDITIONALLY VERIFIED** for tests and the demo, with joined test phones only. **Not** for real clients.

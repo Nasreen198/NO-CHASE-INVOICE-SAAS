@@ -5,6 +5,7 @@ import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, S
 import { refreshAll, useRefresh } from "./Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError } from "../lib/api";
+import { DIAL_CODES, splitPhone, toE164 } from "../lib/dialCodes";
 import { formatMoney } from "../lib/money";
 import { cn } from "../lib/cn";
 
@@ -239,7 +240,10 @@ const SOURCES: Array<[string, string]> = [["form", "A form or sign-up"], ["email
 
 export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canWrite: boolean; onChanged: () => void }) {
   const [form, setForm] = useState(false);
-  const [phone, setPhone] = useState<string | null>(null); // the number being typed; null = the form is closed
+  const { me } = useAuth();
+  const home = me?.business?.home_currency;
+  const [phone, setPhone] = useState<{ iso: string; number: string } | null>(null); // the number being typed; null = the form is closed
+  const e164 = phone ? toE164(phone.iso, phone.number) : null;
   const [source, setSource] = useState("form");
   const [wording, setWording] = useState("");
   const [busy, setBusy] = useState(false);
@@ -266,16 +270,25 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
       {!c.phone_e164 ? <p className="text-[12px] text-muted">No phone number on this contact. WhatsApp needs one.</p> : null}
       {canWrite ? (
         phone !== null ? (
-          <form onSubmit={(e) => { e.preventDefault(); void send({ action: "set_phone", phone }); }} className="grid max-w-md gap-2 rounded-lg bg-card p-2.5">
-            <Field label="Phone number" htmlFor={`ph-${c.id}`} hint={out && !c.whatsapp_opt_out_simulated ? "Include the country code. WhatsApp stays off for this contact, because it was switched off for them; reminders go by email." : optedIn ? "Include the country code. The client agreed for the old number, so a new number needs their agreement again." : "Include the country code, for example +91 98765 43210."}>
-              <Input id={`ph-${c.id}`} type="tel" inputMode="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <form onSubmit={(e) => { e.preventDefault(); if (e164) void send({ action: "set_phone", phone: e164 }); }} className="grid max-w-md gap-2 rounded-lg bg-card p-2.5">
+            <Field label="Phone number" htmlFor={`ph-${c.id}`} hint={out && !c.whatsapp_opt_out_simulated ? "WhatsApp stays off for this contact, because it was switched off for them; reminders go by email." : optedIn ? "The client agreed for the old number, so a new number needs their agreement again." : "Choose the country, then type the rest of the number."}>
+              <div className="flex gap-2">
+                <select aria-label="Country code" className={`${fieldClass.replace("w-full ", "")} w-[112px] shrink-0 sm:w-[150px]`} value={phone.iso} onChange={(e) => setPhone({ ...phone, iso: e.target.value })}>
+                  {DIAL_CODES.map((d) => <option key={d.iso} value={d.iso}>+{d.dial} {d.name}</option>)}
+                </select>
+                <Input id={`ph-${c.id}`} className="min-w-0 flex-1" type="tel" inputMode="tel" maxLength={30} placeholder="98765 43210" value={phone.number}
+                  // a number pasted with its own code picks the country itself
+                  onChange={(e) => { const v = e.target.value; const full = v.trim().startsWith("+") ? toE164(phone.iso, v.trim()) : null; setPhone(full ? splitPhone(full, home) : { ...phone, number: v }); }} />
+              </div>
             </Field>
+            {e164 ? <p className="text-[12px] text-muted">Will be saved as {e164}</p>
+              : phone.number.replace(/\D/g, "").length > 10 ? <p role="status" className="text-[12px] text-warn">This number is too long. Leave out the country code, or start with + and the code.</p> : null}
             <div className="flex gap-2">
-              <Button type="submit" variant="accent" className="px-3 py-1.5 text-xs" disabled={busy || phone.trim().length < 8}>Save number</Button>
+              <Button type="submit" variant="accent" className="px-3 py-1.5 text-xs" disabled={busy || !e164}>Save number</Button>
               <Button type="button" variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => { setPhone(null); setError(null); }}>Cancel</Button>
             </div>
           </form>
-        ) : <div><Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setPhone(c.phone_e164 ?? "")}>{c.phone_e164 ? "Change phone number" : "Add phone number"}</Button></div>
+        ) : <div><Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setPhone(splitPhone(c.phone_e164, home))}>{c.phone_e164 ? "Change phone number" : "Add phone number"}</Button></div>
       ) : null}
       {optedIn && !out && canWrite ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -318,7 +331,7 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
 
 // ------------------------------------------------------------------------------------------------ Settings: the integration tile
 interface WaStatus {
-  provider: "meta" | "fake" | null; display_number: string | null; allowlist_count: number; webhook_ready: boolean; template_set: boolean;
+  provider: "meta" | "kapso" | "fake" | null; display_number: string | null; allowlist_count: number; webhook_ready: boolean; template_set: boolean;
   daily_limit: number; sending_enabled: boolean; auto_replies?: boolean; simulation?: boolean; sent_today: number; platform_sent_today?: number;
   last_error: { code: number; title: string | null; at: string | null } | null; last_ok_at: string | null;
 }
@@ -348,7 +361,8 @@ export function WhatsAppTile() {
     : s.simulation ? <Pill tone="warn">Simulation</Pill>
     : !s.provider ? <Pill>Not set up</Pill>
     : broken ? <Pill tone="warn">Needs attention</Pill>
-    : <Pill tone="ok">{s.provider === "fake" ? "Ready (test mode)" : "Ready (test number)"}</Pill>;
+    : !s.webhook_ready ? <Pill tone="warn">Set-up not finished</Pill>
+    : <Pill tone="ok">{s.provider === "fake" ? "Ready (test mode)" : s.provider === "kapso" ? "Ready (Kapso test number)" : "Ready (test number)"}</Pill>;
   return (
     <li className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 max-w-xl">
@@ -364,7 +378,7 @@ export function WhatsAppTile() {
             {s.display_number ? <li>Sending number: {s.display_number}</li> : null}
             <li>Test phones allowed: {s.allowlist_count}{s.allowlist_count ? "" : " (none: nothing can be sent)"}</li>
             <li>Replies from clients: {s.webhook_ready ? "set up" : "not set up yet (the webhook needs its secrets)"}</li>
-            <li>Approved template for first messages: {s.template_set ? "set" : "not set (only clients who wrote in the last 24 hours can be reached)"}</li>
+            <li>Approved template for first messages: {s.provider === "kapso" ? "not possible on the test number (the tester must join it and write first)" : s.template_set ? "set" : "not set (only clients who wrote in the last 24 hours can be reached)"}</li>
             <li>Automatic replies to a client's tap: {s.auto_replies !== true ? "off (a tap becomes a note for you; the STOP confirmation still goes)" : "on"}</li>
             <li>Sending switch: {s.sending_enabled ? "on" : "off (nothing is sent)"}. Sent today by your company: {s.sent_today} (email and WhatsApp together). The limit of {s.daily_limit} a day is shared by all companies{s.platform_sent_today !== undefined ? `; ${s.platform_sent_today} used today (NoChase staff only)` : ""}.</li>
           </ul>

@@ -5,14 +5,14 @@
  */
 import { Buffer } from "node:buffer"; // not a global on the Supabase runtime (M13-42)
 import { timingSafeEqual } from "node:crypto";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Db, Tx } from "./db.js";
 import { ApiError } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { recheckDrafts } from "./reminders.js";
 import { notFoundLogged } from "./routes-m2.js";
 import { approveItem, handleHeld, handleInbound, handleSimulated, handleStatus, listItems, rejectItem, resolveItem, resumeItem, type FlowEnv, type HeldTarget } from "./whatsapp-flow.js";
-import { cleanText, m13Debug, parseWebhook, verifySignature, type WhatsAppConfig } from "./whatsapp.js";
+import { canHearReplies, cleanText, m13Debug, parseKapsoWebhook, parseWebhook, verifyKapsoSignature, verifySignature, type WhatsAppConfig } from "./whatsapp.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -88,15 +88,13 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       return challenge;
     });
 
-    scope.post("/webhooks/whatsapp", { config: { rateLimit: { max: 600, timeWindow: "1 minute" } } }, async (req, reply) => {
-      const raw = typeof req.body === "string" ? req.body : "";
-      if (!verifySignature(raw, req.headers["x-hub-signature-256"] as string | undefined, whatsapp.appSecret)) {
-        reply.status(401);
-        return { code: "unauthorized", message: "Not signed.", details: null };
-      }
+    /** A call whose signature was checked: store each report and message, and ask for a repeat if any of them failed. */
+    const handleCall = async (req: FastifyRequest, reply: FastifyReply, raw: string, parse: (body: unknown) => ReturnType<typeof parseWebhook>) => {
       let body: unknown = {};
       try { body = JSON.parse(raw); } catch { /* signed, but not JSON: nothing to do */ }
-      const { statuses, messages } = parseWebhook(body, whatsapp.phoneNumberId ?? null);
+      const { statuses, messages, unplaced } = parse(body);
+      // no ids in the log: WhatsApp's message ids contain the phone number
+      if (unplaced) req.log.warn({ count: unplaced }, "whatsapp: a client message without a phone number could not be placed (it may be a STOP: look in the provider's inbox)");
       let failed = 0;
       for (const s of statuses) {
         try { await handleStatus(env, s); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp status not stored"); if (m13Debug()) console.error("[m13 status]", e); }
@@ -107,6 +105,26 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       // Anything that failed for a passing reason makes Meta retry the whole call; messages already handled are skipped (duplicate protection).
       if (failed) { reply.status(500); return { code: "retry", message: "Try again.", details: null }; }
       return { ok: true, statuses: statuses.length, messages: messages.length };
+    };
+
+    scope.post("/webhooks/whatsapp", { config: { rateLimit: { max: 600, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const raw = typeof req.body === "string" ? req.body : "";
+      if (!verifySignature(raw, req.headers["x-hub-signature-256"] as string | undefined, whatsapp.appSecret)) {
+        reply.status(401);
+        return { code: "unauthorized", message: "Not signed.", details: null };
+      }
+      return handleCall(req, reply, raw, (b) => parseWebhook(b, whatsapp.phoneNumberId ?? null));
+    });
+
+    // Kapso's sandbox (D88). Its own address and its own secret: a call signed for one service is never accepted by the other.
+    scope.post("/webhooks/whatsapp/kapso", { config: { rateLimit: { max: 600, timeWindow: "1 minute" } } }, async (req, reply) => {
+      const raw = typeof req.body === "string" ? req.body : "";
+      const k = whatsapp.kapso;
+      if (!k || !verifyKapsoSignature(raw, req.headers["x-webhook-signature"] as string | undefined, k.webhookSecret)) {
+        reply.status(401);
+        return { code: "unauthorized", message: "Not signed.", details: null };
+      }
+      return handleCall(req, reply, raw, (b) => parseKapsoWebhook(b, k.phoneNumberId));
     });
   });
 
@@ -348,7 +366,7 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       provider: whatsapp.provider ? whatsapp.provider.name : null,
       display_number: whatsapp.displayNumber,
       allowlist_count: whatsapp.allowlist.length,
-      webhook_ready: !!(whatsapp.appSecret && whatsapp.verifyToken),
+      webhook_ready: canHearReplies(whatsapp) && (whatsapp.provider?.name === "kapso" || !!whatsapp.verifyToken),
       template_set: !!whatsapp.template,
       daily_limit: h.dailyLimit(),
       sending_enabled: out.sending_enabled,

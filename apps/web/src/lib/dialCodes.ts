@@ -37,16 +37,32 @@ const BY_CURRENCY: Record<string, string> = {
 /** The country picked first, from the business's home currency (India when unknown). */
 export const defaultDialIso = (homeCurrency?: string | null) => BY_CURRENCY[homeCurrency ?? ""] ?? "IN";
 
+/** The longest number without its country code. Only used to spot a code typed twice, so only countries that differ from 10 are here. */
+const LONGEST: Record<string, number> = { SG: 8, NO: 8, DK: 8, NZ: 8, MV: 7, BR: 11, DE: 11, AT: 13 };
+
 /** Joins a code and the typed number into +<code><digits>; null when it can't be a phone number. */
 export function toE164(iso: string, typed: string): string | null {
   const code = DIAL_CODES.find((d) => d.iso === iso)?.dial;
   if (!code) return null;
   let digits = typed.replace(/[\s().-]/g, "");
+  if (digits.startsWith("00")) digits = `+${digits.slice(2)}`; // 0044… is how +44… is dialled
   if (digits.startsWith("+")) return /^\+[1-9][0-9]{6,14}$/.test(digits) ? digits : null; // typed with its own code
-  digits = digits.replace(/^0+/, ""); // a leading trunk 0 isn't dialled after the country code
+  if (iso !== "IT") digits = digits.replace(/^0+/, ""); // a leading trunk 0 isn't dialled after the country code (Italy keeps it)
   if (!/^[0-9]{4,14}$/.test(digits)) return null;
+  // "91 98765 43210" with India chosen: the code is in there twice. Refused, not guessed.
+  if (digits.startsWith(code) && digits.length > (LONGEST[iso] ?? 10)) return null;
   const e = `+${code}${digits}`;
   return /^\+[1-9][0-9]{6,14}$/.test(e) ? e : null;
+}
+
+/** A saved number split back into its country and the rest, for the two fields. A code not in the list stays in the number. */
+export function splitPhone(e164: string | null | undefined, homeCurrency?: string | null): { iso: string; number: string } {
+  if (!e164) return { iso: defaultDialIso(homeCurrency), number: "" };
+  const home = defaultDialIso(homeCurrency);
+  const fits = DIAL_CODES.filter((x) => e164.startsWith(`+${x.dial}`)).sort((a, b) => b.dial.length - a.dial.length);
+  // +1 is both Canada and the United States: the business's own country first, else the United States
+  const d = fits.find((x) => x.iso === home) ?? fits.find((x) => x.iso === "US") ?? fits[0];
+  return d ? { iso: d.iso, number: e164.slice(d.dial.length + 1) } : { iso: home, number: e164 };
 }
 
 /** name@company.com with a 2+ letter ending (same rule as the API). */
