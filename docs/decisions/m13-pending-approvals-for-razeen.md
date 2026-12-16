@@ -42,7 +42,7 @@ Part B below lists **eight smaller decisions** I found while reading the documen
 
 ## Topic 1. Automatic WhatsApp replies: D82 / V13-01
 
-**Registry:** `decisions.md` **D82** (row added 2026-12-15, **uncommitted**). Finding **V13-01** in `milestone-13-whatsapp/validation-report.md`. Plan text: `milestone-13-whatsapp/milestone.md`, "What each choice does" and the D82 paragraph. Also `implementation-report.md` §6, `risk-register.md` R-23, `issues.md` M13-30.
+**Registry:** `decisions.md` **D82** (row added 2026-12-15, **uncommitted**). Finding **V13-01** in `milestone-13-whatsapp/validation-report.md`. Plan text: `milestone-13-whatsapp/milestone.md`, "What each choice does" and the D82 paragraph. Also `implementation-report.md` §6, `risk-register.md` R-27 (was R-23 before the merge with `main`), `issues.md` M13-30.
 **Related rule:** PRD goal PG2 and line 927 (see note 7 above), and non-negotiable 4 in `docs/prompts/02-nochase-milestone-audit-prompt.md` ("Every send needs an approval bound to the content hash and a final re-check").
 
 ### What happens today
@@ -62,7 +62,7 @@ Part B below lists **eight smaller decisions** I found while reading the documen
 
 - **None of the texts contains invoice facts, amounts, links or threats.**
 - **Safeguards that do apply to every automatic reply:** the sending kill switch must be on; the WhatsApp connection must be set up; the phone must be on the test-phone allowlist; the client's 24-hour window must be open; the one shared daily limit must not be reached. If any says no, the reply is recorded as "skipped" with the reason. A contact who has switched WhatsApp off gets none except the STOP confirmation (fix V13-06, uncommitted).
-- **There is no off-switch.** The earlier M13 documents said the replies "can be switched off with no other change". That was wrong. It is corrected in `milestone.md`, `implementation-report.md` and R-23 (2026-12-15). Turning the replies off today needs a code change.
+- **There is no off-switch.** The earlier M13 documents said the replies "can be switched off with no other change". That was wrong. It is corrected in `milestone.md`, `implementation-report.md` and R-27 (2026-12-15; R-23 before the merge with `main`). Turning the replies off today needs a code change.
 - **The requirement expects approval.** The plan asked for this as an exception. You have not decided it.
 
 ### Risk if it stays as is
@@ -130,7 +130,7 @@ Part B below lists **eight smaller decisions** I found while reading the documen
 
 ## Topic 3. Who pays Meta's messaging fees: D79 (WhatsApp)
 
-**Registry:** `decisions.md` **D79 (WhatsApp)**, point 3 ("Meta's per-message fees (paid by each business)"). Also `integration.md` line 105 ("Cost if real: Meta's per-message fees, paid by each business: founder approval before any pilot"), `milestone-13-whatsapp/milestone.md` ("Not built": real numbers per business, Embedded Signup, business verification, **per-message billing**; and "Needs Razeen"), `issues.md` M13-18, `risk-register.md` R-21 to R-25.
+**Registry:** `decisions.md` **D79 (WhatsApp)**, point 3 ("Meta's per-message fees (paid by each business)"). Also `integration.md` line 105 ("Cost if real: Meta's per-message fees, paid by each business: founder approval before any pilot"), `milestone-13-whatsapp/milestone.md` ("Not built": real numbers per business, Embedded Signup, business verification, **per-message billing**; and "Needs Razeen"), `issues.md` M13-18, `risk-register.md` R-25 to R-29 (R-21 to R-25 before the merge with `main`).
 **Pricing:** the PRD says "Flat subscription pricing: one monthly price; no commission; no per-email charges", **"Price not decided"** (`docs/prd/complete/07-part-f.md` line 45). I found **no cost-recovery or pricing model for WhatsApp fees anywhere in the project documents**.
 
 ### What D79 says, and what was built
@@ -300,7 +300,7 @@ Leave "Razeen's answer", "Approved / rejected / needs revision" and "Date" blank
 | **V13-16** (B6) | Show each business only its own failures | Each business sees only its own failures; the platform count for staff (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | A change to the status route and the tile |
 | **V12-08** (B7) | Bounced payments while Xero or QuickBooks is connected | Keep as built: no (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | None if kept as built |
 | **V12-12** (B7) | Source of the AI suggestion record | Keep as built (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | None if kept as built |
-| **D79 ID clash** (B8) | Which line keeps D79 | Xero keeps D79; the WhatsApp one is renumbered at merge (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | Renumber the other and update every reference |
+| **D79 ID clash** (B8) | Which line keeps D79 | Xero keeps D79; the WhatsApp one is renumbered at merge (approved as recommended) | ☒ Approved ☐ ☐ | 2026-12-16 | **Not done in the merge of `main` (2026-12-16):** `main` already keeps both as D79 and tells them apart by label ("D79 (Xero)", "D79 (WhatsApp)"). To confirm whether labels are enough or the WhatsApp one is still renumbered. A second clash is expected on **D82** (the M14 plan branch uses it for a Xero decision) |
 
 ---
 
@@ -321,7 +321,7 @@ Leave "Razeen's answer", "Approved / rejected / needs revision" and "Date" blank
 
 ## Evidence and references
 
-- **This line:** `docs/implementation/decisions.md` (D79, D80, D81, D82); `docs/implementation/milestone-13-whatsapp/` (`milestone.md`, `validation-report.md`, `implementation-report.md`, `issues.md`, `test.md`); `docs/implementation/risk-register.md` (R-21 to R-25); `docs/implementation/integration.md` (WhatsApp section, line 105); `docs/prd/nochase-prd-v2.md` (PG2, line 137; line 927); `docs/prd/complete/07-part-f.md` (line 45); `docs/prompts/02-nochase-milestone-audit-prompt.md` (section 2).
+- **This line:** `docs/implementation/decisions.md` (D79, D80, D81, D82); `docs/implementation/milestone-13-whatsapp/` (`milestone.md`, `validation-report.md`, `implementation-report.md`, `issues.md`, `test.md`); `docs/implementation/risk-register.md` (R-25 to R-29, formerly R-21 to R-25); `docs/implementation/integration.md` (WhatsApp section, line 105); `docs/prd/nochase-prd-v2.md` (PG2, line 137; line 927); `docs/prd/complete/07-part-f.md` (line 45); `docs/prompts/02-nochase-milestone-audit-prompt.md` (section 2).
 - **Xero line (branch `milestone-12-xero-two-way`):** `docs/implementation/decisions.md` (D79 Xero); `docs/implementation/milestone-12-xero-two-way-sync/` (`milestone.md`, `d79-decision-review.md`, `implementation-report.md`, `validation-report.md`, `next-steps.md`); `supabase/migrations/20261210000100_m12_xero_push.sql`, `20261210000200_m12_audit_fixes.sql`.
 - **M12 gap fixes (on `main`):** `docs/implementation/milestone-12-gap-fixes/validation-report.md` (V12-08, V12-12).
 - **Live evidence:** read-only queries on the test project (2026-12-14 and 2026-12-15); Meta's Health Status output of 2026-12-15 (`issues.md` M13-18); a trial merge computed without changing any branch.

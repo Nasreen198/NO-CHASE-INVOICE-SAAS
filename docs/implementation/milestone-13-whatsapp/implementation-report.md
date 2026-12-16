@@ -23,7 +23,7 @@ Source: Nasreen's approved M13 plan, D79 / CHG-22 (WhatsApp through Meta's Cloud
 - **One daily limit** for email, WhatsApp reminders and our fixed replies together (`private.messages_sent_today()`, account-wide); **one 7-day gap** across channels (read from every delivery).
 - **Delivery statuses** sent → delivered → read (never backwards); 131026 (not on WhatsApp) moves the contact to email and cancels the undeliverable reminder; 131031 and other failures are shown to the team and never retried.
 - **Web:** `WhatsApp.tsx` (replies, contact card, Settings tile, draft preview), wired into the screens listed above.
-- **Docs:** `milestone.md`, `test.md`, `issues.md`, this report; D79 (decided by Nasreen; the Meta-only route confirmed by Razeen 2026-12-15, relayed), D80, D81, **D82**, CHG-22, `integration.md`, `risk-register.md` (R-21..R-25), `requirements-traceability.md`.
+- **Docs:** `milestone.md`, `test.md`, `issues.md`, this report; D79 (decided by Nasreen; the Meta-only route confirmed by Razeen 2026-12-15, relayed), D80, D81, **D82**, CHG-22, `integration.md`, `risk-register.md` (R-25..R-29; R-21..R-25 before the merge with `main`), `requirements-traceability.md`.
 
 ## 3. Database changes (two new migrations, applied to the TEST project only)
 - `20261214000100_m13_whatsapp.sql`: hold type `customer_query`; `meta` as a delivery provider; contact opt-in wording / by and opt-out source / message id; `deliveries.delivery_error_code`; tables `whatsapp_messages`, `whatsapp_reply_items`, `whatsapp_outbound` (all with row-level security); `private.whatsapp_health`; functions `whatsapp_health_get`, `whatsapp_window_open`, `messages_sent_today`, `whatsapp_route`, `whatsapp_delivery_status`, and a channel-aware `complete_delivery`.

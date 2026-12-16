@@ -27,14 +27,19 @@ const ACTION: Record<string, string> = {
   whatsapp_pause_incomplete: "WhatsApp pause could not cover every invoice", whatsapp_service_reply_sent: "Fixed reply sent on WhatsApp", whatsapp_service_reply_failed: "Fixed reply on WhatsApp failed",
   whatsapp_opt_in_recorded: "WhatsApp opt-in recorded", whatsapp_opted_out: "WhatsApp switched off for a contact", whatsapp_unreachable: "Contact is not on WhatsApp",
   remind_by_changed: "Reminder channel changed", whatsapp_delivery_failed: "WhatsApp could not deliver a reminder",
+  // pushing approved payments to Xero (M12, D79)
+  push_prepared: "Push to Xero prepared", push_approved: "Push to Xero approved", push_sent: "Payment recorded in Xero", push_blocked: "Push to Xero blocked",
+  push_failed: "Push to Xero failed", push_cancelled: "Push to Xero cancelled", push_retried: "Push to Xero retried", push_marked_in_xero: "Marked as already in Xero",
+  push_connect_started: "Push sign-in started", push_connected: "Push access set up", push_connect_failed: "Push access failed",
+  push_disconnected: "Push access removed", push_settings_changed: "Push settings changed",
 };
 const ENTITY: Record<string, string> = {
   invoice: "Invoice", customer: "Client", contact: "Contact", reminder: "Reminder", hold: "Hold", promise: "Promise", dispute: "Dispute",
-  payment: "Payment", import: "Import", business: "Settings", membership: "Team", task: "Task", job: "Daily check", accounting: "Accounting", whatsapp_reply: "WhatsApp reply",
+  payment: "Payment", import: "Import", business: "Settings", membership: "Team", task: "Task", job: "Daily check", accounting: "Accounting", whatsapp_reply: "WhatsApp reply", accounting_push: "Push to Xero",
 };
 const label = (a: string) => ACTION[a] ?? a.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 /** Ids are left out of the details line. */
-const HIDDEN = new Set(["invoice_id", "customer_id", "contact_id", "delivery_id", "provider_message_id", "reminder_id"]);
+const HIDDEN = new Set(["invoice_id", "customer_id", "contact_id", "delivery_id", "provider_message_id", "reminder_id", "payment_id", "approved_by"]);
 /** A short, readable line for the details (no raw JSON). */
 function details(v: unknown): string {
   if (!v || typeof v !== "object") return "";

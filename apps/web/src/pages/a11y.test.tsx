@@ -126,13 +126,25 @@ const booksConn = { available: ["xero"], connection: { provider: "xero", org_nam
   runs: [{ id: "s2", provider: "xero", trigger: "manual", status: "partial", started_at: "2026-11-30 10:00:00+00", finished_at: "2026-11-30 10:00:05+00", customers_added: 2, invoices_added: 3, invoices_updated: 1, invoices_voided: 0, payments_recorded: 2,
     problems: [{ kind: "invoice", ref: "1041", reason: "No currency" }], error: null },
     { id: "s1", provider: "xero", trigger: "daily", status: "failed", started_at: "2026-11-29 01:30:00+00", finished_at: null, customers_added: 0, invoices_added: 0, invoices_updated: 0, invoices_voided: 0, payments_recorded: 0, problems: [], error: "Xero answered 500" }] };
+// M12: pushing approved payments to Xero (sample data; nothing reaches Composio or Xero)
+const pushItem = (over: Record<string, unknown>) => ({ id: "p1", status: "waiting_approval", marker: "NoChase P-AB12CD34", invoice_number: "INV-0027", customer_name: "Ridgeway University",
+  amount: "400.00", currency: "USD", paid_on: "2026-12-01", reference: null, xero_seen: { amount_due: "1000.00" }, prepared_by: "someone-else", approved_by: null, sends: 0,
+  next_attempt_at: null, xero_payment_id: null, possible_match_in_xero: null, last_error: null, ...over });
+const pushList = { available: true, counts: {}, items: [pushItem({}),
+  pushItem({ id: "p2", status: "unknown", invoice_number: "INV-0028", sends: 1, next_attempt_at: "2026-12-10 10:05:00+00", last_error: "No clear answer from Xero; checking before anything else" }),
+  pushItem({ id: "p3", status: "blocked", invoice_number: "INV-0029", possible_match_in_xero: "x-1", last_error: "Xero may already have this payment (same amount and date)" }),
+  pushItem({ id: "p4", status: "sent", invoice_number: "INV-0030", sends: 1, xero_payment_id: "x-2" })] };
+const pushCands = { candidates: [{ payment_id: "pay-9", invoice_id: "i9", invoice_number: "INV-0031", customer_name: "Ridgeway University", amount: "120.00", currency: "USD", paid_on: "2026-12-02", reference: "BACS 991", source: "manual", balance: "880.00" }] };
+const imported = { invoices: [{ id: "i1", invoice_number: "INV-0027", customer_name: "Ridgeway University", currency: "USD", total: "1250.50", balance: "250.50", issue_date: "2026-11-01", due_date: "2026-12-09", status: "open", provider: "xero" }] };
+const importedContacts = { contacts: [{ id: "c1", name: "Ridgeway University", provider: "xero", billing_email: "ap@ridgeway.example.com", invoices: 1 }] };
 vi.mock("../auth/AuthProvider", () => ({
   useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
-  api: vi.fn(async (path: string) => (path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : path === "/clients" ? clientsByPath : path === "/invoices" ? { id: "new-1" } : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
+  api: vi.fn(async (path: string) => (path === "/accounting/push" ? pushList : path === "/accounting/push/candidates" ? pushCands : path === "/accounting/imported/invoices" ? imported
+    : path === "/accounting/imported/contacts" ? importedContacts : path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : path === "/clients" ? clientsByPath : path === "/invoices" ? { id: "new-1" } : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
     : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/payments?") ? paymentsList : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path.startsWith("/dashboard/overview") ? overview : path.startsWith("/dashboard/recent") ? recent : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
@@ -670,6 +682,65 @@ describe("M1-T13 accessibility (axe-core)", () => {
     v.unmount();
   }, 30_000);
 
+  // M12-W01, 2026-12-10: pushing approved payments (D79); the server switch is on in this sample
+  it("M12-W01: the push panel lists what can be pushed and what waits; approving asks first; keyboard and screen reader", async () => {
+    const conn = booksConn as Record<string, unknown>;
+    conn.push = { available: true, enabled: true, status: "connected", account_name: "Business Bank Account", account_currency: null };
+    try {
+      const { XeroPage } = await import("./Xero");
+      const v = render(inShell(<XeroPage />, "/integrations/xero"));
+      const q = within(v.container);
+      await q.findByText("Payments that can be pushed");
+      expect(q.getByText(/Reads your books\. Pushes only payments an Admin approves/)).toBeTruthy();
+      const box = await q.findByRole("checkbox", { name: "Push 120.00 USD on INV-0031" });
+      const prep = q.getByRole("button", { name: /Prepare for approval/ }) as HTMLButtonElement;
+      expect(prep.disabled).toBe(true);
+      fireEvent.click(box);
+      expect(prep.disabled).toBe(false);
+      expect(prep.textContent).toMatch(/\(1\)/);
+      // waiting for approval: an Admin approves, after a confirm that names the amount, the invoice, the account and the marker
+      const waiting = q.getByRole("heading", { name: "Waiting for approval (1)" }).closest("section")!;
+      const approveBtn = within(waiting).getByRole("button", { name: "Approve 400.00 USD on INV-0027" });
+      expect(waiting.textContent).toMatch(/Xero owing when prepared: 1000\.00 USD/);
+      fireEvent.click(approveBtn);
+      // the facts side by side: NoChase's payment and Xero as it was when prepared
+      const confirm = q.getByRole("group", { name: "Confirm recording 400.00 USD in Xero" });
+      expect(confirm.textContent).toMatch(/In NoChase400\.00 USD on INV-0027Paid 2026-12-01Prepared by a teammate/);
+      expect(confirm.textContent).toMatch(/In XeroOwing when prepared: 1000\.00 USDInto Business Bank Account, reference NoChase P-AB12CD34/);
+      expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "Record 400.00 USD in Xero" }));
+      // Escape closes it and gives focus back to the row's Approve button
+      fireEvent.keyDown(confirm, { key: "Escape" });
+      expect(q.queryByRole("group", { name: /Confirm recording/ })).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(approveBtn));
+      // the others: an uncertain one can't be cancelled; a blocked one can be retried or marked; a sent one has no buttons
+      const rows = within(q.getByRole("list", { name: "Pushes, newest first" })).getAllByRole("listitem");
+      expect(rows.map((r) => r.querySelector("b")!.textContent)).toEqual(["INV-0028", "INV-0029", "INV-0030"]);
+      expect(rows[0]!.textContent).toMatch(/Checking Xero.*can't be paid twice/);
+      expect(within(rows[0]!).queryAllByRole("button")).toHaveLength(0);
+      expect(within(rows[1]!).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Retry 400.00 USD on INV-0029", "Mark 400.00 USD on INV-0029 as already in Xero", "Cancel the push of 400.00 USD on INV-0029"]);
+      expect(within(rows[2]!).queryAllByRole("button")).toHaveLength(0);
+      // set-up: the account and the switch
+      expect(q.getByRole("button", { name: "Switch pushing off" })).toBeTruthy();
+      // what came in from Xero: two tabs, arrow keys move between them
+      const tabs = await q.findByRole("tablist", { name: "What came in from Xero" });
+      await q.findByText("1250.50 USD");
+      fireEvent.keyDown(within(tabs).getByRole("tab", { name: "Invoices" }), { key: "ArrowRight" });
+      await q.findByText(/ap@ridgeway\.example\.com/);
+      expect(within(tabs).getByRole("tab", { name: "Contacts" }).getAttribute("aria-selected")).toBe("true");
+      expect(await violations(v.container)).toEqual([]);
+      v.unmount();
+      // a Viewer sees the lists but can't prepare, approve, retry or cancel
+      me.membership.role = "viewer" as never;
+      const w = render(inShell(<XeroPage />, "/integrations/xero"));
+      const qv = within(w.container);
+      await qv.findByText("Payments that can be pushed");
+      await qv.findByText("INV-0031");
+      expect(qv.queryAllByRole("checkbox")).toHaveLength(0);
+      expect(qv.queryByRole("button", { name: /Prepare for approval|^Approve|^Retry|^Cancel|Set up push|Switch pushing/ })).toBeNull();
+      w.unmount();
+    } finally { delete conn.push; me.membership.role = "admin"; }
+  }, 30_000);
+
   it("Settings > Integrations: the accounting card shows the status and opens the Xero page", async () => {
     const v = render(atSettings("integrations"));
     const q = within(v.container);
@@ -759,6 +830,31 @@ describe("M1-T13 accessibility (axe-core)", () => {
     );
     await findByText("Why it's unpaid");
     expect(await violations(container)).toEqual([]);
+  });
+
+  it("V12-W15: a Xero invoice offers Record payment only while push to Xero is on", async () => {
+    const det = detail as Record<string, unknown>;
+    const conn = booksConn as Record<string, unknown>;
+    det.external_provider = "xero";
+    const page = () => render(
+      <MemoryRouter initialEntries={["/invoices/11111111-1111-1111-1111-111111111111"]}>
+        <Routes><Route element={<AppShell />}><Route path="invoices/:id" element={<InvoiceDetail />} /></Route></Routes>
+      </MemoryRouter>,
+    );
+    try {
+      const off = page();
+      await off.findByText("Why it's unpaid");
+      expect(off.container.textContent).toMatch(/payments follow your books\. Record payments and changes there/);
+      expect(within(off.container).queryByRole("button", { name: "Record payment" })).toBeNull();
+      off.unmount();
+      conn.push = { available: true, enabled: true, status: "connected", account_name: "Business Bank Account", account_currency: null };
+      const on = page();
+      await within(on.container).findByRole("button", { name: "Record payment" });
+      expect(on.container.textContent).toMatch(/A payment you record here goes to Xero once an Admin approves it/);
+      expect(within(on.container).getByRole("link", { name: "Xero page" }).getAttribute("href")).toBe("/integrations/xero");
+      expect(await violations(on.container)).toEqual([]);
+      on.unmount();
+    } finally { delete det.external_provider; delete conn.push; }
   });
 
   it("priority page has no violations", async () => {

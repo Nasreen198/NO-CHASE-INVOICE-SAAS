@@ -11,6 +11,8 @@ import { formatMoney } from "../lib/money";
 import { PaymentForm, StatusPill, todayIn } from "./Invoices";
 import { downloadInvoicePdf, openInvoiceTab } from "../lib/invoicePdf";
 import { trimQty } from "../lib/invoiceMath";
+import { pushLive } from "../components/XeroPush";
+import type { Info as BooksInfo } from "../components/Accounting";
 
 const selectClass = fieldClass;
 const DISPUTE_REASONS: Array<[string, string]> = [
@@ -175,6 +177,19 @@ export function InvoiceDetail() {
     try { setD(await api<Detail>(`/invoices/${id}/detail`)); setError(null); } catch (e) { setError(e instanceof Error ? e.message : "Could not load the invoice"); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  // M12 (audit V12-W15): with push to Xero switched on, a payment on a Xero invoice is recorded here and pushed after
+  // an Admin approves it (D79 #4); while push is off, payments on it are recorded in Xero and come in at the next sync
+  const fromXero = d?.external_provider === "xero";
+  const [pushOn, setPushOn] = useState(false);
+  useEffect(() => {
+    if (!fromXero) return;
+    let live = true;
+    api<BooksInfo>("/accounting/connection")
+      .then((i) => { if (live) setPushOn(pushLive(i.push) && i.connection?.provider === "xero" && i.connection.status === "connected"); })
+      .catch(() => { if (live) setPushOn(false); });
+    return () => { live = false; };
+  }, [fromXero]);
+  const recordHere = !d?.external_provider || (fromXero && pushOn);
   const open = (a: Action) => { setAction(a); setF({}); setNotice(null); };
   const done = (msg: string) => () => { setAction(null); setNotice(msg); void load(); };
 
@@ -220,8 +235,13 @@ export function InvoiceDetail() {
 
       {d.external_provider ? (
         <p className="rounded-[var(--radius-panel)] bg-panel px-4 py-3 text-[12.5px] text-muted">
-          From <b className="text-ink">{{ quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" }[d.external_provider]}</b>: amount, dates and payments follow your books.
-          Record payments and changes there; they come in at the next sync while the tool is connected.
+          From <b className="text-ink">{{ quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" }[d.external_provider]}</b>:{" "}
+          {recordHere ? (
+            <>amount and dates follow your books. A payment you record here goes to Xero once an Admin approves it on the{" "}
+              <Link to="/integrations/xero" className="text-accent2 underline">Xero page</Link>. Reversals aren&rsquo;t pushed: delete the payment in Xero too.</>
+          ) : (
+            <>amount, dates and payments follow your books. Record payments and changes there; they come in at the next sync while the tool is connected.</>
+          )}
         </p>
       ) : null}
       {d.source === "created" ? (
@@ -295,7 +315,7 @@ export function InvoiceDetail() {
 
         {canWrite && owed ? (
           <div className="mt-4 flex flex-wrap gap-2">
-            {!d.external_provider ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record payment</Button> : null}
+            {recordHere ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record payment</Button> : null}
             <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("claim")}>Client says paid</Button>
             {!d.dispute ? <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("promise")}>Record a promise</Button> : null}
             <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("hold")}>Put on hold</Button>
@@ -304,7 +324,7 @@ export function InvoiceDetail() {
         ) : null}
         {canWrite && d.lifecycle === "settled" ? (
           <div className="mt-4 flex flex-wrap gap-2">
-            {!d.external_provider ? <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record a reversal or correction</Button> : null}
+            {recordHere ? <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => open("payment")}>Record a reversal or correction</Button> : null}
             {d.needs_you_today && d.status.code === "overpaid" ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => open("overpaid")}>Overpayment reviewed</Button> : null}
           </div>
         ) : null}

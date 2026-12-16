@@ -8,6 +8,7 @@ import { aiConfigFromEnv } from "./ai.js";
 import { mailConfigFromEnv } from "./mail.js";
 import { whatsappConfigFromEnv } from "./whatsapp.js";
 import { accountingConfigFromEnv } from "./accounting.js";
+import { withPushFromEnv } from "./accounting-push.js";
 
 const config = loadConfig();
 const db = createPool(config.databaseUrl);
@@ -26,7 +27,8 @@ const app = await buildApp({
   // WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN, WHATSAPP_ALLOWLIST, WHATSAPP_TEMPLATE_REMINDER (WhatsApp is off without them)
   whatsapp: whatsappConfigFromEnv((k) => process.env[k]),
   mail: mailConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_GMAIL_AUTH_CONFIG_ID, COMPOSIO_WEBHOOK_SECRET, WEB_APP_URL
-  accounting: accountingConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)
+  // M12: push to Xero only with ACCOUNTING_PUSH_ENABLED=true and COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID (both unset by default)
+  accounting: withPushFromEnv(accountingConfigFromEnv((k) => process.env[k]), (k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)
 });
 
 // D17 guard: the API's own database login must not be able to bypass row-level security.

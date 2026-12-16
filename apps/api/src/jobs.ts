@@ -94,7 +94,7 @@ export async function runJobs(db: Db, opts: { max?: number; visibilitySeconds?: 
       log(`job ${job.name} ${job.msg_id} done`);
       // A daily-check batch uses most of a request's CPU allowance: one per request; the next tick takes the next one.
       // An accounting sync (M11) reads the books for a while: also one per request.
-      if (job.name === "daily" || job.name === "accounting_sync") break;
+      if (job.name === "daily" || job.name === "accounting_sync" || job.name === "accounting_push") break;
     } catch (err) {
       // Only the error's first line is kept: handlers must not put customer data in error messages (V4b-05).
       const msg = (err instanceof Error ? err.message : String(err)).split("\n")[0]!.slice(0, 300);

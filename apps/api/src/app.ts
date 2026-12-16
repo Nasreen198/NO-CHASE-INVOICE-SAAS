@@ -22,8 +22,9 @@ import { registerM10 } from "./routes-m10.js";
 import { registerM11 } from "./routes-m11.js";
 import { m13Debug, NO_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
 import { registerM13 } from "./routes-whatsapp.js";
+import { registerM12 } from "./routes-m12.js";
+import { makeAccountingPushJob, type ConfigWithPush } from "./accounting-push.js";
 import { registerPromises } from "./routes-promises.js";
-import type { AccountingConfig } from "./accounting.js";
 import { makeAccountingSyncJob } from "./accounting-sync.js";
 import type { MailConfig } from "./mail.js";
 import type { AiConfig } from "./ai.js";
@@ -70,7 +71,7 @@ export interface AppDeps {
   /** M10 (D67): the business mailbox through Composio; off without its settings. */
   mail?: MailConfig;
   /** M11 (D69): the accounting tool through Composio (read only); off without its settings. */
-  accounting?: AccountingConfig;
+  accounting?: ConfigWithPush;
   /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
   stripPrefix?: RegExp;
 }
@@ -174,7 +175,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // Plugins are awaited BEFORE routes are declared, so per-route rate limits attach (finding V1-04).
   // DELETE is used by the web app (disconnect the mailbox or accounting tool, remove a service, discard a draft
   // invoice): without it the browser's preflight refuses those calls (security review 2026-12, S-02).
-  await app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PATCH", "DELETE"] });
+  // PUT: the push settings (M12, PUT /accounting/push/settings); missing, the browser refused "Choose bank account"
+  // on the TEST project (V12-A21, 2026-12-15). edge-delete.test.ts checks every route's method is listed here.
+  await app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"] });
   await app.register(rateLimit, {
     global: true,
     max: deps.rateLimitPerMinute ?? 300,
@@ -187,6 +190,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     errorResponseBuilder: (_req, ctx) => ({
       statusCode: 429, code: "rate_limited", message: "Too many requests. Try again shortly.", details: { retryAfter: ctx.after },
     }),
+  });
+
+  // The Supabase Edge Runtime hands a DELETE without a body to this server as a chunked request with no content type,
+  // which Fastify refuses (415, "The request could not be read"). No DELETE route here reads a body, so such a request
+  // is treated as having none. Found on the TEST project when "Disconnect" (Xero) failed, 2026-12-10 (V12-A20).
+  app.addHook("onRequest", async (req) => {
+    if (req.method === "DELETE" && req.headers["content-type"] === undefined && req.raw.headers["transfer-encoding"] !== undefined) {
+      delete req.raw.headers["transfer-encoding"];
+    }
   });
 
   // CPU time spent on each request, as a standard Server-Timing header (M4b-T05: Supabase Edge allows 2 s CPU
@@ -405,7 +417,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   );
 
   // ---- Milestone 2: import, payments, invoice list ----
-  registerM2(app, { asUser, requireRole });
+  registerM2(app, { asUser, requireRole, pushAvailable: Boolean(deps.accounting?.push) });
   // ---- Milestone 3: rules engine, holds, promises, disputes ----
   registerM3(app, { asUser, requireRole });
   registerPromises(app, { asUser, requireRole }); // Task 8: promises log (read-only)
@@ -429,6 +441,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM11(app, { asUser, requireRole, accounting });
   // the nightly sync (queued before the daily check); only an app given the accounting settings sets it
   if (deps.accounting) HANDLERS.accounting_sync = makeAccountingSyncJob(deps.accounting);
+  // M12 (D79): push approved payments to Xero; the job does nothing without the server flag ACCOUNTING_PUSH_ENABLED=true
+  registerM12(app, { asUser, requireRole, accounting });
+  if (deps.accounting) HANDLERS.accounting_push = makeAccountingPushJob(deps.accounting);
 
   // ---- background jobs (D42): queue a no-op job, proving the queue end to end (M1-T11) ----
   app.post("/jobs/noop", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (req) =>
