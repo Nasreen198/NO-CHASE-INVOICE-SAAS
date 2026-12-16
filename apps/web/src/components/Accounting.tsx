@@ -48,6 +48,9 @@ export function runSummary(r: Run): string {
   return parts.length ? parts.join(", ") : "No changes";
 }
 
+/** One sign-in reaches several companies: which one is this business's? (V14-25) */
+export interface CompanyChoice { provider: Provider; companies: Array<{ id: string; name: string }>; previous: string | null }
+interface Confirmed { status: string; provider: Provider; org_name: string | null; companies?: Array<{ id: string; name: string }>; previous_company?: string | null }
 export type Busy = "" | "opening" | "checking" | "syncing" | "disconnecting";
 
 /** The accounting connection and its actions. `handleReturn`: finish a sign-in when the page opens with ?accounting=back. */
@@ -64,7 +67,15 @@ export function useBooks({ handleReturn = false }: { handleReturn?: boolean } = 
   const [notice, setNoticeText] = useState<{ text: string; warn: boolean } | null>(null);
   const setNotice = (text: string | null, warn = false) => setNoticeText(text ? { text, warn } : null);
   const [busy, setBusy] = useState<Busy>("");
+  const [companies, setCompanies] = useState<CompanyChoice | null>(null);
   const started = useRef(false);
+  /** Finishes a sign-in, or checks it; true when a person must first say which company. */
+  const confirm = async (orgId?: string) => {
+    const r = await api<Confirmed>("/accounting/connection/confirm", { method: "POST", ...(orgId ? { body: { org_id: orgId } } : {}) });
+    setCompanies(r.status === "choose_company" ? { provider: r.provider, companies: r.companies ?? [], previous: r.previous_company ?? null } : null);
+    return r;
+  };
+  const connectedText = (r: Confirmed) => `${NAMES[r.provider]} connected${r.org_name ? `: ${r.org_name}` : ""}. Press Sync now to bring in your invoices.`;
   const load = useCallback(() => api<Info>("/accounting/connection").then((i) => {
     setInfo(i); setLoadError(null);
     const c = i.connection;
@@ -84,9 +95,9 @@ export function useBooks({ handleReturn = false }: { handleReturn?: boolean } = 
     };
     if (back && isAdmin) {
       setBusy("checking");
-      api<{ status: string; provider: Provider; org_name: string | null }>("/accounting/connection/confirm", { method: "POST" })
-        .then((r) => (r.status === "connected"
-          ? setNotice(`${NAMES[r.provider]} connected${r.org_name ? `: ${r.org_name}` : ""}. Press Sync now to bring in your invoices.`)
+      confirm()
+        .then((r) => (r.status === "choose_company" ? undefined : r.status === "connected"
+          ? setNotice(connectedText(r))
           : setNotice(`${NAMES[r.provider]} didn't connect. Try again.`, true)))
         .catch((e) => setError(errText(e, "Could not confirm the connection.")))
         .finally(() => { setBusy(""); tidy(); void load(); });
@@ -108,11 +119,19 @@ export function useBooks({ handleReturn = false }: { handleReturn?: boolean } = 
   async function check() {
     setBusy("checking"); setError(null); setNotice(null);
     try {
-      const r = await api<{ status: string }>("/accounting/connection/confirm", { method: "POST" });
-      if (r.status === "connected") setNotice("The connection works."); else setNotice("The connection needs reconnecting.", true);
+      const r = await confirm();
+      if (r.status === "connected") setNotice("The connection works."); else if (r.status !== "choose_company") setNotice("The connection needs reconnecting.", true);
       await load();
     }
     catch (e) { setError(errText(e, "Could not check the connection.")); } finally { setBusy(""); }
+  }
+  async function chooseCompany(id: string) {
+    setBusy("checking"); setError(null); setNotice(null);
+    try {
+      const r = await confirm(id);
+      if (r.status === "connected") setNotice(connectedText(r)); else if (r.status !== "choose_company") setNotice(`${NAMES[r.provider]} didn't connect. Try again.`, true);
+      await load();
+    } catch (e) { setError(errText(e, "Could not connect that company.")); } finally { setBusy(""); }
   }
   async function syncNow() {
     setBusy("syncing"); setError(null); setNotice(null);
@@ -124,7 +143,7 @@ export function useBooks({ handleReturn = false }: { handleReturn?: boolean } = 
     finally { setBusy(""); void load(); }
   }
   async function disconnect(): Promise<boolean> {
-    setBusy("disconnecting"); setError(null); setNotice(null);
+    setBusy("disconnecting"); setError(null); setNotice(null); setCompanies(null);
     try {
       const r = await api<{ revoke_failed?: boolean }>("/accounting/connection", { method: "DELETE" });
       setNotice(r.revoke_failed ? "Disconnected here. Composio couldn't be reached to remove the access; remove it there too." : "Disconnected. Synced invoices stay; they no longer update.", Boolean(r.revoke_failed));
@@ -142,7 +161,7 @@ export function useBooks({ handleReturn = false }: { handleReturn?: boolean } = 
   return {
     info, loadError, load, error, notice, busy, choice, setChoice, isAdmin, canSync,
     c, connected, name, runs, last: runs[0] ?? null, lastOk, problems: lastOk?.problems ?? [],
-    connect, check, syncNow, disconnect,
+    connect, check, syncNow, disconnect, companies, chooseCompany,
   };
 }
 

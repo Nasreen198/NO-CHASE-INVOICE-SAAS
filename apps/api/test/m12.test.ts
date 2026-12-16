@@ -164,9 +164,18 @@ describe("set-up and switches (M12-T13, T14)", () => {
     pc.orgId = "another-org";
     expect((await call(admin, "POST", "/accounting/push/connect/confirm")).json()).toMatchObject({ push_status: "failed" });
     expect(pc.disconnected).toHaveLength(1);
-    pc.orgId = ORG;
+    expect(pc.kept).toHaveLength(1); // forgotten, not cancelled: cancelling in Xero would end the good sign-ins too (V14-26)
+    // one sign-in reaching several companies: refused without the connected one, fine with it in any place (V14-25)
+    pc.orgs = [{ id: "a", name: "A" }, { id: "b", name: "B" }];
+    await call(admin, "POST", "/accounting/push/connect");
+    expect((await call(admin, "POST", "/accounting/push/connect/confirm")).json()).toMatchObject({ push_status: "failed", org_name: "A, B" });
+    pc.orgs = [{ id: "a", name: "A" }, { id: ORG, name: "Demo Company (Global)" }];
     await call(admin, "POST", "/accounting/push/connect");
     expect((await call(admin, "POST", "/accounting/push/connect/confirm")).json()).toMatchObject({ push_status: "connected", org_name: "Demo Company (Global)" });
+    pc.orgs = undefined; pc.orgId = ORG;
+    await call(admin, "POST", "/accounting/push/connect");
+    expect((await call(admin, "POST", "/accounting/push/connect/confirm")).json()).toMatchObject({ push_status: "connected", org_name: "Demo Company (Global)" });
+    expect(pc.kept).toEqual(pc.disconnected);
     // switching on needs a bank account; the accounts come from Xero; a made-up account is refused
     expect((await call(admin, "PUT", "/accounting/push/settings", { enabled: true })).json().code).toBe("push_not_ready");
     expect((await call(member, "GET", "/accounting/xero/accounts")).statusCode).toBe(403);
@@ -177,7 +186,8 @@ describe("set-up and switches (M12-T13, T14)", () => {
     expect(s.json()).toEqual({ push_enabled: true, account_name: "Business Bank Account", account_currency: null });
     expect((await call(viewer, "GET", "/accounting/connection")).json().push).toMatchObject({ available: true, enabled: true, status: "connected", account_name: "Business Bank Account" });
     const audit = (await owner.query("select action from audit_events where business_id = $1 and entity = 'accounting' and action like 'push_%' order by at", [biz])).rows.map((x) => x.action);
-    expect(audit).toEqual(["push_connect_started", "push_connect_failed", "push_connect_started", "push_connected", "push_settings_changed"]);
+    expect(audit).toEqual(["push_connect_started", "push_connect_failed", "push_connect_started", "push_connect_failed",
+      "push_connect_started", "push_connected", "push_connect_started", "push_connected", "push_settings_changed"]);
   });
 
   it("A3 with push live: the form records on a Xero invoice; a CSV, or a server without the push flag, still refuses", async () => {

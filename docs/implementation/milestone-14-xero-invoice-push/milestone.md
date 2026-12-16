@@ -3,7 +3,7 @@
 Branch `xero-invoice-push-plan`, written 2026-12-15. Builds on M9 (invoices made in NoChase), M11 (the Xero pull) and M12 (payment push, branch `milestone-12-xero-two-way`, PR #14, live test M12-L01 passed on 2026-12-15).
 The number 14 is used because `milestone-13-whatsapp` is already taken.
 
-> **Status (2026-12-16): built on branch `milestone-14-xero-invoice-push`, tested on TEST with a stand-in for Xero, audited 🟡 (`validation-report.md`); M14-L01 to do; not deployed, not live.** See `implementation-report.md`, including where the build differs from this plan.
+> **Status (2026-12-16): built on branch `milestone-14-xero-invoice-push`, tested on TEST with a stand-in for Xero, audited 🟡 (`validation-report.md`); M14-L01 passed except for its clean-up step; deployed, but switched off on the live site.** See `implementation-report.md`, including where the build differs from this plan.
 >
 > **Approvals so far:** Razeen approved, as relayed by Nasreen in chat on 2026-12-15:
 > - **D82 #1:** NoChase-made invoices may be created in Xero. This replaces D79 #7.

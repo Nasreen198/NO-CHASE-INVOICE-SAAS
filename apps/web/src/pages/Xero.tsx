@@ -14,7 +14,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowDownToLine, CalendarClock, CircleCheck, CreditCard, FileText, History, Lock, PlugZap, ReceiptText, RefreshCw, TriangleAlert, Users } from "lucide-react";
 import { Button, EmptyState, ErrorNote, ErrorState, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
-import { changesIn, NAMES, plural, runSummary, useBooks, when, type Run } from "../components/Accounting";
+import { changesIn, NAMES, plural, runSummary, useBooks, when, type CompanyChoice, type Run } from "../components/Accounting";
 import { ImportedPanel, PushToXero } from "../components/XeroPush";
 import { cn } from "../lib/cn";
 
@@ -112,6 +112,7 @@ export function XeroPage() {
         ) : (
           <p className="mt-4 border-t border-line pt-3 text-[12.5px] text-muted">Accounting sync isn't switched on yet. Import invoices and payments from a CSV meanwhile.</p>
         )}
+        {b.companies ? <ChooseCompany key={b.companies.companies.map((o) => o.id).join()} choice={b.companies} busy={busy !== ""} onChoose={(id) => void b.chooseCompany(id).then(() => setTimeout(() => statusRef.current?.focus(), 0))} /> : null}
         <p className="mt-2 text-[11.5px] text-dim">You sign in on {name}'s own page; NoChase never stores your password.</p>
         <p ref={statusRef} tabIndex={-1} role="status" className={cn("mt-1 text-[12.5px]", b.notice?.warn ? "font-semibold text-accent2" : "text-ok")}>{b.notice?.text ?? ""}</p>
         {b.error ? <ErrorNote>{b.error}</ErrorNote> : null}
@@ -250,5 +251,27 @@ function Operation({ icon, title, text, last, off = false }: { icon: ReactNode; 
         {last ? <p className="mt-1 text-[11.5px] text-dim">Last sync: <span className="text-ink">{last}</span></p> : null}
       </div>
     </li>
+  );
+}
+
+/** The sign-in reaches several companies (Xero lists every one this person ever connected): nothing is connected until one is chosen. */
+function ChooseCompany({ choice, busy, onChoose }: { choice: CompanyChoice; busy: boolean; onChoose: (id: string) => void }) {
+  const name = NAMES[choice.provider];
+  const [id, setId] = useState("");
+  const other = Boolean(choice.previous && id && id !== choice.previous);
+  return (
+    <form aria-label={`Choose the ${name} company`} className="mt-3 flex flex-col gap-2 rounded-xl border border-accent/40 bg-accent/10 p-3 text-[12.5px]" onSubmit={(e) => { e.preventDefault(); if (id) onChoose(id); }}>
+      <fieldset className="flex flex-col gap-1.5">
+        <legend className="mb-1 font-semibold">Which {name} company is this business&rsquo;s?</legend>
+        {choice.companies.map((o, k) => (
+          <label key={o.id} className="flex min-w-0 items-center gap-2">
+            <input type="radio" name="xero-company" autoFocus={k === 0} value={o.id} checked={id === o.id} onChange={() => setId(o.id)} />
+            <span className="min-w-0 break-words">{o.name}{o.id === choice.previous ? <span className="text-muted"> (connected before)</span> : null}</span>
+          </label>
+        ))}
+      </fieldset>
+      {other ? <p className="font-semibold text-accent2">Not the company connected before: its invoices stop updating, the new one&rsquo;s come in, and push switches off.</p> : null}
+      <div><Button type="submit" variant="accent" disabled={busy || !id}>{busy ? "Connecting…" : "Connect this company"}</Button></div>
+    </form>
   );
 }

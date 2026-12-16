@@ -41,11 +41,17 @@ export interface BooksSnapshot {
   truncated: boolean;
 }
 
+/** orgs: only when one sign-in reaches several companies; then orgId is null and a person chooses (V14-25). */
+export interface BooksConnectionStatus { active: boolean; orgName: string | null; orgId: string | null; orgs?: Array<{ id: string; name: string }> }
 export interface BooksAdapter {
   connectLink(businessId: string, callbackUrl: string): Promise<{ redirectUrl: string; connectedAccountId: string }>;
   /** orgId: the company's own id in the tool (QuickBooks "realm"), so links never mix companies (V11-A1). */
-  connectionStatus(connectedAccountId: string, businessId: string): Promise<{ active: boolean; orgName: string | null; orgId: string | null }>;
-  disconnect(connectedAccountId: string): Promise<void>;
+  connectionStatus(connectedAccountId: string, businessId: string): Promise<BooksConnectionStatus>;
+  /**
+   * keepAccess: only forget this sign-in, without cancelling the access in the tool. For a sign-in that is replaced or
+   * refused: Xero's cancelling ends ALL of the person's connections to the app, the one that replaced it too (V14-26).
+   */
+  disconnect(connectedAccountId: string, opts?: { keepAccess?: boolean }): Promise<void>;
   /**
    * Open invoices, plus everything changed since `since` (ISO time; the first sync asks for the last 90 days), plus
    * the invoices in `knownOpen` (the tool's ids NoChase still has open): those the books no longer have are deleted.
@@ -226,7 +232,7 @@ export class ComposioQuickBooks implements BooksAdapter {
     if (!redirectUrl.startsWith("https://") || !connectedAccountId) throw new Error("accounting service sent an unexpected answer");
     return { redirectUrl, connectedAccountId };
   }
-  async connectionStatus(connectedAccountId: string, businessId: string) {
+  async connectionStatus(connectedAccountId: string, businessId: string): Promise<BooksConnectionStatus> {
     const r = await this.call("GET", `/connected_accounts/${encodeURIComponent(connectedAccountId)}`);
     const active = str(r.status).toUpperCase() === "ACTIVE" && r.is_disabled !== true;
     if (!active) return { active: false, orgName: null, orgId: null };
@@ -242,8 +248,8 @@ export class ComposioQuickBooks implements BooksAdapter {
     if (!orgId) orgId = str(findValue(r, "realmId") ?? findValue(r, "realm_id")).slice(0, 100) || null;
     return { active, orgName, orgId };
   }
-  async disconnect(connectedAccountId: string) {
-    await this.call("DELETE", `/connected_accounts/${encodeURIComponent(connectedAccountId)}?revoke_on_delete=true`);
+  async disconnect(connectedAccountId: string, opts: { keepAccess?: boolean } = {}) {
+    await this.call("DELETE", `/connected_accounts/${encodeURIComponent(connectedAccountId)}${opts.keepAccess ? "" : "?revoke_on_delete=true"}`);
   }
   async snapshot(cid: string, bid: string, since: string, knownOpen: string[]): Promise<BooksSnapshot> {
     const sinceQ = since.replace(/[^0-9TZ:.-]/g, "");
@@ -366,17 +372,21 @@ export class ComposioXero extends ComposioQuickBooks {
     }
     return { rows, full: false };
   }
-  override async connectionStatus(connectedAccountId: string, businessId: string) {
+  override async connectionStatus(connectedAccountId: string, businessId: string): Promise<BooksConnectionStatus> {
     const r = await this.call("GET", `/connected_accounts/${encodeURIComponent(connectedAccountId)}`);
     const active = str(r.status).toUpperCase() === "ACTIVE" && r.is_disabled !== true;
     if (!active) return { active: false, orgName: null, orgId: null };
     try {
-      const t = (await this.tenants(connectedAccountId, businessId))[0];
+      // Xero lists every company this person ever connected to the app, not only the one just chosen: never guess
+      const all = [...new Map((await this.tenants(connectedAccountId, businessId)).map((t) => [t.id, t])).values()];
+      if (all.length > 1) return { active, orgName: null, orgId: null, orgs: all.map((t) => ({ id: t.id.slice(0, 100), name: t.name.slice(0, 200) || "Company without a name" })) };
+      const t = all[0];
       return { active, orgName: t?.name.slice(0, 200) || null, orgId: t?.id.slice(0, 100) || null };
     } catch { return { active, orgName: null, orgId: null }; }
   }
   override async snapshot(cid: string, bid: string, since: string, knownOpen: string[], orgId?: string): Promise<BooksSnapshot> {
-    const tenantId = orgId ?? (await this.tenants(cid, bid))[0]?.id;
+    let tenantId = orgId;
+    if (!tenantId) { const all = await this.tenants(cid, bid); if (all.length === 1) tenantId = all[0]!.id; }
     if (!tenantId) throw new BooksServiceError(409, "No Xero organisation is connected");
     const sales = 'Type=="ACCREC"';
     const open = await this.pages(cid, bid, "XERO_LIST_INVOICES", "Invoices", { tenantId, where: sales, Statuses: "AUTHORISED" });
@@ -429,9 +439,14 @@ export class FakeBooks implements BooksAdapter {
   fail = false;
   sinceAsked: string[] = [];
   disconnected: string[] = [];
+  kept: string[] = [];
+  orgs: Array<{ id: string; name: string }> | undefined;
   async connectLink(businessId: string) { this.links += 1; return { redirectUrl: `https://connect.example.com/qb/${businessId}`, connectedAccountId: `qb_${businessId.slice(0, 8)}_${this.links}` }; }
-  async connectionStatus() { return { active: this.active, orgName: this.active ? this.orgName : null, orgId: this.active ? this.orgId : null }; }
-  async disconnect(id: string) { this.disconnected.push(id); }
+  async connectionStatus(): Promise<BooksConnectionStatus> {
+    if (this.active && this.orgs) return { active: true, orgName: null, orgId: null, orgs: this.orgs };
+    return { active: this.active, orgName: this.active ? this.orgName : null, orgId: this.active ? this.orgId : null };
+  }
+  async disconnect(id: string, opts: { keepAccess?: boolean } = {}) { this.disconnected.push(id); if (opts.keepAccess) this.kept.push(id); }
   async snapshot(_c: string, _b: string, since: string, knownOpen: string[]) {
     if (this.fail) throw new BooksServiceError(500, "books down");
     this.sinceAsked.push(since);

@@ -1088,6 +1088,40 @@ describe("M1-T13 accessibility (axe-core)", () => {
     } finally { pushList.items = wasItems; delete conn.push; salesOff(); }
   }, 30_000);
 
+  // M14-L01 finding V14-25: Xero lists every company the person ever connected
+  it("M14-W04: a sign-in that reaches several Xero companies asks which one, warns about another than before, and sends the choice", async () => {
+    const { api } = await import("../lib/api");
+    const { XeroPage } = await import("./Xero");
+    const real = vi.mocked(api).getMockImplementation()!;
+    const sent: unknown[] = [];
+    vi.mocked(api).mockImplementation(async (...a) => {
+      if (a[0] !== "/accounting/connection/confirm") return real(...a);
+      const body = (a[1] as { body?: { org_id?: string } } | undefined)?.body;
+      sent.push(body);
+      return body?.org_id ? { status: "connected", provider: "xero", org_name: "Demo Company (Global)" }
+        : { status: "choose_company", provider: "xero", org_name: null, companies: [{ id: "n", name: "Nochase" }, { id: "d", name: "Demo Company (Global)" }], previous_company: "d" };
+    });
+    try {
+      const v = render(inShell(<XeroPage />, "/integrations/xero?accounting=back"));
+      const q = within(v.container);
+      const ask = within(await q.findByRole("form", { name: "Choose the Xero company" }));
+      const go = ask.getByRole("button", { name: "Connect this company" }) as HTMLButtonElement;
+      expect(go.disabled).toBe(true); // nothing is chosen for the person
+      expect(sent).toEqual([undefined]);
+      fireEvent.click(ask.getByRole("radio", { name: "Nochase" }));
+      ask.getByText(/Not the company connected before/);
+      fireEvent.click(ask.getByRole("radio", { name: /Demo Company \(Global\)\s*\(connected before\)/ }));
+      expect(ask.queryByText(/Not the company connected before/)).toBeNull();
+      expect(await violations(v.container)).toEqual([]);
+      await waitFor(() => expect(go.disabled).toBe(false));
+      fireEvent.click(go);
+      await q.findByText(/Xero connected: Demo Company \(Global\)/);
+      expect(sent).toEqual([undefined, { org_id: "d" }]);
+      expect(q.queryByRole("form", { name: "Choose the Xero company" })).toBeNull();
+      v.unmount();
+    } finally { vi.mocked(api).mockImplementation(real); }
+  }, 30_000);
+
   it("priority page has no violations", async () => {
     const { container, findByText } = render(inShell(<Priority />));
     await findByText("Kite Studio");
