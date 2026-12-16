@@ -43,10 +43,17 @@ export function toE164(iso: string, typed: string): string | null {
   if (!code) return null;
   let digits = typed.replace(/[\s().-]/g, "");
   if (digits.startsWith("+")) return /^\+[1-9][0-9]{6,14}$/.test(digits) ? digits : null; // typed with its own code
-  digits = digits.replace(/^0+/, ""); // a leading trunk 0 isn't dialled after the country code
+  if (iso !== "IT") digits = digits.replace(/^0+/, ""); // a leading trunk 0 isn't dialled after the country code (Italy keeps it)
   if (!/^[0-9]{4,14}$/.test(digits)) return null;
   const e = `+${code}${digits}`;
   return /^\+[1-9][0-9]{6,14}$/.test(e) ? e : null;
+}
+
+/** A saved number split back into its country and the rest, for the two fields. A code not in the list stays in the number. */
+export function splitPhone(e164: string | null | undefined, homeCurrency?: string | null): { iso: string; number: string } {
+  if (!e164) return { iso: defaultDialIso(homeCurrency), number: "" };
+  const d = [...DIAL_CODES].sort((a, b) => b.dial.length - a.dial.length).find((x) => e164.startsWith(`+${x.dial}`));
+  return d ? { iso: d.iso, number: e164.slice(d.dial.length + 1) } : { iso: defaultDialIso(homeCurrency), number: e164 };
 }
 
 /** name@company.com with a 2+ letter ending (same rule as the API). */

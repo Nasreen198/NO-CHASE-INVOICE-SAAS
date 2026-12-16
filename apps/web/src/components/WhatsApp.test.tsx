@@ -89,6 +89,42 @@ describe("M13-W01: the contact's WhatsApp card", () => {
   });
 });
 
+describe("M13-W04: the phone number's country code", () => {
+  const none = { id: "k-1", phone_e164: null, is_billing: true, preferred_channel: "email" };
+  const open = (c: Parameters<typeof WhatsAppContact>[0]["c"], button: string) => {
+    const r = shell(<WhatsAppContact c={c} canWrite onChanged={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    return { ...r, code: screen.getByLabelText("Country code") as HTMLSelectElement, number: screen.getByLabelText("Phone number") as HTMLInputElement, save: screen.getByRole("button", { name: "Save number" }) as HTMLButtonElement };
+  };
+  it("starts at the business's country, shows the full number, and saves it with the chosen code", async () => {
+    const { container, code, number, save } = open(none, "Add phone number");
+    expect(code.value).toBe("US"); // home currency USD
+    expect(save.disabled).toBe(true);
+    fireEvent.change(code, { target: { value: "IN" } });
+    fireEvent.change(number, { target: { value: "098765 43210" } });
+    expect(screen.getByText("Will be saved as +919876543210")).toBeTruthy();
+    expect(await violations(container)).toEqual([]);
+    fireEvent.click(save);
+    await waitFor(() => expect(posted("/whatsapp")).toMatchObject({ body: { action: "set_phone", phone: "+919876543210" } }));
+  });
+  it("a number pasted with its code picks the country", () => {
+    const { code, number } = open(none, "Add phone number");
+    fireEvent.change(number, { target: { value: "+44 7700 900123" } });
+    expect([code.value, number.value]).toEqual(["GB", "7700900123"]);
+  });
+  it("changing a saved number starts from that number; one from a country not in the list is kept whole", () => {
+    const a = open({ ...none, phone_e164: "+919876543210" }, "Change phone number");
+    expect([a.code.value, a.number.value]).toEqual(["IN", "9876543210"]);
+    cleanup();
+    open({ ...none, phone_e164: "+37061234567" }, "Change phone number");
+    expect(screen.getByText("Will be saved as +37061234567")).toBeTruthy();
+  });
+  it("an Italian landline keeps its first 0", () => {
+    open({ ...none, phone_e164: "+390612345678" }, "Change phone number");
+    expect(screen.getByText("Will be saved as +390612345678")).toBeTruthy();
+  });
+});
+
 describe("M13-W02: WhatsApp replies waiting for a person", () => {
   it("shows nothing at all for a business with no WhatsApp activity", async () => {
     const { container } = shell(<WhatsAppReplies />);

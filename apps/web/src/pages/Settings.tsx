@@ -16,7 +16,7 @@ import { Ops } from "./Ops";
 import { MailboxCard } from "../components/Mailbox";
 import { BooksLinkCard } from "../components/Accounting";
 import { ServicesSettings } from "../components/Services";
-import { DIAL_CODES, defaultDialIso, toE164 } from "../lib/dialCodes";
+import { DIAL_CODES, splitPhone, toE164 } from "../lib/dialCodes";
 
 const selectClass = fieldClass;
 
@@ -105,12 +105,6 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
   const { session } = useAuth();
   const [personNameDraft, setPersonNameDraft] = useState(() => personName(session));
   const [phone, setPhone] = useState<{ iso: string; number: string } | null>(null);
-  // a saved number split back into its country and the rest, for the two fields
-  const splitPhone = (e164: string | null | undefined) => {
-    if (!e164) return { iso: defaultDialIso(s?.home_currency), number: "" };
-    const d = [...DIAL_CODES].sort((a, b) => b.dial.length - a.dial.length).find((x) => e164.startsWith(`+${x.dial}`));
-    return d ? { iso: d.iso, number: e164.slice(d.dial.length + 1) } : { iso: defaultDialIso(s?.home_currency), number: e164 };
-  };
 
   useEffect(() => {
     api<S>("/settings").then(setS).catch((e) => setError(e instanceof Error ? e.message : "Could not load settings"));
@@ -146,7 +140,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
   );
 
   if (section === "business") {
-    const phoneTyped = phone ?? splitPhone(s.phone_e164);
+    const phoneTyped = phone ?? splitPhone(s.phone_e164, s.home_currency);
     const submit = async (e: FormEvent) => {
       e.preventDefault();
       setError(null);
