@@ -66,7 +66,7 @@ The limit counts **email, WhatsApp and our own replies together, account-wide, p
 ## Kapso's sandbox (D88)
 - `m13-kapso-unit.test.ts` (K1 to K4): the request, refusals and unsure answers, settings, signature, payloads. No network.
 - `m13-kapso.test.ts` (K5): the real Kapso class with its address faked. The tester writes first, the reminder goes, the report and the tap come back; STOP; every gate; wrong signatures; another customer's number on the shared sandbox.
-- Regression with Kapso added, 2026-12-16 (TEST project): m13, m13-fixes, m13-simulation, m13-autoreplies and m13-approved-rules, 68 of 68; the three offline M13 files pass; web 95 of 95. Not re-run: m13-edge, m5 and the other API files.
+- Regression with Kapso added, 2026-12-16 (TEST project): m13, m13-fixes, m13-simulation, m13-autoreplies and m13-approved-rules, 68 of 68; the three offline M13 files pass; web 95 of 95. m13-edge and m5, 56 of 56. Not re-run: the other API files.
 - Not covered until the real sandbox is joined: Kapso's real payloads, and whether it accepts our 4-choice list.
 
 ## Run record
