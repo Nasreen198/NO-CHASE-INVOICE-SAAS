@@ -81,7 +81,7 @@ Part B below lists **eight smaller decisions** I found while reading the documen
 
 ### Your answer
 **Choice:** ☒ A
-**Conditions or changes:** the four conditions of my recommendation: (1) the eight texts exactly as listed above, and any later change needs Razeen's approval; (2) a per-business off-switch is built (none exists today); (3) kill switch, allowlist, window, shared daily limit and no reply after STOP stay; (4) the STOP confirmation always goes
+**Conditions or changes:** the four conditions of my recommendation: (1) the eight texts exactly as listed above, and any later change needs Razeen's approval; (2) a per-business off-switch is built (none existed; **built 2026-12-16**); (3) kill switch, allowlist, window, shared daily limit and no reply after STOP stay; (4) the STOP confirmation always goes
 **Decision:** ☒ Approved ☐ Rejected ☐ Needs revision
 **Name, date, how received:** Razeen, relayed by Nasreen in chat, 2026-12-16 ("approved as recommended")
 
@@ -307,7 +307,7 @@ Leave "Razeen's answer", "Approved / rejected / needs revision" and "Date" blank
 # Part D: what stays a technical task for Nasreen (no decision from Razeen needed)
 
 - Review, then commit and push the uncommitted fixes, the D82 row, the new migration file and this document.
-- **Build the approved changes** (decisions D82 to D86): the per-business off-switch for the automatic replies; the phone-level STOP rule and the shared-number routing, with a platform-level review queue; showing a tap after STOP (and any item that never gets details) in Replies at once; the per-number cap and the reserved share of the daily limit; each business seeing only its own failures. Each needs tests and a fresh audit.
+- **Build the approved changes** (decisions D82 to D86): ~~the per-business off-switch for the automatic replies~~ (built 2026-12-16); the phone-level STOP rule and the shared-number routing, with a platform-level review queue; showing a tap after STOP (and any item that never gets details) in Replies at once; the per-number cap and the reserved share of the daily limit; each business seeing only its own failures. Each needs tests and a fresh audit.
 - **Wording that still needs Razeen's approval:** the stop-gap reply for an ambiguous shared-number message (D83).
 - The subscription price is deferred ("can be fixed later"). Still to do: the per-business message count and limits (not built) and Meta's written confirmation about the shared account.
 - Run the whole 41-file API test set again before any commit gate (only the affected files were re-run after the latest fixes).

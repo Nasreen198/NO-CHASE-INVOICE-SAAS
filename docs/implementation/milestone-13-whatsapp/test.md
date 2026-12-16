@@ -10,6 +10,7 @@ All tests run on the **test** Supabase project with `FakeWhatsApp` and `FakeEmai
 | `apps/web/src/components/WhatsApp.test.tsx` | contact card, replies, Settings tile, draft options (with axe-core) | no |
 | `apps/api/test/m13-fixes-unit.test.ts` | audit fixes V13-08 and V13-24: unsafe characters in client text, the debug flag | no |
 | `apps/api/test/m13-fixes.test.ts` | audit fixes V13-03, V13-05, V13-06, V13-08, V13-11, end to end | yes |
+| `apps/api/test/m13-autoreplies.test.ts` | D82 conditions 2 and 4: the per-business off-switch for the automatic replies, and the STOP confirmation that always goes. No test uses the job queue | yes |
 
 ## The customer journey (m13.test.ts)
 | Group | Proves |
