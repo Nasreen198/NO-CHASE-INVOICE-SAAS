@@ -116,10 +116,10 @@ describe("V13-06: a contact who has switched WhatsApp off gets no automatic repl
     const out = await h.outbound("Fstop");
     expect(out.slice(1)).toEqual([
       expect.objectContaining({ kind: "ask_details", result: "skipped", skipped_reason: "This contact has switched WhatsApp off" }),
-      expect.objectContaining({ kind: "ack", result: "skipped", skipped_reason: "This contact has switched WhatsApp off" }),
-    ]);
+    ]); // D84: no question went out, so the later words answer nothing and need no acknowledgement
     // what the client wrote is still kept for a person to read: nothing is lost, only the automatic reply is withheld
     expect((await h.items("Fstop")).some((i: J) => i.status === "pending" && i.kind === "promise")).toBe(true);
+    expect(await h.lastItem("Fstop")).toMatchObject({ kind: "other", status: "pending", detail: "20 December" });
   });
 
   it("after a person withdrew WhatsApp for the contact: a tap gets no automatic reply either", async () => {
