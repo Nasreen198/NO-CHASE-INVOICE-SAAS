@@ -296,7 +296,7 @@ Push is on for the TEST project only, for testing. No real organisation, and the
 
 | Step (UTC) | Result |
 |---|---|
-| Reconnect, 07:23 | Nasreen replaced the expired Xero sign-in; syncs work again. For a moment the Demo Company was connected instead, and one sync (07:23:10) copied in 8 of its invoices, 6 clients and 2 payments. Clean-up waits for Nasreen's answer |
+| Reconnect, 07:23 | Nasreen replaced the expired Xero sign-in; syncs work again. For a moment the Demo Company was connected instead, and one sync (07:23:10) copied in 8 of its invoices, 6 clients and 2 payments. Nasreen chose to keep them (2026-12-16); they no longer update from Xero |
 | Set-up | Both push settings added by Nasreen and checked by fingerprint. Write auth config "Xero push (live)" in the NoChase demo Composio project; separate push connection; bank account "NoChase Test Bank" (INR); pushing on |
 | Invoice | Nochase has no USD, so NC-1002 (INR 350,000.00) was created in Xero under the same number. The sync linked it to the imported NoChase invoice |
 | Record, prepare, approve, 10:39–10:40 | Payment of INR 1.00; check and lookup 200 |
