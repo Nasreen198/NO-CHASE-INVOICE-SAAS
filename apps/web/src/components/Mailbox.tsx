@@ -22,27 +22,10 @@ const when = (d: string | null) => {
   return Number.isNaN(t.getTime()) ? "" : t.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 };
 const errText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
-/** "Open in Gmail" for one message (the person signs in with the business mailbox). */
-const gmailLink = (mailbox: string | null, threadId: string | null) =>
-  threadId ? `https://mail.google.com/mail/${mailbox ? `?authuser=${encodeURIComponent(mailbox)}` : ""}#all/${encodeURIComponent(threadId)}` : null;
 /** The sign-in address must be Composio's own (V10-W13). */
 type Kind = "gmail" | "outlook";
 const KIND_NAME: Record<Kind, string> = { gmail: "Gmail", outlook: "Outlook" };
 const composioUrl = (u: string) => { try { const x = new URL(u); return x.protocol === "https:" && (x.hostname === "composio.dev" || x.hostname.endsWith(".composio.dev")); } catch { return false; } };
-
-/** Which mailbox is connected ("gmail" | "outlook" | null), read once per page load; MailboxCard refreshes it. */
-let kindCache: Promise<string | null> | null = null;
-export function useMailboxKind(): string | null {
-  const [k, setK] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    kindCache ??= api<{ connection: Connection | null }>("/mail/connection")
-      .then((r) => (r.connection?.status === "connected" ? r.connection.provider : null)).catch(() => null);
-    void kindCache.then((v) => { if (live) setK(v); });
-    return () => { live = false; };
-  }, []);
-  return k;
-}
 
 export function MailboxCard() {
   const { me } = useAuth();
@@ -61,7 +44,6 @@ export function MailboxCard() {
   const offRef = useRef<HTMLButtonElement>(null);
   const load = useCallback(() => api<{ available: boolean; providers?: Kind[]; connection: Connection | null }>("/mail/connection").then((i) => {
     setInfo(i);
-    kindCache = Promise.resolve(i.connection?.status === "connected" ? i.connection.provider : null);
     const c = i.connection;
     // a waiting or failed sign-in keeps its own mailbox type; otherwise the first one offered
     if (c && (c.status === "pending" || c.status === "failed") && (c.provider === "gmail" || c.provider === "outlook")) setKind(c.provider);
@@ -172,6 +154,37 @@ export function MailboxCard() {
   );
 }
 
+/** One email's text, read here (D54 #5). Long ones start shortened. */
+function EmailText({ text, subject }: { text: string; subject: string }) {
+  const [all, setAll] = useState(false);
+  const long = text.length > 400;
+  return (
+    <>
+      <p className="mt-1 whitespace-pre-line break-words text-[12.5px]">{long && !all ? `${text.slice(0, 400).trimEnd()}…` : text}</p>
+      {long ? <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="mt-1 min-h-8 text-[12px] text-accent2 underline">{all ? "Show less" : "Show the whole email"}<span className="sr-only">: {subject || "no subject"}</span></button> : null}
+    </>
+  );
+}
+
+/**
+ * "Read emails": a client's emails, opened on the same page (D54 #5: never a separate Gmail tab, which also opened
+ * whichever Google account happened to be signed in). Admins and the Accounts team only, like the list itself.
+ */
+export function ReadEmails({ customerId, who }: { customerId: string; who: string }) {
+  const { me } = useAuth();
+  const [open, setOpen] = useState(false);
+  const role = me?.membership?.role;
+  if (role !== "admin" && role !== "member") return null;
+  return (
+    <>
+      <Button variant="ghost" className="px-2.5 py-1.5 text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Hide emails" : "Read emails"}<span className="sr-only">: {who}</span>
+      </Button>
+      {open ? <div className="col-span-full w-full basis-full"><ClientEmailsList customerId={customerId} /></div> : null}
+    </>
+  );
+}
+
 /** Client emails are for Admins and the Accounts team only (D68 #5): Viewers don't see this section. */
 export function ClientEmails({ customerId }: { customerId: string }) {
   const { me } = useAuth();
@@ -200,7 +213,6 @@ function ClientEmailsList({ customerId }: { customerId: string }) {
       {data?.state === "ok" && data.emails.length ? (
         <ul className="flex flex-col">
           {data.emails.map((m) => {
-            const link = data.provider === "outlook" ? null : gmailLink(data.mailbox_email ?? null, m.threadId); // Outlook: read here (no stable web link)
             return (
               <li key={m.id} className="border-t border-line py-2.5 first:border-t-0">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -208,8 +220,7 @@ function ClientEmailsList({ customerId }: { customerId: string }) {
                   <span className="text-[11px] text-dim">{when(m.date)}</span>
                 </div>
                 <p className="break-all text-[11.5px] text-muted">From {m.from}</p>
-                {m.preview ? <p className="mt-1 break-words text-[12.5px]">{m.preview}</p> : null}
-                {link ? <a href={link} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block py-1 text-[12px] text-accent2 underline">Open in Gmail<span className="sr-only"> (opens in a new tab)</span></a> : null}
+                {m.preview ? <EmailText text={m.preview} subject={m.subject} /> : null}
               </li>
             );
           })}

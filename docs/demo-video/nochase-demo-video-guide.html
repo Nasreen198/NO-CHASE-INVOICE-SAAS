@@ -1,0 +1,116 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NoChase demo video guide</title>
+<style>
+body{font:16px/1.55 system-ui,"Segoe UI",sans-serif;color:#1b2230;background:#fff;max-width:860px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:21px;margin:40px 0 10px;border-bottom:2px solid #e0a915;padding-bottom:5px}h3{font-size:17px;margin:0 0 8px}
+table{border-collapse:collapse;width:100%;margin:10px 0}th,td{border:1px solid #d5dae3;padding:7px 10px;text-align:left;vertical-align:top}th{background:#f3f5f9}
+.s{border:1px solid #d5dae3;border-radius:10px;padding:14px 18px;margin:14px 0;break-inside:avoid}.t{color:#8a6200;font-weight:700;margin-right:8px}
+.say{background:#fff7dc;border-left:4px solid #e0a915;padding:9px 13px;margin:10px 0;font-size:17px}.say:before{content:"SAY";font-size:11px;font-weight:700;display:block;color:#8a6200}
+p{margin:7px 0}li{margin:4px 0}.m{color:#59637a}ul.c{list-style:none;padding-left:0}ul.c li:before{content:"\2610\00a0\00a0"}
+</style></head><body>
+<h1>NoChase: 7-minute demo video guide</h1>
+<p class="m">Checked against the live site, https://nochase.pages.dev, on 16 December 2026. Record on that site.</p>
+
+<h2>1. Is the AI real and working?</h2>
+<p><b>The AI code is built, but the AI is switched off. No key is set, so it has never run on the live site. Every reminder there comes from a fixed template.</b></p>
+<table><tr><th>Question</th><th>Answer</th><th>How I know</th></tr>
+<tr><td>Is an AI provider integrated?</td><td>Yes, in the code: OpenRouter</td><td><code>apps/api/src/ai.ts</code></td></tr>
+<tr><td>Is an AI key configured?</td><td><b>No.</b> Not on the live site, the test server or this PC</td><td>I listed the setting names only. The two it needs are missing</td></tr>
+<tr><td>Are reminders written by AI?</td><td><b>No. Templates.</b> NoChase picks one of five and fills in the client, invoice, amount and dates</td><td>All reminders in the live database are marked "template"</td></tr>
+<tr><td>Are reply suggestions AI or rules?</td><td>AI by design, but off. Today a person picks the reply type from a list, and fixed rules decide the next step</td><td>Reply form and its code</td></tr>
+<tr><td>Is the AI tested?</td><td>Only with a stand-in (a fake AI that gives prepared answers). Those tests pass. No real AI answer has been tested</td><td>The test files, and the project records</td></tr>
+<tr><td>Is it on the deployed site?</td><td>The buttons are there, but they don't work</td><td>I pressed "Suggest invoice details" on the live site. It said "AI isn't set up yet". The live site has 0 AI calls on record</td></tr></table>
+<p>Three AI buttons are visible: <b>Create with AI</b> (new invoice), <b>Suggest friendlier wording (AI)</b> (reminder) and <b>Suggest with AI</b> (reply). Don't press them in the video.</p>
+
+<h2>2. The script</h2>
+<p>I changed your order in two places. NoChase has no sign-up page, so onboarding starts from an account you create first. It also can't schedule reminders, so that section shows what it really does: it prepares drafts each morning.</p>
+
+<div class="s"><h3><span class="t">0:00–0:30</span>Introduction</h3>
+<p><b>Open:</b> the sign-in page, https://nochase.pages.dev, signed out.</p><p><b>Do:</b> nothing. Keep the mouse still.</p>
+<div class="say">Hi, I'm Nasreen. This is NoChase. Small businesses lose a lot of time asking clients to pay. NoChase shows who owes money, who to remind first, and prepares a polite reminder. A person approves every reminder before it goes out. Everything you'll see is demo data.</div>
+<p><b>You should see:</b> the NoChase logo, "Sign in", and "Connected" under the form.</p></div>
+
+<div class="s"><h3><span class="t">0:30–1:20</span>Onboarding and login</h3>
+<p><b>Open:</b> the same page. Sign in with the <b>new, empty account</b> from section 4.</p>
+<p><b>Do:</b> on "Your business", type <b>Orbit Digital Demo</b>. Show the time zone and choose a home currency. Press <b>Create business</b>. Cut the video, then show your main demo account signed in.</p>
+<div class="say">We create an account for each new customer. The first time they sign in, NoChase asks for a few details: the business name, time zone, home currency, and the email where clients reply. That's the whole setup. A new business starts empty, so I'll switch to a demo company that already has invoices.</div>
+<p><b>You should see:</b> the setup form, then an empty dashboard. After the cut: the Webverse Arena dashboard.</p>
+<p class="m"><b>Simpler option:</b> skip the new account and only sign in. Say: "Accounts are set up by us for now, so I'll sign in to our demo company."</p></div>
+
+<div class="s"><h3><span class="t">1:20–2:10</span>Dashboard</h3>
+<p><b>Open:</b> Dashboard.</p><p><b>Do:</b> point at Outstanding, then Collected. Scroll slowly to Receivables health.</p>
+<div class="say">This is the dashboard. At the top is everything clients still owe, about four and a half million rupees. These invoices are in several currencies, so the total is converted and marked as approximate. Next to it is what came in over the last thirty days. Below, I can see how late the money is: not due yet, up to thirty days, up to sixty days, and older.</div>
+<p><b>You should see:</b> Outstanding ≈ ₹4,591,946.92 (it moves a little with exchange rates), Collected, and the overdue groups. Read your own screen if the number has changed.</p></div>
+
+<div class="s"><h3><span class="t">2:10–3:00</span>Clients and invoices</h3>
+<p><b>Open:</b> Invoices.</p><p><b>Do:</b> type <b>NC-1004</b> in Search and open it. Point at the amount, the due date and "Ready to chase". Then click <b>Clients</b>, search <b>Northwind</b> and open it.</p>
+<div class="say">These are the invoices. I can type one in, import a spreadsheet, or bring them in from Xero. Let's open this one. Northwind Consulting owes two thousand five hundred dollars, and it's over a month late. NoChase tells me the status, and whether it's ready for a reminder. On the client page, I see everything about this client in one place.</div>
+<p><b>You should see:</b> NC-1004, $2,500.00, overdue, "Ready to chase". Then the Northwind client page.</p></div>
+
+<div class="s"><h3><span class="t">3:00–4:10</span>Creating a reminder</h3>
+<p><b>Open:</b> Priority Queue.</p><p><b>Do:</b> scroll to <b>Northwind Consulting</b> and point at "Why". Press <b>Prepare reminder</b>. If the button says <b>Open reminder</b>, press that: the morning check has already prepared it.</p>
+<div class="say">This is the Priority Queue. It puts the most urgent clients first and explains why each one is here. For Northwind, I'll open a reminder. <br><br>This message comes from a ready-made template. NoChase chose the template for this situation and filled in the client, the invoice number, the amount and the due date from our records. It also checks that every fact matches. We've built an AI option to make the wording friendlier, but it isn't switched on yet, so I won't show it today.</div>
+<p><b>You should see:</b> a first reminder for NC-1004 with $2,500.00, and "Checks passed: ready to approve".</p></div>
+
+<div class="s"><h3><span class="t">4:10–5:00</span>Reviewing and approving</h3>
+<p><b>Open:</b> stay on the Northwind reminder.</p><p><b>Do:</b> scroll through the message. Press <b>Approve this text</b>. <b>Don't press Send now.</b> Click <b>Approvals</b> and point at <b>Orion Analytics: Sent</b> under "Recently sent or closed".</p>
+<div class="say">I read it, and I can edit it. When I'm happy, I approve this exact text. Approving doesn't send it. Sending is a separate step, and NoChase checks everything again first, in case the client has just paid. Here's one I sent earlier to our own test inbox. Nothing goes out on a timer. Every morning at seven, NoChase looks for overdue invoices and prepares drafts, and they wait here for a person.</div>
+<p><b>You should see:</b> "Approved. Check it once more, then press Send." Then the sent Orion reminder in the list.</p></div>
+
+<div class="s"><h3><span class="t">5:00–5:50</span>Replies and promises</h3>
+<p><b>Open:</b> Replies.</p><p><b>Do:</b> press <b>Record a reply</b>. Choose <b>Harbor Logistics</b>. Leave the AI box empty. Under "What did the client say?", choose <b>Promised to pay</b>. Check NC-1005 is ticked, pick a date next week, and press <b>Save reply</b>. Then click <b>Promises</b>.</p>
+<div class="say">Clients reply to our normal email. For this demo, let's say Harbor Logistics wrote back and promised to pay next week. I record what they said, choose the date, and save. Now the promise is here. NoChase won't remind them until that date has passed, plus three extra days. If they pay, the promise is marked as kept. If they don't, it's marked as broken, and they come back onto our list.</div>
+<p><b>You should see:</b> on Promises, NC-1005 for Harbor Logistics, £4,200.00, "Open".</p></div>
+
+<div class="s"><h3><span class="t">5:50–6:30</span>Payments and Xero</h3>
+<p><b>Open:</b> Invoices, and search <b>NC-1003</b> (Kite Design, $800).</p><p><b>Do:</b> press <b>Record payment</b>. Amount <b>300.00</b>, today's date, reference <b>DEMO-001</b>. Press <b>Record</b>. Then open <b>Xero</b> in the menu and press <b>Sync now</b>.</p>
+<div class="say">Kite Design has paid part of its invoice, so I record three hundred dollars, and the balance drops to five hundred. NoChase only records payments. It never holds or moves money. <br><br>It also connects to Xero. This is our test organisation. NoChase reads invoices and payments from it every morning, or when I press Sync now.</div>
+<p><b>You should see:</b> balance $500.00. On the Xero page: "Connected", and a new "Last successful sync" time.</p></div>
+
+<div class="s"><h3><span class="t">6:30–7:00</span>Activity history and close</h3>
+<p><b>Open:</b> Settings, then Activity log.</p><p><b>Do:</b> scroll a little. Return to the Dashboard and stop at "Follow-up performance".</p>
+<div class="say">Every action is saved in the activity log, and nobody can edit or delete it. And the dashboard shows how follow-up is going. So that's NoChase: see who owes you, remind them politely, and keep a person in control. Thank you for watching.</div>
+<p><b>You should see:</b> your approval, promise and payment at the top of the log, then the dashboard.</p></div>
+
+<h2>3. Recording checklist</h2>
+<h3>Before</h3><ul class="c">
+<li>Practise every section, but <b>stop before the last button</b>. Approving, saving a reply and recording a payment change the data each time.</li>
+<li>Open a clean browser window. Hide bookmarks, other tabs and saved-password pop-ups. Turn on Do Not Disturb.</li>
+<li>Make the window full screen and set zoom to 110–125%, so the text is easy to read.</li>
+<li>Record 10 seconds and play it back to check the sound.</li></ul>
+<h3>During</h3><ul class="c">
+<li>Record each section as its own clip. A mistake then costs one clip, not the whole video.</li>
+<li>Wait for each page to finish loading before you speak.</li>
+<li>Move the mouse slowly, and pause for a second after each click.</li>
+<li>Cut out the moment when you type your password.</li></ul>
+<h3>After</h3><ul class="c">
+<li>Blur your Gmail address wherever it shows: the Clients list, Approvals, Promises, and possibly the Activity log.</li>
+<li>Check that no password, key or personal email is visible in any frame.</li>
+<li>Check the video is 7 minutes or less. If it's long, shorten the dashboard and client sections first.</li></ul>
+
+<h2>4. Demo data and setup</h2>
+<table><tr><th>What</th><th>Use in the video</th><th>Spare, for a second take</th></tr>
+<tr><td>Reminder</td><td>Northwind Consulting, NC-1004, $2,500</td><td>Gulf Trading, NC-1014, KWD 310.500</td></tr>
+<tr><td>Promise</td><td>Harbor Logistics, NC-1005, £4,200</td><td>Cedar Health, NC-1011, A$3,000</td></tr>
+<tr><td>Part payment</td><td>Kite Design, NC-1003, record $300 of $800</td><td>Pinecrest Legal, NC-1007, record $500 of $3,000</td></tr>
+<tr><td>Sent reminder</td><td>Orion Analytics, NC-1006 (already sent)</td><td>Redwood Labs, NC-1020 (sent 27 Nov)</td></tr></table>
+<p>These clients already exist. The names are made up.</p>
+<ul class="c">
+<li><b>Check payment data is fresh.</b> It was confirmed on 16 December and lasts three days, until 19 December. If you record later, or the Priority Queue is empty, first check there are no new payments to add. Then open Payments, Import payments, and press <b>Payments are up to date</b>.</li>
+<li><b>For the onboarding clip:</b> in Supabase, open the demo project, then Authentication, Users, Add user. Use a test email you own and tick "Auto Confirm User". Create it yourself and don't record this part. It adds one extra, empty business to the demo site.</li>
+<li>On the morning of recording, check that Xero says "Connected" and Sync now works.</li>
+<li>Leave the Sending switch, Xero invoice switch and WhatsApp settings as they are.</li></ul>
+
+<h2>5. What not to show</h2>
+<table><tr><th>Feature</th><th>Real state</th><th>What you can honestly say or do</th></tr>
+<tr><td>All three AI buttons</td><td>Built, no key, never run for real</td><td>"AI help is built but not switched on yet."</td></tr>
+<tr><td>Sign-up</td><td>No sign-up page</td><td>"We create accounts for customers for now."</td></tr>
+<tr><td>Scheduled sending</td><td>Doesn't exist. Only drafts are prepared each morning</td><td>"Drafts are prepared every morning. A person sends them."</td></tr>
+<tr><td>Send now, for made-up clients</td><td>Refused on purpose: the demo only emails approved test inboxes</td><td>Show the Orion reminder that was already sent</td></tr>
+<tr><td>Real WhatsApp messages</td><td>Blocked by Meta, and not connected on this site</td><td>Leave it out. If asked: "It's built, and we're waiting for Meta."</td></tr>
+<tr><td>WhatsApp simulator</td><td>Works, but it's a simulation</td><td>Leave it out of the 7 minutes. If you ever show it, say "simulated"</td></tr>
+<tr><td>Sending invoices to Xero</td><td>Switched off here. Not proved from start to finish yet</td><td>Show only reading from Xero</td></tr>
+<tr><td>Sending payments to Xero</td><td>Works: one ₹1 test payment went through</td><td>Leave it out. The Kite Design payment does <b>not</b> go to Xero</td></tr>
+<tr><td>A reports page</td><td>There isn't one</td><td>Call it "the dashboard"</td></tr>
+<tr><td>Opening the Orion reminder</td><td>Shows "Invalid Date" beside the client's reply: a small display bug</td><td>Show it only in the Approvals list</td></tr>
+<tr><td>Redwood Labs client page</td><td>Shows emails with your name and address</td><td>Don't open it</td></tr></table>
+</body></html>

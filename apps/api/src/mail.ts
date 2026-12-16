@@ -57,12 +57,15 @@ export function emailOf(from: string): string {
   const m = /<([^<>@\s]+@[^<>\s]+)>/.exec(from);
   return (m ? m[1]! : from).trim().toLowerCase();
 }
-/** Plain, short text for a preview (no HTML, no long quoted history). */
-export function cleanPreview(text: string, max = 400): string {
-  const plain = text.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ")
+/**
+ * The message as plain text: no HTML, no quoted history, paragraphs kept. Long enough to read a client's email inside
+ * NoChase (D54 #5); with the subject it still fits the 4,000 characters the AI suggestion accepts.
+ */
+export function cleanPreview(text: string, max = 3600): string {
+  const plain = text.replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<br\s*\/?>|<\/(?:p|div|li|tr|h[1-6])>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ")
     .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
   const cut = plain.split(/\n\s*On .{5,200} wrote:\s*\n|\n-{2,}\s*Original Message/i)[0] ?? plain;
-  const one = cut.replace(/\s+/g, " ").trim();
+  const one = cut.replace(/\r/g, "").replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   return one.length > max ? `${one.slice(0, max - 1)}…` : one;
 }
 function toItem(m: Record<string, unknown>): MailItem | null {

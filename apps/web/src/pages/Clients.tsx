@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, ExternalLink, Users } from "lucide-react";
+import { ArrowLeft, Users } from "lucide-react";
 import { Button, EmptyState, ErrorNote, Field, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
-import { ClientEmails, useMailboxKind } from "../components/Mailbox";
+import { ClientEmails } from "../components/Mailbox";
 import { WhatsAppContact } from "../components/WhatsApp";
 import { refreshAll } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
-import { api, ApiError, gmailSearchUrl, pgTime, REPLY_LABEL, type Evaluated, type ReplyAction, type ReplyCategory } from "../lib/api";
+import { api, ApiError, pgTime, REPLY_LABEL, type Evaluated, type ReplyAction, type ReplyCategory } from "../lib/api";
 import { formatMoney } from "../lib/money";
 import { StatusPill } from "./Invoices";
 
@@ -196,7 +196,6 @@ export function ClientDetail() {
   // ids go into API paths encoded, so a crafted address can't reach another route (security review S-21)
   const id = encodeURIComponent(useParams().id ?? "");
   const { me } = useAuth();
-  const mailKind = useMailboxKind(); // "Open in Gmail" only when the mailbox isn't Outlook
   const canWrite = me?.membership?.role === "admin" || me?.membership?.role === "member";
   const nav = useNavigate();
   const [d, setD] = useState<ClientDetailData | null>(null);
@@ -225,7 +224,6 @@ export function ClientDetail() {
   if (!d) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading client…</p></Panel>;
   const billing = d.contacts.find((c) => c.is_billing) ?? null;
   const open = d.invoices.filter((i) => i.lifecycle === "open");
-  const gmail = gmailSearchUrl(billing?.email ?? null, open.map((i) => i.invoice_number), me?.business?.reply_to_email);
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -245,11 +243,6 @@ export function ClientDetail() {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {canWrite && !replying ? <Button variant="accent" className="px-3 py-1.5 text-xs" onClick={() => { setReplying(true); setReplied(null); }}>Record a client reply</Button> : null}
           {canWrite && open.length ? <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={drafting} onClick={() => void prepareReminder()}>{drafting ? "Preparing…" : "Prepare a reminder"}</Button> : null}
-          {gmail && mailKind !== "outlook" ? (
-            <a href={gmail} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center gap-1 px-1 text-[12px] text-accent2 underline">
-              Open in Gmail <ExternalLink size={12} aria-hidden /><span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          ) : null}
           <Link to={`/settings/activity?customer=${d.client.id}`} className="inline-flex min-h-8 items-center px-1 text-[12px] text-accent2 underline">Activity log for this client</Link>
         </div>
         <ClientAddress id={d.client.id} address={d.client.address ?? null} canWrite={canWrite} />

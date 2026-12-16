@@ -18,13 +18,10 @@ describe("money display (exact, own currency)", () => {
   });
 });
 
-describe("Open in Gmail link (D43, M7 gap #3)", async () => {
-  const { gmailSearchUrl } = await import("./api");
-  it("opens the business mailbox (reply-to) when known, else the first account", () => {
-    const withBox = gmailSearchUrl("ap@acme.example.com", ["NC-1"], "accounts@orbit.example.com")!;
-    expect(withBox.startsWith("https://mail.google.com/mail/?authuser=accounts%40orbit.example.com#search/")).toBe(true);
-    expect(decodeURIComponent(withBox.split("#search/")[1]!)).toBe('{from:ap@acme.example.com to:ap@acme.example.com "NC-1"}');
-    expect(gmailSearchUrl("ap@acme.example.com", [], null)).toMatch(/^https:\/\/mail\.google\.com\/mail\/u\/0\/#search\//);
-    expect(gmailSearchUrl(null, [])).toBeNull();
+describe("pgTime", async () => {
+  const { pgTime } = await import("./api");
+  it("reads a date on its own, and a Postgres time", () => {
+    expect(pgTime("2026-11-30").toISOString()).toBe("2026-11-30T12:00:00.000Z"); // was "Invalid Date" on Priority and Approvals
+    expect(pgTime("2026-11-27 01:30:04.12+00").toISOString()).toBe("2026-11-27T01:30:04.120Z");
   });
 });

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ExternalLink } from "lucide-react";
 import { Button, ErrorNote, Input, Panel } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
-import { api, gmailSearchUrl, pgTime, ApiError, type Activity, type DailySummary, type Task } from "../lib/api";
+import { api, pgTime, ApiError, type Activity, type DailySummary, type Task } from "../lib/api";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** Tells the dashboard, the sidebar counts and the task list that something changed (after a job run, a reply, a task). */
@@ -64,8 +63,6 @@ export function ActivityRow() {
 
   const note = (v: string) => (a ? v : error ?? "Loading…");
   const p = a?.paid_after_reminder;
-  const latest = a?.latest_reply ?? null;
-  const gmail = latest ? gmailSearchUrl(latest.contact_email, latest.invoice_numbers, me?.business?.reply_to_email) : null;
   return (
     <div className="grid grid-cols-1 gap-2.5 min-[520px]:grid-cols-2 lg:grid-cols-4">
       <Card title="Reminders sent (last 7 days)" value={a ? String(a.week.sent) : "–"}
@@ -76,12 +73,6 @@ export function ActivityRow() {
         <p className="flex justify-between gap-2 text-[13.5px] font-semibold text-ink"><span className="flex items-center gap-1.5"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />Client replies (last 7 days)</span><Link to="/replies" className="text-accent2 underline">Replies</Link></p>
         <p className="mt-1 text-[22px] font-semibold tracking-tight">{a ? String(a.week.replies) : "–"}</p>
         <p className="mt-0.5 text-[11px] text-muted">{note(a ? (a.open_tasks ? `${plural(a.open_tasks, "task")} waiting for a person` : "recorded in NoChase") : "")}</p>
-        {/* D39 / D43: open the latest client's emails in Gmail */}
-        {gmail && latest ? (
-          <a href={gmail} target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-flex items-center gap-1 text-[11.5px] text-accent2 underline">
-            Open {latest.customer_name} in Gmail <ExternalLink size={11} aria-hidden /><span className="sr-only">(opens in a new tab)</span>
-          </a>
-        ) : null}
       </Panel>
       <Panel className="px-4 py-3.5">
         <p className="flex items-center gap-1.5 text-[13.5px] font-semibold text-ink"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />Daily check</p>
