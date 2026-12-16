@@ -32,6 +32,10 @@ const ACTION: Record<string, string> = {
   push_failed: "Push to Xero failed", push_cancelled: "Push to Xero cancelled", push_retried: "Push to Xero retried", push_marked_in_xero: "Marked as already in Xero",
   push_connect_started: "Push sign-in started", push_connected: "Push access set up", push_connect_failed: "Push access failed",
   push_disconnected: "Push access removed", push_settings_changed: "Push settings changed",
+  // creating invoices made in NoChase in Xero (M14, D82)
+  invoice_push_prepared: "Invoice prepared for Xero", invoice_push_approved: "Invoice approved for Xero", invoice_push_sent: "Invoice created in Xero", invoice_push_blocked: "Invoice not sent to Xero",
+  invoice_push_failed: "Sending the invoice to Xero failed", invoice_push_unknown: "Sending to Xero unclear, checking", invoice_push_cancelled: "Sending the invoice cancelled", invoice_push_retried: "Sending the invoice retried",
+  invoice_push_marked_in_xero: "Linked to the invoice in Xero", invoice_push_settings_changed: "Invoice sending settings changed",
 };
 const ENTITY: Record<string, string> = {
   invoice: "Invoice", customer: "Client", contact: "Contact", reminder: "Reminder", hold: "Hold", promise: "Promise", dispute: "Dispute",

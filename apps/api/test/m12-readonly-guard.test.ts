@@ -3,9 +3,10 @@
  * Before M12 this test said "nothing writes". Now it says exactly what may write, so a wider write can't slip in:
  *   - every Composio tool slug anywhere in the API is still one of READ_TOOLS (no write tool is ever called);
  *   - Composio's raw-request route and Xero's API appear in accounting-push.ts only;
- *   - that file asks Xero for GET /Invoices/{id}, GET /Payments?where=..., GET /Accounts and PUT /Payments, nothing else:
- *     no POST, no DELETE, no payment deletion, no invoice or contact change;
- *   - push routes are in routes-m12.ts only; push is off (no writer) unless ACCOUNTING_PUSH_ENABLED=true and a write auth config are set.
+ *   - that file reads invoices, payments, contacts, accounts, tax rates and currencies, and creates with PUT /Payments and,
+ *     since M14 (D82, 2026-12-15), PUT /Invoices (DRAFT only) and PUT /Contacts. Nothing else: no POST, no DELETE, no
+ *     payment deletion, no change to an existing invoice or contact;
+ *   - push routes are in routes-m12.ts and routes-m14.ts only; push is off (no writer) unless ACCOUNTING_PUSH_ENABLED=true and a write auth config are set.
  * No database: plain file reads.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -25,7 +26,7 @@ function files(dir: string): string[] {
 }
 const api = files(join(here, "../src")).map((p) => ({ p, s: readFileSync(p, "utf8") }));
 const isPush = (p: string) => /[\\/]accounting-push\.ts$/.test(p);
-const isM12 = (p: string) => /[\\/]routes-m12\.ts$/.test(p);
+const isM12 = (p: string) => /[\\/]routes-m1[24]\.ts$/.test(p);
 const pushFile = api.find(({ p }) => isPush(p))!;
 
 describe("M12 write scope (D79)", () => {
@@ -44,17 +45,25 @@ describe("M12 write scope (D79)", () => {
     }
   });
 
-  it("accounting-push.ts asks Xero for four things only, and never deletes or changes anything else", () => {
+  it("accounting-push.ts asks Xero for these things only, creates invoices as drafts, and never deletes or changes anything", () => {
     const s = pushFile.s;
     const calls = [...s.matchAll(/this\.raw\([^,]+,[^,]+,[^,]+,\s*"([A-Z]+)",\s*[`"]([^`"?$]+)/g)].map((m) => `${m[1]} ${m[2]}`);
-    expect(calls.sort()).toEqual(["GET /Accounts", "GET /Invoices/", "GET /Payments", "PUT /Payments"]);
+    // every call is seen by this pattern, so none can hide from the list below
+    expect(calls.length).toBe([...s.matchAll(/this\.raw\(/g)].length);
+    expect([...new Set(calls)].sort()).toEqual(["GET /Accounts", "GET /Contacts", "GET /Contacts/", "GET /Currencies", "GET /Invoices", "GET /Invoices/", "GET /Payments", "GET /TaxRates",
+      "PUT /Contacts", "PUT /Invoices", "PUT /Payments"]);
+    // the one place that creates an invoice fixes its status to DRAFT, and sends no id (an id would change an existing one)
+    const create = s.slice(s.indexOf("async createInvoice("), s.indexOf('"PUT", `/Invoices'));
+    expect(create).toMatch(/Type: "ACCREC", Status: "DRAFT"/);
+    expect(create).not.toMatch(/InvoiceID/);
+    expect(s.slice(s.indexOf("async createContact("), s.indexOf('"PUT", "/Contacts'))).not.toMatch(/ContactID/);
     expect(s).toMatch(/method: "GET" \| "PUT"/);
     expect(s).not.toMatch(/"(POST|DELETE|PATCH)"\s*,\s*[`"]\//);
     expect(s).not.toMatch(/Status:\s*"DELETED"|"Status"\s*:\s*"DELETED"/);
-    expect(s).not.toMatch(/[`"]\/(Contacts|CreditNotes|Overpayments|Prepayments|BankTransactions|Items|ManualJournals)/);
+    expect(s).not.toMatch(/[`"]\/(CreditNotes|Overpayments|Prepayments|BankTransactions|Items|ManualJournals)/);
   });
 
-  it("push routes exist in routes-m12.ts only; push is off without the server flag and a write auth config", () => {
+  it("push routes exist in routes-m12.ts and routes-m14.ts only; push is off without the server flag and a write auth config", () => {
     for (const { p, s } of api) if (!isM12(p)) expect(s, p).not.toMatch(/app\.(get|post|put|delete)\(\s*["'`]\/accounting\/(push|xero\/accounts)/);
     const env = (o: Record<string, string>) => (k: string) => o[k];
     expect(pushConfigFromEnv(env({}))).toBeUndefined();

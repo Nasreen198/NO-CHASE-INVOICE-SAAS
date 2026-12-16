@@ -28,6 +28,8 @@ export interface BookInvoice {
   issueDate: string | null;
   dueDate: string | null;
   voided: boolean;
+  /** Xero: a draft that was deleted (an approved invoice can only be voided) */
+  deleted?: boolean;
 }
 export interface BooksSnapshot {
   invoices: BookInvoice[];
@@ -305,7 +307,7 @@ export function xeroInvoice(i: Record<string, unknown>): BookInvoice | null {
     total: voided ? "0" : total,
     balance: voided ? "0" : decimalOf(i.AmountDue) ?? "",
     issueDate: xeroDay(i.DateString ?? i.Date), dueDate: xeroDay(i.DueDateString ?? i.DueDate),
-    voided,
+    voided, ...(status === "DELETED" ? { deleted: true } : {}),
   };
 }
 /** Latest payment date per Xero invoice id. */

@@ -280,6 +280,33 @@ Push is on for the TEST project only, for testing. No real organisation, and the
 - **The worker may have called Composio for those stand-in payments** with made-up connection ids. Composio's logs weren't checked.
 - **Two full runs on 2026-12-15 were not clean** (38 and 60 failures): database host not found, dropped connections and time-outs, plus the A3 clash. The 13 other failing files, run one at a time, gave 304 passed and 1 failed: M2-T11, importing 1,000 rows in 13.5 s against 10 s, from a slow connection.
 
+### Go-live, 2026-12-16 (push still off on demo)
+
+| Step | Result |
+|---|---|
+| Tests on the affected files | `m12.test.ts` 36/36; `m2`, `payments`, `m9`, `m11`, `m12-writer`, `edge-delete` passed; `m3` and `m12-gap-fixes` 51/51 on a rerun (12 failed first, when the computer appears to have slept: 90-second tests lasting up to 62 minutes). No single clean run of the whole API suite since the merge |
+| TEST server | Version 43, from 55e4389. Health ok, sign-in required, PUT allowed by CORS |
+| Demo database | Backed up (`backups/demo-2026-12-16T07-06-00`, link check passed), then `20261210000100` and `20261210000200` applied |
+| Demo server | Version 26, from 55e4389. Same checks passed, for `https://nochase.pages.dev` |
+| Web | PR #14 merged to `main` (ca96f8d; #13 was inside it). nochase.pages.dev serves the new build; sign-in page without console errors. Not yet checked signed in |
+| Push on demo | **Off at the deploy** (settings not set); switched on later the same day, see the live push test below |
+| **Found: the live Xero sync has failed since 2026-12-11** | Composio answers 410: the connection to "Nochase" is EXPIRED (last good sync 2026-12-10 01:31 UTC). Not caused by this deploy. Nasreen has to reconnect before push can be set up. Follow-up: the database still says "connected" |
+
+### Live push test on demo, 2026-12-16: PASS (Nochase test organisation, allowed by D82 #2)
+
+| Step (UTC) | Result |
+|---|---|
+| Reconnect, 07:23 | Nasreen replaced the expired Xero sign-in; syncs work again. For a moment the Demo Company was connected instead, and one sync (07:23:10) copied in 8 of its invoices, 6 clients and 2 payments. Nasreen chose to keep them (2026-12-16); they no longer update from Xero |
+| Set-up | Both push settings added by Nasreen and checked by fingerprint. Write auth config "Xero push (live)" in the NoChase demo Composio project; separate push connection; bank account "NoChase Test Bank" (INR); pushing on |
+| Invoice | Nochase has no USD, so NC-1002 (INR 350,000.00) was created in Xero under the same number. The sync linked it to the imported NoChase invoice |
+| Record, prepare, approve, 10:39–10:40 | Payment of INR 1.00; check and lookup 200 |
+| Send, 10:41:02 | check, lookup, send: 200. Status `sent`, `sends` = 1, reference `NoChase P-QJSL2N3S`, PaymentID `8006bdf3-ba87-4138-a1d7-3e786ac376cf` |
+| In Xero | One payment of 1.00 (seen by Nasreen) |
+| Sync after the push, 10:44:00 | ok, 0 payments recorded, 0 problems; NC-1002 stays at 349,999.00: **not counted twice** |
+| Clean-up of the test payment | Removed in Xero by Nasreen; reversal of 1.00 recorded in NoChase 10:49:15; sync 10:49:22 ok, 0 problems; NC-1002 back to 350,000.00. The reversal put the usual "reopened, needs review" hold on NC-1002, for Nasreen to release |
+
+Push stays **on** for this business on demo. A customer's real books still need Razeen's separate yes.
+
 ## Final Green-Gate Status
 🟡 **MILESTONE CONDITIONALLY VERIFIED.** Only non-blocking issues remain, and none of them affects the next milestone, because push stays switched off. Switching push on is a separate step. It needs M11-T11, M12-L01 and evidence E3–E6. D79 is approved by Razeen (2026-12-10).
 

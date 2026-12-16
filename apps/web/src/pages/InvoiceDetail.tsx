@@ -12,6 +12,7 @@ import { PaymentForm, StatusPill, todayIn } from "./Invoices";
 import { downloadInvoicePdf, openInvoiceTab } from "../lib/invoicePdf";
 import { trimQty } from "../lib/invoiceMath";
 import { pushLive } from "../components/XeroPush";
+import { SendToXero } from "../components/XeroInvoicePush";
 import type { Info as BooksInfo } from "../components/Accounting";
 
 const selectClass = fieldClass;
@@ -55,8 +56,8 @@ function ActionForm({ title, submit, onDone, onCancel, children, label = "Save" 
  * M9 (D63, D64): an invoice made in NoChase: its lines and totals, and the draft / issue / void / PDF actions.
  * Drafts are never chased; issuing puts the invoice under the normal rules; mistakes after issuing are voided.
  */
-function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice, onDiscarded }: {
-  d: Detail; canWrite: boolean; action: Action; open: (a: Action) => void; onCancel: () => void; reload: () => Promise<void>;
+function CreatedInvoice({ d, mayBeInXero, canWrite, action, open, onCancel, reload, onNotice, onDiscarded }: {
+  d: Detail; mayBeInXero: boolean; canWrite: boolean; action: Action; open: (a: Action) => void; onCancel: () => void; reload: () => Promise<void>;
   onNotice: (m: string | null) => void; onDiscarded: () => void;
 }) {
   const [reason, setReason] = useState("");
@@ -74,6 +75,9 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
     } catch (e) { setPdfError(e instanceof Error ? e.message : "Could not make the PDF."); } finally { setPdfBusy(false); }
   }
   const draft = d.lifecycle === "draft";
+  // M14: once it's in Xero, NoChase follows Xero's total; a PDF with lines that don't add up to it isn't offered
+  const inBooks = Boolean(d.external_provider);
+  const differs = inBooks && Boolean(d.subtotal_minor && d.tax_minor) && BigInt(d.subtotal_minor!) + BigInt(d.tax_minor!) !== BigInt(d.total_minor);
   const wideLines = useMedia("(min-width: 640px)");
   const { me } = useAuth();
   const tz = me?.business?.time_zone ?? "UTC";
@@ -109,10 +113,11 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
         <dt className="text-muted">Tax {d.tax_rate ? `${trimQty(d.tax_rate)}%` : ""}</dt><dd className="text-right">{d.tax_minor ? m(d.tax_minor) : "–"}</dd>
         <dt className="font-semibold">Total</dt><dd className="text-right font-semibold">{m(d.total_minor)}</dd>
       </dl>
+      {differs ? <p className="mt-2 text-right text-[12px] text-muted">The total is Xero&rsquo;s; it differs from the lines above. Send the invoice from Xero.</p> : null}
       {d.notes ? <p className="mt-3 whitespace-pre-line text-[12.5px] text-muted">Notes: {d.notes}</p> : null}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button variant="ghost" disabled={pdfBusy} onClick={() => void pdf()}>{pdfBusy ? "Making the PDF…" : draft ? "Download draft PDF" : "Download PDF"}</Button>
+        <Button variant="ghost" disabled={pdfBusy || differs} onClick={() => void pdf()}>{pdfBusy ? "Making the PDF…" : draft ? "Download draft PDF" : "Download PDF"}</Button>
         {canWrite && draft ? (
           <>
             <Link to={`/invoices/${d.id}/edit`} className="rounded-lg bg-card2 px-3 py-2 text-[13px] font-semibold hover:opacity-90">Edit</Link>
@@ -120,7 +125,7 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
             <Button variant="ghost" onClick={() => open("discard")}>Discard the draft</Button>
           </>
         ) : null}
-        {canWrite && d.lifecycle === "open" ? <Button variant="ghost" onClick={() => { setReason(""); open("void"); }}>Void the invoice</Button> : null}
+        {canWrite && d.lifecycle === "open" && !inBooks && !mayBeInXero ? <Button variant="ghost" onClick={() => { setReason(""); open("void"); }}>Void the invoice</Button> : null}
       </div>
       {pdfError ? <div className="mt-2"><ErrorNote>{pdfError}</ErrorNote></div> : null}
 
@@ -157,6 +162,7 @@ export function InvoiceDetail() {
   const [error, setError] = useState<string | null>(null);
   const [action, setAction] = useState<Action>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [mayBeInXero, setMayBeInXero] = useState(false); // being sent, or perhaps there already (M14)
   const [f, setF] = useState<Record<string, string>>({});
   const nav = useNavigate();
   const [drafting, setDrafting] = useState(false);
@@ -235,7 +241,7 @@ export function InvoiceDetail() {
 
       {d.external_provider ? (
         <p className="rounded-[var(--radius-panel)] bg-panel px-4 py-3 text-[12.5px] text-muted">
-          From <b className="text-ink">{{ quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" }[d.external_provider]}</b>:{" "}
+          {d.source === "created" ? "Made in NoChase, now in" : "From"} <b className="text-ink">{{ quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" }[d.external_provider]}</b>:{" "}
           {recordHere ? (
             <>amount and dates follow your books. A payment you record here goes to Xero once an Admin approves it on the{" "}
               <Link to="/integrations/xero" className="text-accent2 underline">Xero page</Link>. Reversals aren&rsquo;t pushed: delete the payment in Xero too.</>
@@ -245,9 +251,10 @@ export function InvoiceDetail() {
         </p>
       ) : null}
       {d.source === "created" ? (
-        <CreatedInvoice d={d} canWrite={canWrite} action={action} open={open} onCancel={() => setAction(null)} reload={load} onNotice={setNotice}
+        <CreatedInvoice d={d} mayBeInXero={mayBeInXero} canWrite={canWrite} action={action} open={open} onCancel={() => setAction(null)} reload={load} onNotice={setNotice}
           onDiscarded={() => nav("/invoices")} />
       ) : null}
+      {d.source === "created" && d.lifecycle !== "draft" ? <SendToXero invoiceId={d.id} number={d.invoice_number} lifecycle={d.lifecycle} linked={Boolean(d.external_provider)} onChanged={() => void load()} onMayBeInXero={setMayBeInXero} /> : null}
 
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Panel>

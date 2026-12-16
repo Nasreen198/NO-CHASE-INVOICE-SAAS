@@ -88,7 +88,7 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
   app.get("/accounting/push", async (req) =>
     asUser(req, async (tx, _u, m) => {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
-      const { rows } = await tx.query<PushRow & { invoice_number: string; customer_name: string }>(
+      const { rows } = await tx.query<PushRow & { invoice_number: string; customer_name: string; prepared_at: Date }>(
         `select p.*, i.invoice_number, c.name as customer_name
            from (select ${ROW_SELECT}, prepared_at from public.accounting_push_items where business_id = $1 order by prepared_at desc limit 100) p
            join public.invoices i on i.id = p.invoice_id join public.customers c on c.id = i.customer_id
@@ -101,7 +101,7 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
       for (const r of rows) counts[r.status] = (counts[r.status] ?? 0) + 1;
       return {
         available: Boolean(accounting.push), counts,
-        items: rows.map((r) => ({ ...view(r), calls: att.filter((a) => a.item_id === r.id).slice(0, 10).map(({ item_id: _x, ...a }) => a) })),
+        items: rows.map((r) => ({ ...view(r), prepared_at: r.prepared_at, calls: att.filter((a) => a.item_id === r.id).slice(0, 10).map(({ item_id: _x, ...a }) => a) })),
       };
     }));
 
@@ -346,6 +346,7 @@ export function registerM12(app: FastifyInstance, h: M12Helpers) {
           if (now.push_connected_account_id && now.push_connected_account_id !== target) toRevoke.push(now.push_connected_account_id);
           await tx.query(`update public.accounting_connections set push_connected_account_id = push_pending_account_id, push_pending_account_id = null, push_status = 'connected'
                            where business_id = $1`, [mm.businessId]);
+          await enqueueJob(tx, "accounting_push"); // signed in again: what waited for it continues (V14-01)
         } else {
           toRevoke.push(target);
           await tx.query(`update public.accounting_connections set push_pending_account_id = null,

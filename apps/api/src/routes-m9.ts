@@ -368,6 +368,13 @@ export function registerM9(app: FastifyInstance, h: M9Helpers) {
       if (reason.length < 3 || reason.length > 500) throw bad("Give a short reason (3 to 500 characters).", "reason");
       const inv = await myInvoice(tx, id, mm, user.id);
       if (inv.source !== "created" || inv.lifecycle !== "open") throw conflict("not_voidable", "Only issued invoices made in NoChase can be voided here.");
+      // M14 (D82 #12): once it's in Xero (or may be), it's voided there and the sync brings it in
+      const { rows: inBooks } = await tx.query<{ linked: boolean; on_its_way: boolean }>(
+        `select i.external_id is not null as linked, exists (select 1 from public.accounting_invoice_pushes p where p.invoice_id = i.id and p.business_id = i.business_id
+                  and p.status not in ('cancelled', 'deleted_in_xero') and (p.sends > 0 or p.status in ('sending', 'unknown', 'sent'))) as on_its_way
+           from public.invoices i where i.id = $1`, [id]);
+      if (inBooks[0]?.linked) throw conflict("in_accounting_tool", "This invoice is in Xero. Void it there; NoChase follows at the next sync.");
+      if (inBooks[0]?.on_its_way) throw conflict("in_accounting_tool", "This invoice is being sent to Xero (or may already be there). Finish that on the Xero page first.");
       const { rows: bal } = await tx.query<{ paid: string; credit: string }>(
         `select (paid_minor - reversed_minor)::text as paid, (credit_minor - credit_reversed_minor)::text as credit
            from public.invoice_balances where invoice_id = $1`, [id]);
