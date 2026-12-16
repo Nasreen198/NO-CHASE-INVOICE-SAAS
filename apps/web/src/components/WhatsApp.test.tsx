@@ -185,6 +185,17 @@ describe("M13-W03: the Settings tile and the draft options", () => {
     expect(container.textContent).not.toMatch(/token|secret/i);
     expect(await violations(container)).toEqual([]);
   });
+  it("D82: the tile says whether automatic replies are on, and that a tap becomes a note when they are off", async () => {
+    waStatus.value = { ...st, auto_replies: true };
+    const on = shell(<ul><WhatsAppTile /></ul>);
+    await screen.findByText("Ready (test mode)");
+    expect(screen.getByText(/Automatic replies to a client's tap: on/)).toBeTruthy();
+    on.unmount();
+    waStatus.value = { ...st, auto_replies: false };
+    shell(<ul><WhatsAppTile /></ul>);
+    await screen.findByText("Ready (test mode)");
+    expect(screen.getByText(/Automatic replies to a client's tap: off \(a tap becomes a note for you; the STOP confirmation still goes\)/)).toBeTruthy();
+  });
   it("needs attention: shows Meta's error, and for 131031 says where to look", async () => {
     waStatus.value = { ...st, last_error: { code: 131031, title: "Business Account locked", at: "2026-12-10T10:00:00Z" } };
     shell(<ul><WhatsAppTile /></ul>);

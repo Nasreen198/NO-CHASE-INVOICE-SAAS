@@ -17,7 +17,7 @@ const me = {
 const settings = {
   name: "Orbit Digital (test)", time_zone: "Europe/London", home_currency: "USD", reply_to_email: null,
   grace_days: 3, min_gap_days: 7, claim_check_days: 5, freshness_days: 3, escalation_after: 3,
-  admin_only_approval: false, sending_enabled: false,
+  admin_only_approval: false, sending_enabled: false, whatsapp_auto_replies: true,
 };
 
 const outstanding = {
@@ -346,6 +346,18 @@ describe("M1-T13 accessibility (axe-core)", () => {
       unmount();
     }
   }, 30_000);
+
+  it("settings: the Sending panel has the automatic WhatsApp replies switch (D82); an Admin turns it off, and it says what stays", async () => {
+    const { api } = await import("../lib/api");
+    const view = render(atSettings("sending"));
+    await view.findByText("Automatic WhatsApp replies");
+    expect(view.container.textContent).toMatch(/The confirmation of a STOP is always sent/);
+    expect(within(view.container).getByText("On")).toBeTruthy();
+    vi.mocked(api).mockClear();
+    fireEvent.click(within(view.container).getByRole("button", { name: "Turn automatic replies off" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/settings", expect.objectContaining({ method: "PATCH", body: { whatsapp_auto_replies: false } })));
+    view.unmount();
+  });
 
   it("settings: the notification sound can be turned off and previewed; a browser that can't play says so", async () => {
     localStorage.removeItem("nochase-sound");

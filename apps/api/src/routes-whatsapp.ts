@@ -209,12 +209,12 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
   app.get("/whatsapp/status", async (req) => {
     const out = await asUser(req, async (tx, _user, m) => {
       const mm = requireRole(m, ["admin", "member", "viewer"]);
-      const { rows } = await tx.query<{ sending_enabled: boolean }>("select sending_enabled from public.businesses where id = $1", [mm.businessId]);
+      const { rows } = await tx.query<{ sending_enabled: boolean; auto: boolean }>("select sending_enabled, whatsapp_auto_replies as auto from public.businesses where id = $1", [mm.businessId]);
       const { rows: hl } = await tx.query<{ h: { last_error_code: number | null; last_error_title: string | null; last_error_at: string | null; last_ok_at: string | null } | null }>(
         "select private.whatsapp_health_get() as h");
       const { rows: n } = await tx.query<{ n: number }>("select private.messages_sent_today() as n");
       const err = hl[0]?.h;
-      return { sending_enabled: !!rows[0]?.sending_enabled, health: err ?? null, sent_today: n[0]?.n ?? 0, role: mm.role };
+      return { sending_enabled: !!rows[0]?.sending_enabled, auto_replies: rows[0]?.auto !== false, health: err ?? null, sent_today: n[0]?.n ?? 0, role: mm.role };
     });
     return {
       provider: whatsapp.provider ? whatsapp.provider.name : null,
@@ -224,6 +224,7 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       template_set: !!whatsapp.template,
       daily_limit: h.dailyLimit(),
       sending_enabled: out.sending_enabled,
+      auto_replies: out.auto_replies,
       sent_today: out.sent_today,
       last_error: out.health?.last_error_code ? { code: out.health.last_error_code, title: out.health.last_error_title, at: out.health.last_error_at } : null,
       last_ok_at: out.health?.last_ok_at ?? null,

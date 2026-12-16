@@ -52,6 +52,9 @@ const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00
  * then the ONE daily limit. A gate that says no saves a "skipped" row with the reason, so nothing is silent.
  * The idempotency key (the client's message id + the kind) makes a repeated webhook unable to send it twice.
  */
+const AUTO_OFF_REASON = "Automatic WhatsApp replies are switched off for this business";
+/** The words of the option a client tapped, for the note a person reads when no automatic question could be sent. Fixed text: never the client's own. */
+const TAP_LABEL: Record<string, string> = { promise: "I will pay", more_time: "Need more time", query: "I have a query", payment_report: "Already paid" };
 async function queueReply(tx: Tx, r: Routed, wa: WhatsAppConfig, dailyLimit: number, phone: string, key: string, kind: string,
   itemId: string | null, message: OutgoingWhatsApp): Promise<Outgoing | null> {
   const provider = wa.provider?.name ?? "fake";
@@ -68,7 +71,10 @@ async function queueReply(tx: Tx, r: Routed, wa: WhatsAppConfig, dailyLimit: num
       "select whatsapp_opted_out_at is not null as out from public.contacts where id = $1 and business_id = $2", [r.contact_id, r.business_id]);
     if (oo[0]?.out) return skip("This contact has switched WhatsApp off");
   }
-  const { rows: biz } = await tx.query<{ sending_enabled: boolean }>("select sending_enabled from public.businesses where id = $1", [r.business_id]);
+  const { rows: biz } = await tx.query<{ sending_enabled: boolean; auto: boolean }>(
+    "select sending_enabled, whatsapp_auto_replies as auto from public.businesses where id = $1", [r.business_id]);
+  // D82 condition 2: an Admin can switch the automatic replies off for the business. The STOP confirmation is not governed by it (condition 4).
+  if (kind !== "stop_ack" && biz[0]?.auto === false) return skip(AUTO_OFF_REASON);
   if (!biz[0]?.sending_enabled) return skip("Sending is switched off");
   if (!wa.provider) return skip("WhatsApp sending is not set up");
   if (!wa.allowlist.includes(phone)) return skip("Not on the test-phone allowlist");
@@ -118,8 +124,9 @@ async function processMessage(tx: Tx, env: FlowEnv, r: Routed, msg: WaMessage, d
   const mm: Membership = { businessId: r.business_id, role: "admin" };
   const user = { id: r.actor };
   const ctx = await businessContext(tx, r.business_id);
-  const { rows: bz } = await tx.query<{ name: string }>("select name from public.businesses where id = $1", [r.business_id]);
+  const { rows: bz } = await tx.query<{ name: string; auto: boolean }>("select name, whatsapp_auto_replies as auto from public.businesses where id = $1", [r.business_id]);
   const business = bz[0]?.name ?? "us";
+  const autoOn = bz[0]?.auto !== false; // D82: with the switch off no automatic question goes, so a tap must become a visible note for a person
   const text = msg.type === "text" ? msg.text : null;
   const stop = isStopKeyword(text) || decoded?.action === "stop";
   const kind = stop ? "stop" : msg.type === "tap" ? "button" : msg.type === "text" ? "text" : "other";
@@ -149,20 +156,33 @@ async function processMessage(tx: Tx, env: FlowEnv, r: Routed, msg: WaMessage, d
     const confident = !!a && decoded!.reminderId === r.reminder_id; // the tap must belong to the reminder we matched to this number
     if (a === "more" && confident) {
       await reply("options", "options", null, { kind: "buttons", to: msg.phone, body: SERVICE_TEXT.options, buttons: moreOptions(r.reminder_id!) });
+      if (!autoOn) {
+        await newItem(tx, r, msg, "other", "pending", [], "(The client tapped \"More options\". Automatic replies are switched off for this business, so the menu was not sent: contact the client yourself.)");
+        return "manual_review";
+      }
       return "options";
     }
     if ((a === "pay" || a === "time" || a === "query" || a === "paid") && confident) {
       const k = KIND_FOR[a];
       // The same option tapped twice in a row: one question is enough.
       const { rows: same } = await tx.query(
-        `select 1 from public.whatsapp_reply_items where business_id = $1 and from_phone = $2 and kind = $3 and status = 'collecting'
-            and reminder_id = $4 and created_at > now() - interval '2 minutes'`, [r.business_id, msg.phone, k, r.reminder_id]);
+        `select 1 from public.whatsapp_reply_items where business_id = $1 and from_phone = $2 and kind = $3
+            and (status = 'collecting' or ($5::boolean = false and status = 'pending'))
+            and reminder_id = $4 and created_at > now() - interval '2 minutes'`, [r.business_id, msg.phone, k, r.reminder_id, autoOn]);
       if (same.length) return "repeat_ignored";
       await tx.query(
         `update public.whatsapp_reply_items set status = 'dismissed', decision_note = 'Replaced by a newer reply', updated_at = now()
           where business_id = $1 and from_phone = $2 and status = 'collecting'`, [r.business_id, msg.phone]);
       const item = await startItem(tx, mm, user, r, msg, k);
-      await say("ask_details", item.id, ASK[k]!);
+      await say("ask_details", item.id, ASK[k]!); // with the switch off this records a "skipped" row with the reason (nothing is silent)
+      if (!autoOn) {
+        // No question was sent, so the item will never collect details: show it to a person at once, with the pause (if any) kept.
+        await tx.query("update public.whatsapp_reply_items set status = 'pending', detail = $2, updated_at = now() where id = $1",
+          [item.id, `(The client tapped "${TAP_LABEL[k]}". Automatic replies are switched off for this business, so no question was sent: contact the client yourself.)`]);
+        await writeAudit(tx, { businessId: r.business_id, actor: r.actor, entity: "whatsapp_reply", entityId: item.id, action: "whatsapp_reply_proposed",
+          after: { kind: k, via: "whatsapp", automatic_replies: "off" } });
+        return "started_manual";
+      }
       return "started";
     }
     // Any other tap (an old message, an unknown code): a person decides. Never guessed.

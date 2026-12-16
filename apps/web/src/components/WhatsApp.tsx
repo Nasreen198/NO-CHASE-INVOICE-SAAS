@@ -301,7 +301,7 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
 // ------------------------------------------------------------------------------------------------ Settings: the integration tile
 interface WaStatus {
   provider: "meta" | "fake" | null; display_number: string | null; allowlist_count: number; webhook_ready: boolean; template_set: boolean;
-  daily_limit: number; sending_enabled: boolean; sent_today: number;
+  daily_limit: number; sending_enabled: boolean; auto_replies?: boolean; sent_today: number;
   last_error: { code: number; title: string | null; at: string | null } | null; last_ok_at: string | null;
 }
 
@@ -330,6 +330,7 @@ export function WhatsAppTile() {
             <li>Test phones allowed: {s.allowlist_count}{s.allowlist_count ? "" : " (none: nothing can be sent)"}</li>
             <li>Replies from clients: {s.webhook_ready ? "set up" : "not set up yet (the webhook needs its secrets)"}</li>
             <li>Approved template for first messages: {s.template_set ? "set" : "not set (only clients who wrote in the last 24 hours can be reached)"}</li>
+            <li>Automatic replies to a client's tap: {s.auto_replies === false ? "off (a tap becomes a note for you; the STOP confirmation still goes)" : "on"}</li>
             <li>Sending switch: {s.sending_enabled ? "on" : "off (nothing is sent)"}. Sent today: {s.sent_today} of {s.daily_limit} (email and WhatsApp together).</li>
           </ul>
         ) : null}

@@ -271,6 +271,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
     );
   }
 
+  const autoReplies = s.whatsapp_auto_replies !== false; // D82: on unless an Admin switched it off
   return (
     <Panel>
       <PanelTitle>Sending (kill switch)</PanelTitle>
@@ -298,6 +299,24 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
       ) : (
         <p className="text-[12px] text-dim">Only Admins can change this.</p>
       )}
+      <div className="mt-6 border-t border-line pt-4">
+        <div className="mb-2 flex items-center gap-2">
+          <h3 className="text-[13px] font-semibold">Automatic WhatsApp replies</h3>
+          {autoReplies ? <Pill tone="ok">On</Pill> : <Pill tone="warn">Off</Pill>}
+        </div>
+        <p className="mb-3 max-w-2xl text-[12px] text-muted">
+          When a client taps a button on a WhatsApp reminder, NoChase sends one fixed reply at once (for example "On what date will you pay?").
+          Reminders themselves are never automatic. When this is off, no such reply is sent: the client's tap appears in Replies as a note and you
+          contact them yourself. The confirmation of a STOP is always sent.
+        </p>
+        {isAdmin ? (
+          <Button variant={autoReplies ? "accent" : "ghost"} disabled={busy} onClick={() => void save({ whatsapp_auto_replies: !autoReplies })}>
+            {autoReplies ? "Turn automatic replies off" : "Turn automatic replies on"}
+          </Button>
+        ) : (
+          <p className="text-[12px] text-dim">Only Admins can change this.</p>
+        )}
+      </div>
       {saved ? <p className="mt-3 text-[12px] text-ok" role="status">Saved.</p> : null}
       {error ? <div className="mt-3"><ErrorNote>{error}</ErrorNote></div> : null}
     </Panel>

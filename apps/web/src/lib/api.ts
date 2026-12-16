@@ -66,6 +66,8 @@ export interface Settings {
   escalation_after: number;
   admin_only_approval: boolean;
   sending_enabled: boolean;
+  /** D82: false = no automatic fixed-wording WhatsApp reply (the STOP confirmation always goes) */
+  whatsapp_auto_replies: boolean;
   // M9 (D63 #2, #4)
   address?: string | null;
   tax_number?: string | null;
