@@ -272,6 +272,14 @@ These come after the audit. They don't change the Green-Gate status below, which
 
 Push is on for the TEST project only, for testing. No real organisation, and the demo project isn't touched.
 
+## Addendum, 2026-12-16: merge with `main` before the go-live
+
+- **Merged `main`** (gap fixes A1–A9, promises page) into this branch: 97c28a0. `main`'s `m12.test.ts` is now `m12-gap-fixes.test.ts`.
+- **Rule clash found by the tests:** gap fix A3 refused the very payments push needs. Nasreen decided: accepted in the payment form only while push is live (CHG-24). CSV stays refused. Tests added.
+- **Flaky push tests explained and fixed:** the deployed TEST server has had push on since 2026-12-14, and its worker (every minute, same queue) took the tests' own push jobs: 36 on 2026-12-15. The tests now queue their jobs an hour ahead; a full run then passed 36/36 with 0 jobs taken.
+- **The worker may have called Composio for those stand-in payments** with made-up connection ids. Composio's logs weren't checked.
+- **Two full runs on 2026-12-15 were not clean** (38 and 60 failures): database host not found, dropped connections and time-outs, plus the A3 clash. The 13 other failing files, run one at a time, gave 304 passed and 1 failed: M2-T11, importing 1,000 rows in 13.5 s against 10 s, from a slow connection.
+
 ## Final Green-Gate Status
 🟡 **MILESTONE CONDITIONALLY VERIFIED.** Only non-blocking issues remain, and none of them affects the next milestone, because push stays switched off. Switching push on is a separate step. It needs M11-T11, M12-L01 and evidence E3–E6. D79 is approved by Razeen (2026-12-10).
 

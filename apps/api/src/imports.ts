@@ -24,6 +24,18 @@ export async function connectedBooks(tx: Tx, businessId: string): Promise<BooksP
   return rows[0]?.provider ?? null;
 }
 
+/**
+ * Is "Push to Xero" live for this business (D79 (Xero) #4, Nasreen 2026-12-15)? Then a payment typed on a Xero invoice is
+ * recorded here and goes to Xero once an Admin approves it, so A3 doesn't refuse it. The caller checks the server flag.
+ */
+export async function pushLiveForXero(tx: Tx, businessId: string): Promise<boolean> {
+  const { rowCount } = await tx.query(
+    `select 1 from public.accounting_connections
+      where business_id = $1 and provider = 'xero' and status = 'connected' and push_enabled
+        and push_status = 'connected' and push_connected_account_id is not null and push_account_id is not null`, [businessId]);
+  return Boolean(rowCount);
+}
+
 export const MAX_ROWS = 5000;
 
 export interface RowError { row: number; column: string | null; message: string }
@@ -449,8 +461,9 @@ export interface PaymentPlan {
  * FR-04/FR-05 checks against the database, in row order with running balances.
  * `lock` = true takes row locks on the invoices (used at commit and for manual entry).
  */
-/** `fromPerson`: a CSV or a single payment typed by a person (not a dispute's credit note): refused on invoices of the connected books (A3). */
-export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[], baseErrors: RowError[], baseWarnings: RowWarning[], total: number, lock: boolean, fromPerson = false): Promise<PaymentPlan> {
+/** `fromPerson`: a CSV or a single payment typed by a person (not a dispute's credit note): refused on invoices of the connected books (A3),
+ * unless `pushOk`: the payment form while push to Xero is live (a CSV is always refused, so an export from Xero can't double up). */
+export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[], baseErrors: RowError[], baseWarnings: RowWarning[], total: number, lock: boolean, fromPerson = false, pushOk = false): Promise<PaymentPlan> {
   const errors = [...baseErrors];
   const warnings = [...baseWarnings];
   const numbers = [...new Set(rows.map((r) => r.invoice_number))];
@@ -476,7 +489,7 @@ export async function planPayments(tx: Tx, businessId: string, rows: PaymentRow[
     [ids],
   );
   const seen = new Set(prior.map((p) => p.k));
-  const books = fromPerson ? await connectedBooks(tx, businessId) : null;
+  const books = fromPerson && !(pushOk && await pushLiveForXero(tx, businessId)) ? await connectedBooks(tx, businessId) : null;
 
   const payments: PlannedPayment[] = [];
   for (const r of rows) {

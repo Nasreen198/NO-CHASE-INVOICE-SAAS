@@ -3,7 +3,7 @@
  * TEST project only, synthetic data. Xero is a stand-in (FakeXeroWriter, with Xero's 6-minute idempotency cache):
  * nothing reaches Composio or Xero. Time moves by shifting the row's timestamps (as the owner), never by waiting.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
@@ -15,6 +15,26 @@ import {
 import { createUser, localStack, ownerPool } from "./local.js";
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 180_000 });
+
+/**
+ * The deployed TEST server takes due jobs from the same queue every minute. With push switched on there (since 2026-12-14)
+ * it raced these tests for their own payments (2026-12-16: 36 jobs taken, different tests failed each run). So a push job
+ * queued here is checked as usual (the real call, rolled back), then queued with an hour's delay: that server never sees it.
+ */
+const holdJobs = () => owner.query("update pgmq.q_nochase_jobs set vt = now() + interval '1 hour' where message->>'name' = 'accounting_push' and message->>'business_id' = any($1)", [[biz, otherBiz]]);
+vi.mock("../src/jobs.js", async (original) => {
+  const real = await original<typeof import("../src/jobs.js")>();
+  const enqueueJob: typeof real.enqueueJob = async (tx, name, payload) => {
+    if (name !== "accounting_push") return real.enqueueJob(tx, name, payload);
+    await tx.query("savepoint queued");
+    await real.enqueueJob(tx, name, payload);
+    const { rows } = await tx.query<{ biz: string }>("select private.my_business_id() as biz");
+    await tx.query("rollback to savepoint queued");
+    const m = { name, business_id: rows[0]!.biz, payload: { business_id: rows[0]!.biz } };
+    return String((await owner.query("select pgmq.send('nochase_jobs', $1::jsonb, 3600) as id", [JSON.stringify(m)])).rows[0].id);
+  };
+  return { ...real, enqueueJob };
+});
 
 const ORG = "c0ffee00-0000-4000-8000-00000000d3m0".slice(0, 36);
 const X = (n: number) => `bbbbbbbb-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -51,7 +71,7 @@ const pay = async (n: number, amount: string, reference?: string, kind?: string)
 const prepare = async (paymentId: string, u: U = member) => call(u, "POST", "/accounting/push", { payment_ids: [paymentId] });
 const prepared = async (paymentId: string) => { const r = await prepare(paymentId); expect(r.statusCode, r.body).toBe(201); return r.json().items[0].id as string; };
 const approve = (id: string, u: U = admin) => call(u, "POST", `/accounting/push/${id}/approve`);
-const job = () => runPushJob(cfg, db, biz);
+const job = async () => { const r = await runPushJob(cfg, db, biz); await holdJobs(); return r; };
 const row = async (id: string) => (await owner.query("select * from accounting_push_items where id = $1", [id])).rows[0];
 const creates = () => w.calls.filter((c) => c.op === "create").length;
 /** moves a row's clock back (the key's first use, the last send, and makes it due now) */
@@ -98,6 +118,12 @@ afterAll(async () => {
   await owner?.end();
 });
 
+// Some tests leave a push waiting on purpose (e.g. unknown, next try in 7 minutes). On a slow connection it could come due
+// inside a later test and be sent there instead of that test's own payment: park what's left over.
+beforeEach(async () => {
+  await owner.query("update accounting_push_items set next_attempt_at = now() + interval '1 day' where business_id = $1 and status in ('approved', 'unknown', 'sending')", [biz]);
+});
+
 describe("helpers", () => {
   it("marker, reference and idempotency key", () => {
     expect(markerOf("AB12CD34")).toBe("NoChase P-AB12CD34");
@@ -122,8 +148,15 @@ describe("set-up and switches (M12-T13, T14)", () => {
   });
 
   it("nothing can be prepared before an Admin sets up push; only an Admin sets it up", async () => {
-    const r = await prepare(await pay(16, "10.00"));
-    expect(r.json().code).toBe("push_not_set_up");
+    // push not live yet: gap fix A3 stands, the payment is recorded in Xero (Nasreen, 2026-12-15)
+    const early = await call(member, "POST", `/invoices/${await invoiceId(16)}/payments`, { amount: "10.00", currency: "USD", paid_on: "2026-12-01" });
+    expect(early.statusCode, early.body).toBe(400);
+    expect(early.json().message).toContain("record the payment in Xero");
+    // a payment recorded earlier (before Xero was connected) still can't be prepared
+    const old = (await owner.query(
+      `insert into payments (business_id, invoice_id, kind, amount_minor, currency, paid_on, source, recorded_by)
+       select business_id, id, 'payment', 1000, currency, '2026-12-01', 'manual', $2 from invoices where id = $1 returning id`, [await invoiceId(16), member.id])).rows[0].id as string;
+    expect((await prepare(old)).json().code).toBe("push_not_set_up");
     expect((await call(member, "POST", "/accounting/push/connect")).statusCode).toBe(403);
     const c = await call(admin, "POST", "/accounting/push/connect");
     expect(c.json().redirect_url).toMatch(/^https:\/\/connect\.composio\.dev\/xero-write\//);
@@ -145,6 +178,18 @@ describe("set-up and switches (M12-T13, T14)", () => {
     expect((await call(viewer, "GET", "/accounting/connection")).json().push).toMatchObject({ available: true, enabled: true, status: "connected", account_name: "Business Bank Account" });
     const audit = (await owner.query("select action from audit_events where business_id = $1 and entity = 'accounting' and action like 'push_%' order by at", [biz])).rows.map((x) => x.action);
     expect(audit).toEqual(["push_connect_started", "push_connect_failed", "push_connect_started", "push_connected", "push_settings_changed"]);
+  });
+
+  it("A3 with push live: the form records on a Xero invoice; a CSV, or a server without the push flag, still refuses", async () => {
+    const id = await invoiceId(16);
+    const body = { amount: "3.00", currency: "USD", paid_on: "2026-12-01" };
+    const noFlag = await call(member, "POST", `/invoices/${id}/payments`, body, off);
+    expect(noFlag.statusCode, noFlag.body).toBe(400);
+    expect(noFlag.json().message).toContain("record the payment in Xero");
+    const csv = await call(member, "POST", "/imports/payments", { csv: `invoice_number,amount,currency,paid_on,reference\n${NUM(16)},3.00,USD,2026-12-01,C1` });
+    expect(JSON.stringify(csv.json().errors)).toContain("comes from Xero");
+    const ok = await call(member, "POST", `/invoices/${id}/payments`, body);
+    expect(ok.statusCode, ok.body).toBe(201);
   });
 });
 

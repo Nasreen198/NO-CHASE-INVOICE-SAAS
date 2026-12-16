@@ -412,7 +412,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   );
 
   // ---- Milestone 2: import, payments, invoice list ----
-  registerM2(app, { asUser, requireRole });
+  registerM2(app, { asUser, requireRole, pushAvailable: Boolean(deps.accounting?.push) });
   // ---- Milestone 3: rules engine, holds, promises, disputes ----
   registerM3(app, { asUser, requireRole });
   registerPromises(app, { asUser, requireRole }); // Task 8: promises log (read-only)
