@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Tx } from "./db.js";
 import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
-import { BooksServiceError, PROVIDER_NAMES, type AccountingConfig, type BooksConnectionStatus, type BooksProvider } from "./accounting.js";
+import { BooksServiceError, PROVIDER_NAMES, syncErrorSignInEnded, type AccountingConfig, type BooksConnectionStatus, type BooksProvider } from "./accounting.js";
 import { runSync } from "./accounting-sync.js";
 
 type Role = "admin" | "member" | "viewer";
@@ -53,9 +53,15 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
       const { rows: pu } = await tx.query<{ push_enabled: boolean; push_status: string; push_account_name: string | null; push_account_currency: string | null; invoice_push_enabled: boolean }>(
         "select push_enabled, push_status, push_account_name, push_account_currency, invoice_push_enabled from public.accounting_connections where business_id = $1", [mm.businessId]);
       const p = pu[0];
+      const { rows: en } = await tx.query<{ error: string | null }>(
+        `select r.error from public.sync_runs r join public.accounting_connections a on a.business_id = r.business_id
+          where r.business_id = $1 and r.provider = a.provider and r.status <> 'running' and (a.connected_at is null or r.started_at > a.connected_at)
+          order by r.started_at desc limit 1`, [mm.businessId]);
+      const ended = syncErrorSignInEnded(en[0]?.error ?? null);
       return {
         available: PROVIDERS.filter((p) => accounting.adapters[p]),
-        connection: c ? { provider: c.provider, org_name: c.org_name, status: c.status, connected_at: c.connected_at } : null,
+        // sign_in_ended: the newest sync since the last sign-in failed because Xero or Composio refused it (V14-27)
+        connection: c ? { provider: c.provider, org_name: c.org_name, status: c.status, connected_at: c.connected_at, sign_in_ended: c.status === "connected" && ended } : null,
         runs,
         push: {
           available: Boolean((accounting as { push?: unknown }).push), enabled: Boolean(p?.push_enabled), status: p?.push_status ?? "none",
@@ -109,9 +115,20 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
     if (!adapter) throw off(c.provider);
     const asked = (req.body ?? {}) as { org_id?: unknown };
     if (asked.org_id !== undefined && (typeof asked.org_id !== "string" || !asked.org_id || asked.org_id.length > 100)) throw new ApiError(400, "validation_failed", "Choose a company from the list.", { field: "org_id" });
-    const target = c.pending_account_id ?? c.connected_account_id;
+    let target = c.pending_account_id ?? c.connected_account_id;
     let s: BooksConnectionStatus;
-    try { s = await adapter.connectionStatus(target, mm.businessId); } catch (e) { throw setupError("couldn't confirm the connection", e); }
+    let unfinished = false;
+    try {
+      s = await adapter.connectionStatus(target, mm.businessId);
+      if (c.pending_account_id && !s.active) {
+        // the new sign-in wasn't finished: the answer is about the earlier one, checked too (V14-27)
+        unfinished = true;
+        await asUser(req, (tx) => tx.query("update public.accounting_connections set pending_account_id = null where business_id = $1 and pending_account_id = $2", [mm.businessId, c.pending_account_id]));
+        c.pending_account_id = null;
+        target = c.connected_account_id;
+        s = await adapter.connectionStatus(target, mm.businessId);
+      }
+    } catch (e) { throw setupError("couldn't confirm the connection", e); }
     // One sign-in can reach several companies (Xero lists all that person ever connected): a person says which (V14-25).
     if (s.active && s.orgs) {
       // only checking a connection that works: it stays with its own company
@@ -126,13 +143,10 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
       const now = await connection(tx, mm.businessId, true);
       if (!now) throw conflict("not_started", "Start with Connect.");
       if (c.pending_account_id && now.pending_account_id === c.pending_account_id) {
-        if (s.active) {
-          oldToRevoke = now.connected_account_id;
-          await tx.query(`update public.accounting_connections set connected_account_id = pending_account_id, pending_account_id = null, status = 'connected',
-                            org_name = $2, org_id = $4, connected_at = now(), connected_by = $3 where business_id = $1`, [mm.businessId, s.orgName, user.id, s.orgId]);
-        } else {
-          await tx.query("update public.accounting_connections set pending_account_id = null where business_id = $1", [mm.businessId]);
-        }
+        // (it works: one that wasn't finished is dropped above)
+        oldToRevoke = now.connected_account_id;
+        await tx.query(`update public.accounting_connections set connected_account_id = pending_account_id, pending_account_id = null, status = 'connected',
+                          org_name = $2, org_id = $4, connected_at = now(), connected_by = $3 where business_id = $1`, [mm.businessId, s.orgName, user.id, s.orgId]);
       } else {
         const status = s.active ? "connected" : "failed";
         await tx.query(`update public.accounting_connections set status = $2, org_name = coalesce($3, org_name), org_id = coalesce($4, org_id),
@@ -141,7 +155,7 @@ export function registerM11(app: FastifyInstance, h: M11Helpers) {
       }
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "accounting", entityId: mm.businessId, action: s.active ? "books_connected" : "books_connect_failed", after: { provider: c.provider, org_name: s.orgName, org_id: s.orgId, company_changed: Boolean(c.org_id && s.orgId && c.org_id !== s.orgId) } });
       const after = await connection(tx, mm.businessId);
-      return { status: after?.status ?? "failed", provider: c.provider, org_name: after?.org_name ?? null, company_known: Boolean(after?.org_id) };
+      return { status: after?.status ?? "failed", provider: c.provider, org_name: after?.org_name ?? null, company_known: Boolean(after?.org_id), ...(unfinished ? { sign_in_unfinished: true } : {}) };
     });
     if (oldToRevoke && oldToRevoke !== target) { try { await adapter.disconnect(oldToRevoke, { keepAccess: true }); } catch { /* the new one works */ } }
     return result;

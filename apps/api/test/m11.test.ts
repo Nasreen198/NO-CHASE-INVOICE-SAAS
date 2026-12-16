@@ -8,7 +8,7 @@ import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
-import { decimalOf, FakeBooks, findList, qbInvoice, qbLastPaid, READ_TOOLS, type BookInvoice } from "../src/accounting.js";
+import { BooksServiceError, decimalOf, FakeBooks, findList, qbInvoice, qbLastPaid, READ_TOOLS, type BookInvoice } from "../src/accounting.js";
 import { checkBookInvoice, minorOf } from "../src/accounting-sync.js";
 import { HANDLERS } from "../src/jobs.js";
 import { createUser, localStack, ownerPool } from "./local.js";
@@ -301,6 +301,44 @@ describe("M11-T02..T05: syncing the books", () => {
     expect(books.disconnected.slice(n)).toEqual([start.connected_account_id]);
     expect(books.kept).toContain(start.connected_account_id);
     books.orgs = undefined;
+    await call(admin, "POST", "/accounting/connect", { provider: "quickbooks" }); // one waits, for the disconnect below
+  });
+
+  it("V14-27: a sync refused because the sign-in ended says so; an unfinished new sign-in changes nothing; signing in again clears it", async () => {
+    const conn = async () => (await owner.query("select status, org_id, connected_account_id, pending_account_id from accounting_connections where business_id = $1", [biz])).rows[0];
+    const shown = async () => (await call(viewer, "GET", "/accounting/connection")).json().connection;
+    const confirm = async () => (await call(admin, "POST", "/accounting/connection/confirm")).json();
+    await call(admin, "POST", "/accounting/connection/confirm"); // the one waiting from the test before
+    expect(await shown()).toMatchObject({ status: "connected", sign_in_ended: false });
+    books.fail = true;
+    expect((await sync()).statusCode).toBe(502);
+    expect(await shown()).toMatchObject({ sign_in_ended: false }); // the books were down: not the sign-in
+    books.failWith = new BooksServiceError(410, "1820: Connected account is in EXPIRED state");
+    const r = await sync();
+    expect(r.statusCode).toBe(502);
+    expect(r.json().message).toContain("sign-in has ended");
+    expect(await shown()).toMatchObject({ status: "connected", sign_in_ended: true });
+    // a new sign-in is started and left: the answer is about the earlier one
+    const old = await conn();
+    await call(admin, "POST", "/accounting/connect", { provider: "quickbooks" });
+    books.dead.add((await conn()).pending_account_id as string);
+    expect(await confirm()).toMatchObject({ status: "connected", sign_in_unfinished: true });
+    expect(await conn()).toEqual(old);
+    // left again, and the earlier one has ended too: the check says so
+    await call(admin, "POST", "/accounting/connect", { provider: "quickbooks" });
+    books.dead.add((await conn()).pending_account_id as string); books.dead.add(old.connected_account_id as string);
+    expect(await confirm()).toMatchObject({ status: "failed", sign_in_unfinished: true });
+    expect(await conn()).toMatchObject({ status: "failed", org_id: old.org_id, connected_account_id: old.connected_account_id, pending_account_id: null });
+    // signing in again works, with nothing cancelled
+    const gone = books.disconnected.length;
+    await call(admin, "POST", "/accounting/connect", { provider: "quickbooks" });
+    const done = await confirm();
+    expect(done).toMatchObject({ status: "connected", company_known: true });
+    expect(done.sign_in_unfinished).toBeUndefined();
+    expect(books.disconnected.slice(gone).every((id) => books.kept.includes(id))).toBe(true);
+    expect(await shown()).toMatchObject({ status: "connected", sign_in_ended: false });
+    books.fail = false;
+    expect((await sync()).statusCode).toBe(200);
     await call(admin, "POST", "/accounting/connect", { provider: "quickbooks" }); // one waits, for the disconnect below
   });
 

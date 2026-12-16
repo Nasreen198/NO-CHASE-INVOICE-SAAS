@@ -47,14 +47,20 @@ export function XeroPage() {
   }
   const setUp = info.available.length > 0;
   const failedRuns = runs.filter((r) => r.status === "failed").length;
+  const ended = Boolean(connected && c?.sign_in_ended);
   const lastFailed = runs[0]?.status === "failed";
   // syncing needs the connection and the accounting service switched on for NoChase
   const canSyncHere = connected && setUp && b.canSync;
   const syncButton = (label = "Sync now") => (
-    <Button variant="accent" disabled={busy !== ""} onClick={() => void b.syncNow()}>
+    <Button variant={ended ? "ghost" : "accent"} disabled={busy !== ""} onClick={() => void b.syncNow()}>
       <RefreshCw size={14} className={cn("mr-1.5 inline", busy === "syncing" && "animate-spin motion-reduce:animate-none")} aria-hidden />
       {busy === "syncing" ? "Syncing…" : label}
     </Button>
+  );
+
+  // the connection stays until the new sign-in is confirmed, and nothing is cancelled in Xero (V14-26, V14-27)
+  const signInAgain = (variant: "accent" | "ghost") => (
+    <Button variant={variant} disabled={busy !== ""} onClick={() => void b.connect(c!.provider)}>{busy === "opening" ? "Opening…" : "Sign in again"}</Button>
   );
 
   return (
@@ -70,7 +76,7 @@ export function XeroPage() {
                 ? `Reads your books. Pushes only ${[info.push.invoices_enabled ? "draft invoices" : "", info.push.enabled ? "payments" : ""].filter(Boolean).join(" and ")} an Admin approves; never anything else.` : "Read only. NoChase never changes your books."}</p>
             </div>
           </div>
-          {!setUp ? <Pill>Not set up yet</Pill> : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
+          {!setUp ? <Pill>Not set up yet</Pill> : connected ? (ended ? <Pill tone="warn">Sign-in ended</Pill> : <Pill tone="ok">Connected</Pill>) : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
             : c?.status === "failed" ? <Pill tone="warn">Needs reconnecting</Pill> : <Pill>Not connected</Pill>}
         </div>
 
@@ -96,7 +102,14 @@ export function XeroPage() {
                 <Button variant="accent" disabled={busy !== ""} onClick={() => void b.connect()}>{busy === "opening" ? "Opening…" : busy === "checking" ? "Checking…" : c?.status === "failed" ? `Reconnect ${name}` : `Connect ${NAMES[b.choice]}`}</Button>
               </>
             ) : null}
+            {connected && ended ? (
+              <p role="alert" className="w-full text-[12.5px] font-semibold text-accent2">
+                The {name} sign-in has ended, so nothing syncs. {b.isAdmin ? `Sign in again${c?.org_name ? ` and choose ${c.org_name}` : ""}; don’t disconnect.` : "An Admin has to sign in again."}
+              </p>
+            ) : null}
+            {connected && ended && b.isAdmin ? signInAgain("accent") : null}
             {canSyncHere ? syncButton() : null}
+            {connected && !ended && b.isAdmin ? signInAgain("ghost") : null}
             {b.isAdmin && c && c.status !== "disconnected" ? <Button variant="ghost" disabled={busy !== ""} onClick={() => void b.check()}>{busy === "checking" ? "Checking…" : c.status === "connected" ? "Check the connection" : "I've signed in: check again"}</Button> : null}
             {connected && b.isAdmin && !confirmOff ? <Button ref={offRef} variant="ghost" disabled={busy !== ""} onClick={() => setConfirmOff(true)}>Disconnect</Button> : null}
             {confirmOff ? (
@@ -174,7 +187,7 @@ export function XeroPage() {
       {/* ---- sync activity ---- */}
       <Panel>
         <PanelTitle aside={runs.length ? `The last ${plural(runs.length, "sync", "syncs")}` : undefined}>Sync activity</PanelTitle>
-        {lastFailed && canSyncHere ? (
+        {lastFailed && canSyncHere && !ended ? (
           <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2 text-[12.5px] text-accent2">
             <span>The last sync failed: {runs[0]!.error ?? "no reason given"}. Nothing was changed.</span>
             <Button variant="ghost" disabled={busy !== ""} onClick={() => void b.syncNow()}>{busy === "syncing" ? "Syncing…" : "Try again"}</Button>

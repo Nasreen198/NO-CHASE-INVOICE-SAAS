@@ -55,6 +55,8 @@ describe("reading Xero's answer", () => {
     expect(await writer(() => ({ status: 502, text: "Bad gateway" })).w.createPayment("c", "b", "t", pay, "k")).toMatchObject({ kind: "no_answer", status: 502 });
     expect(await writer(() => ({ status: 401, json: { error: "bad key" } })).w.readInvoice("c", "b", "t", INV)).toMatchObject({ kind: "auth" });
     expect(await writer(() => xero(401, {})).w.readInvoice("c", "b", "t", INV)).toMatchObject({ kind: "auth", status: 401 });
+    // the sign-in has ended (V14-28, Composio's real answer of 2026-12-16): sign in again, not "no answer, retry"
+    expect(await writer(() => ({ status: 410, json: { error: { code: 1820, message: "Connected account ca_1 for toolkit 'xero' is in EXPIRED state" } } })).w.readInvoice("c", "b", "t", INV)).toMatchObject({ kind: "auth", status: 410 });
     expect(await writer(() => xero(404, {})).w.readInvoice("c", "b", "t", INV)).toMatchObject({ kind: "not_found" });
   });
 

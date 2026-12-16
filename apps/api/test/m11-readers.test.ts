@@ -4,7 +4,7 @@
  * and no network: Composio is a stand-in `fetch` here, and nothing reaches Composio or Xero.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BooksServiceError, ComposioXero, findList, findListOrNull, findObject, xeroDay, xeroInvoice } from "../src/accounting.js";
+import { BooksServiceError, ComposioXero, findList, findListOrNull, findObject, signInEnded, syncErrorSignInEnded, xeroDay, xeroInvoice } from "../src/accounting.js";
 import { checkBookInvoice } from "../src/accounting-sync.js";
 
 const ORG = "b1c2d3e4-0000-4000-8000-000000000001";
@@ -108,6 +108,23 @@ describe("the Xero reader against a Composio stand-in", () => {
     await expect(xero().snapshot("ca_1", "biz", "2026-11-01T00:00:00Z", [])).rejects.toThrow();
     composio(() => [{ tenantId: ORG, tenantName: "A" }, { tenantId: ORG, tenantName: "A" }]);
     expect(await xero().connectionStatus("ca_1", "biz")).toEqual({ active: true, orgName: "A", orgId: ORG });
+  });
+
+  it("V14-27: Composio says ACTIVE but Xero refuses the token: not active; another failure isn't an answer", async () => {
+    const answer = (tool: Response) => vi.stubGlobal("fetch", async (_u: string, i: { method: string }) => (i.method === "GET" ? new Response(JSON.stringify({ status: "ACTIVE" }), { status: 200 }) : tool));
+    const refused = 'Unauthorized: {"Type":null,"Title":"Unauthorized","Status":401,"Detail":"TokenExpired: token expired at 12/16/2026 11:06:07"}';
+    answer(new Response(JSON.stringify({ successful: false, error: refused, data: {} }), { status: 200 }));
+    expect(await xero().connectionStatus("ca_1", "biz")).toEqual({ active: false, orgName: null, orgId: null });
+    answer(new Response(JSON.stringify({ error: { code: 1820, message: "Connected account ca_1 for toolkit 'xero' is in EXPIRED state" } }), { status: 410 }));
+    expect(await xero().connectionStatus("ca_1", "biz")).toMatchObject({ active: false });
+    answer(new Response(JSON.stringify({ error: { message: "Internal error" } }), { status: 500 }));
+    await expect(xero().connectionStatus("ca_1", "biz")).rejects.toThrow(BooksServiceError);
+    // what a failed sync kept (the two real ones of 2026-12-16)
+    expect(syncErrorSignInEnded("Xero answered 410: 1820: Connected account ca_1 for toolkit 'xero' is in EXPIRED state")).toBe(true);
+    expect(syncErrorSignInEnded(`Xero answered 502: ${refused}`)).toBe(true);
+    for (const e of [null, "Xero couldn't be reached", "Xero answered 500: books down", "Xero answered 429: rate limit exceeded", "Stopped before finishing"]) expect(syncErrorSignInEnded(e)).toBe(false);
+    // NoChase's own Composio key refused: signing in again wouldn't help
+    expect(signInEnded(401, "Unauthorized: invalid API key")).toBe(false);
   });
 
   it("a replaced sign-in is deleted without cancelling the access in Xero; a real disconnect cancels it (V14-26)", async () => {
