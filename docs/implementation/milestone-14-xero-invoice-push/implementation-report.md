@@ -59,8 +59,10 @@ Branch `milestone-14-xero-invoice-push`. Built 2026-12-16. Plan and decisions: `
 | `m12-readonly-guard` (what may write to Xero) | 4 of 4 pass, with the new list |
 | Web (all 9 files) | 70 of 70 pass, including M14-W01 and W02 (accessibility, keyboard) |
 | `tsc` (API and web), `prepare-edge` + `deno check` | Clean |
-| M14-T15: the whole API suite (M1 to M14) | Running; result to be added |
+| M14-T15: the whole API suite, 43 files, one run (12:11 to 13:50 UTC, commit e455fe8) | 782 of 784 pass (1 todo), including all 32 M14 tests. 2 failed: M1-T11 (no-op job) and the M6 scheduled daily job. Re-run afterwards: `m1.test.ts` 54 of 54, and the M6 daily-job group 9 of 9 |
 
 **Found and fixed by the added tests (nothing could be sent twice; a person would have been stuck):**
 - Retry after a failed first send was refused at approval when that send had just added the client's contact.
 - Retry on a failed push whose invoice was in Xero after all was refused by the database (`20261216150000_m14_invoice_push_retry.sql`).
+
+**Why those two failed (not M14):** four leftover "Perf Co" businesses from earlier speed tests (created 14 and 15 December) kept queueing daily-check batches on the shared TEST queue during the run. Jobs waited up to 31 minutes; the M1 no-op job ran once, correctly, but after 286 seconds, while the test waits 20. So there is still no single run with every test green. Removing those leftovers from TEST would stop it; that is a permanent deletion, so it needs Nasreen's yes.
