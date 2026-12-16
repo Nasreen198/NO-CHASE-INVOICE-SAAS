@@ -5,7 +5,7 @@ import cors from "@fastify/cors";
 import rateLimit from "@fastify/rate-limit";
 import type { AuthUser } from "./auth.js";
 import { withUser, type Db, type Tx } from "./db.js";
-import { ApiError, conflict, forbidden, notFound } from "./errors.js";
+import { ApiError, conflict, forbidden, notFound, safeErr } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { isMoneyCurrency } from "./currencies.js";
 import { LoggedNotFound, registerM2 } from "./routes-m2.js";
@@ -256,7 +256,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }
     const mapped = mapDbError(e.code);
     if (mapped) return reply.status(mapped.statusCode).send({ code: mapped.code, message: mapped.message, details: null });
-    app.log.error(err);
+    app.log.error({ error: safeErr(err) }, "request failed"); // no row values in logs (D9-01)
     return reply.status(500).send({ code: "internal_error", message: "Something went wrong.", details: null });
   });
 
