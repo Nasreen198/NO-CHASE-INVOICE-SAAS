@@ -30,6 +30,7 @@ One place to look first when something goes wrong. It covers problems that can h
 | `m5` sends stay `queued` | Today's count on TEST is over the limit (M13-19) | Confirmed: many test runs on one day | Run it the next day, or use the raised test limit |
 | `ai_limit … used up for today` | AI counter on TEST at 45 (M13-16) | Confirmed | Wait for the next day |
 | `429 rate_limited` in `m13` 2B | 5 calls a minute allowed (M13-33) | Confirmed: test helper timing | Run the file again |
+| Scattered 500s in tests that send many requests at once | `task09` M11, 2026-12-16 (M13-67) | Suspected: too many test runs share the database's connections | Run at most two files at once; run the failed file again |
 | `UnicodeEncodeError` in the Python checks | Traceback on "₹" (M13-22) | Confirmed: Windows console encoding | Set `PYTHONUTF8=1` |
 
 ## D. Deploying
@@ -42,4 +43,4 @@ One place to look first when something goes wrong. It covers problems that can h
 | The web app can't reach the API from a Cloudflare preview address | `hosting-cloudflare.md` | Confirmed, on purpose: only exact addresses are allowed | Use https://nochase.pages.dev |
 
 ## E. Defects found and fixed on 2026-12-16
-Details and tests are in `milestone-13-whatsapp/issues.md` (M13-50 to M13-61) and `milestone-14-xero-invoice-push/validation-report.md`. CHG-26 lists the gaps fixed in the rest of the app. Not seen on a live site before the fix: none of these was reported by a user.
+Details and tests are in `milestone-13-whatsapp/issues.md` (M13-50 to M13-67) and `milestone-14-xero-invoice-push/validation-report.md`. CHG-26 lists the gaps fixed in the rest of the app. Not seen on a live site before the fix: none of these was reported by a user.

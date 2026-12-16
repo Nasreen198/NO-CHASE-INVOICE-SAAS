@@ -70,6 +70,7 @@ Every bug, failed command and surprise met while building M13, with the evidence
 | M13-64 | First deploy of the combined branch failed: `failed to read signing keys` | Supabase CLI output, 2026-12-16 | **Confirmed:** the git-ignored `supabase/signing_keys.json` was not in the worktree. Nothing was changed on the server | Copied from the main folder, then deployed | TEST v48: health 200, wrong handshake token 403, bad signature 401 |
 | M13-65 | Listing the demo project's secret names also printed their hashes | Same slip as M13-35 | **Confirmed:** my output filter did not match the CLI's JSON. No secret value was shown | Names only, from parsed JSON | n/a |
 | M13-66 | (Re-check) A contact who sent STOP can't use WhatsApp on a new number either | Independent re-check, 2026-12-16 | By design for now: the safe side | The form says so. **Open for Razeen:** may a new number start again with a new agreement? | Open |
+| M13-67 | `task09` M11 (another business gets 404) failed once: 5 of 10 parallel requests answered 500 | Run of 2026-12-16 21:08, three test runs and the local site at the same time | **Suspected:** the test database ran out of connections. No data was returned. The refusal uses one connection per request (`notFoundLogged`), so requests can't block each other | None. Run at most two test files at once | 48/48 when run again |
 
 ## Debug aids left in the code (opt-in, no effect unless set)
 `M13_DEBUG=1` prints unexpected errors in tests (`app.ts`, `routes-whatsapp.ts`).
