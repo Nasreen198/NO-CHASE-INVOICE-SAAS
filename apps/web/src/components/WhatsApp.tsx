@@ -239,13 +239,14 @@ const SOURCES: Array<[string, string]> = [["form", "A form or sign-up"], ["email
 
 export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canWrite: boolean; onChanged: () => void }) {
   const [form, setForm] = useState(false);
+  const [phone, setPhone] = useState<string | null>(null); // the number being typed; null = the form is closed
   const [source, setSource] = useState("form");
   const [wording, setWording] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function send(body: Record<string, unknown>) {
     setBusy(true); setError(null);
-    try { await api(`/contacts/${encodeURIComponent(c.id)}/whatsapp`, { method: "PATCH", body }); setForm(false); setWording(""); onChanged(); }
+    try { await api(`/contacts/${encodeURIComponent(c.id)}/whatsapp`, { method: "PATCH", body }); setForm(false); setPhone(null); setWording(""); onChanged(); }
     catch (e) { setError(e instanceof ApiError ? e.message : "That didn't work. Try again."); } finally { setBusy(false); }
   }
   const submit = (e: FormEvent) => { e.preventDefault(); void send({ action: "opt_in", source, wording }); };
@@ -263,6 +264,19 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
       <p className="flex flex-wrap items-center gap-2">{status}</p>
       {optedIn && !out && c.whatsapp_opt_in_wording ? <p className="text-[12px] text-muted">They agreed to: “{c.whatsapp_opt_in_wording}”</p> : null}
       {!c.phone_e164 ? <p className="text-[12px] text-muted">No phone number on this contact. WhatsApp needs one.</p> : null}
+      {canWrite ? (
+        phone !== null ? (
+          <form onSubmit={(e) => { e.preventDefault(); void send({ action: "set_phone", phone }); }} className="grid max-w-md gap-2 rounded-lg bg-card p-2.5">
+            <Field label="Phone number" htmlFor={`ph-${c.id}`} hint={optedIn ? "Include the country code. The client agreed for the old number, so a new number needs their agreement again." : "Include the country code, for example +91 98765 43210."}>
+              <Input id={`ph-${c.id}`} type="tel" inputMode="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </Field>
+            <div className="flex gap-2">
+              <Button type="submit" variant="accent" className="px-3 py-1.5 text-xs" disabled={busy || phone.trim().length < 8}>Save number</Button>
+              <Button type="button" variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => { setPhone(null); setError(null); }}>Cancel</Button>
+            </div>
+          </form>
+        ) : <div><Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => setPhone(c.phone_e164 ?? "")}>{c.phone_e164 ? "Change phone number" : "Add phone number"}</Button></div>
+      ) : null}
       {optedIn && !out && canWrite ? (
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[12px]" id={`rb-${c.id}`}>Reminders go by</span>

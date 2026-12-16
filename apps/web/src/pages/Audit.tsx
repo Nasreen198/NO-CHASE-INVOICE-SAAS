@@ -8,7 +8,7 @@ const PAGE = 100;
 const selectClass = fieldClass;
 /** Plain words for the recorded actions; the filter offers exactly these. */
 const ACTION: Record<string, string> = {
-  invoice_created: "Draft invoice made", invoice_draft_updated: "Draft invoice changed", invoice_draft_discarded: "Draft invoice discarded", invoice_issued: "Invoice issued", invoice_voided: "Invoice voided",
+  contact_phone_changed: "Contact phone number changed", invoice_created: "Draft invoice made", invoice_draft_updated: "Draft invoice changed", invoice_draft_discarded: "Draft invoice discarded", invoice_issued: "Invoice issued", invoice_voided: "Invoice voided",
   created: "Created", updated: "Changed", imported: "Imported", updated_by_import: "Changed by an import",
   payments_confirmed_up_to_date: "Payments confirmed up to date", overpayment_reviewed: "Overpayment reviewed",
   hold_added: "Put on hold", hold_released: "Hold released", promise_recorded: "Promise recorded", promise_replaced: "Promise replaced",

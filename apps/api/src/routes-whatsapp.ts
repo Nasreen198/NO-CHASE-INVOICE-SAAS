@@ -161,9 +161,9 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
     asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member"]);
       const id = idParam(req);
-      const b = readBody(req, { action: "string", source: "string", wording: "string", channel: "string" });
+      const b = readBody(req, { action: "string", source: "string", wording: "string", channel: "string", phone: "string" });
       const action = b.action;
-      if (action !== "opt_in" && action !== "withdraw" && action !== "remind_by") throw bad("Action must be opt_in, withdraw or remind_by.", "action");
+      if (action !== "opt_in" && action !== "withdraw" && action !== "remind_by" && action !== "set_phone") throw bad("Action must be set_phone, opt_in, withdraw or remind_by.", "action");
       const { rows } = await tx.query<{ customer_id: string; phone_e164: string | null; preferred_channel: string; opted_in: boolean; opted_out: boolean; out_source: string | null; sim_stop: boolean }>(
         `select customer_id, phone_e164, preferred_channel::text as preferred_channel, whatsapp_opt_in_at is not null as opted_in,
                 whatsapp_opted_out_at is not null as opted_out, whatsapp_opted_out_source as out_source,
@@ -172,7 +172,18 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
       if (!rows[0]) await notFoundLogged(tx, "contact_business", id, mm.businessId, user.id);
       const c = rows[0]!;
 
-      if (action === "opt_in") {
+      if (action === "set_phone") {
+        const phone = typeof b.phone === "string" ? b.phone.replace(/[\s().-]/g, "") : "";
+        if (!/^\+[1-9][0-9]{6,14}$/.test(phone)) throw bad("Write the number with its country code, for example +91 98765 43210.", "phone");
+        if (phone !== c.phone_e164) {
+          // The client agreed for one number. Another number needs their agreement again; until then reminders go by email.
+          await tx.query(
+            `update public.contacts set phone_e164 = $2, whatsapp_opt_in_at = null, whatsapp_opt_in_source = null, whatsapp_opt_in_wording = null, whatsapp_opt_in_by = null,
+                    preferred_channel = 'email' where id = $1`, [id, phone]);
+          await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "contact", entityId: id, action: "contact_phone_changed",
+            before: { phone_end: c.phone_e164?.slice(-4) ?? null, whatsapp_opt_in: c.opted_in }, after: { phone_end: phone.slice(-4), customer_id: c.customer_id } });
+        }
+      } else if (action === "opt_in") {
         if (!c.phone_e164) throw conflict("no_phone", "This contact has no phone number. Add one first.");
         const { rows: sp } = await tx.query<{ s: boolean }>("select private.whatsapp_phone_suppressed($1) as s", [c.phone_e164]);
         // a STOP pressed in the simulator was a test: a new opt-in undoes it. A real STOP is never undone.

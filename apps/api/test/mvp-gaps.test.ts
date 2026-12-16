@@ -4,7 +4,7 @@ import { createHarness, type Harness, type J } from "./m13-harness.js";
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 240_000 });
 let h: Harness;
-beforeAll(async () => { h = await createHarness("mvpg", ["Gapa", "Gapb", "Gapc"]); });
+beforeAll(async () => { h = await createHarness("mvpg", ["Gapa", "Gapb", "Gapc", "Gapd"]); });
 afterAll(async () => { await h?.close(); });
 const counts = async () => (await h.call(h.member, "GET", "/nav-counts")).json() as J;
 const priority = async (id: string) => ((await h.call(h.member, "GET", "/priority")).json().clients as J[]).find((c) => c.customer_id === id);
@@ -38,5 +38,25 @@ describe("an overpayment", () => {
     expect(r.statusCode, r.body).toBe(201);
     const { rows } = await h.owner.query("select note from followup_tasks where invoice_id = $1 and kind = 'overpaid_review'", [inv]);
     expect(rows[0].note).toBe("Overpaid by JPY 250. Check and refund or credit.");
+  });
+});
+
+describe("a contact's phone number", () => {
+  const patch = (u: { id: string }, id: string, b: J) => h.call(u as typeof h.member, "PATCH", `/contacts/${id}/whatsapp`, b);
+  it("can be added and changed; a new number needs the client's agreement again", async () => {
+    const id = await h.contactOf("Gapd");
+    for (const phone of ["", "98765 43210", "+0123456789", "hello"]) expect((await patch(h.member, id, { action: "set_phone", phone })).statusCode).toBe(400);
+    expect((await patch(h.viewer, id, { action: "set_phone", phone: "+15005550141" })).statusCode).toBe(403);
+    expect((await patch(h.outsider, id, { action: "set_phone", phone: "+15005550141" })).statusCode).toBe(404);
+    expect((await patch(h.member, id, { action: "set_phone", phone: "+1 (500) 555-0141" })).statusCode).toBe(200);
+    expect((await patch(h.member, id, { action: "opt_in", source: "form", wording: "I agree to WhatsApp" })).statusCode).toBe(200);
+    expect((await patch(h.member, id, { action: "remind_by", channel: "whatsapp" })).statusCode).toBe(200);
+    const read = async () => (await h.owner.query("select phone_e164 as phone, whatsapp_opt_in_at is not null as agreed, preferred_channel::text as via from contacts where id = $1", [id])).rows[0];
+    expect((await patch(h.member, id, { action: "set_phone", phone: "+15005550141" })).statusCode).toBe(200); // the same number: nothing changes
+    expect(await read()).toEqual({ phone: "+15005550141", agreed: true, via: "whatsapp" });
+    expect((await patch(h.member, id, { action: "set_phone", phone: "+15005550142" })).statusCode).toBe(200);
+    expect(await read()).toEqual({ phone: "+15005550142", agreed: false, via: "email" });
+    const a = (await h.owner.query("select after from audit_events where entity_id = $1 and action = 'contact_phone_changed' order by at desc limit 1", [id])).rows[0];
+    expect(JSON.stringify(a)).not.toContain("5005550142"); // the log keeps the last four digits only
   });
 });
