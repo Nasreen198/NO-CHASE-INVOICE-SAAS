@@ -30,6 +30,7 @@ describe("M13-K1: sending through Kapso", () => {
     vi.restoreAllMocks(); answer(400, { error: { code: 131047, message: "Re-engagement message" } });
     expect(await send()).toEqual({ ok: false, uncertain: false, error: "WhatsApp 400 (131047): Re-engagement message" });
     for (const status of [500, 503, 408, 200]) { vi.restoreAllMocks(); answer(status, {}); expect(await send(), String(status)).toMatchObject({ ok: false, uncertain: true }); }
+    for (const status of [402, 409, 429]) { vi.restoreAllMocks(); answer(status, { error: "x" }); expect(await send(), String(status)).toMatchObject({ ok: false, uncertain: false }); }
     vi.restoreAllMocks(); answer(200, null);
     expect(await send()).toMatchObject({ ok: false, uncertain: true });
     vi.restoreAllMocks(); vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("reset"));
@@ -53,6 +54,10 @@ describe("M13-K2: settings", () => {
     expect(on.template).toBeNull();
     expect(canHearReplies(on)).toBe(true);
     expect(cfg({ ...meta, WHATSAPP_PROVIDER: "kapso" }).provider).toBeNull();
+  });
+  it("a name we don't know sends nothing, even with Meta's keys there; 'meta' is Meta", () => {
+    expect(cfg({ ...meta, ...kapso, WHATSAPP_PROVIDER: "kapso-sandbox" }).provider).toBeNull();
+    expect(cfg({ ...meta, WHATSAPP_PROVIDER: "Meta" }).provider?.name).toBe("meta");
   });
   it("without Kapso's webhook secret a STOP could not be heard, whatever Meta's secret is", () => {
     expect(canHearReplies(cfg({ ...meta, ...kapso, KAPSO_WEBHOOK_SECRET: "", WHATSAPP_PROVIDER: "kapso" }))).toBe(false);
@@ -87,6 +92,18 @@ describe("M13-K4: Kapso's payloads", () => {
       { id: "wamid.9", status: "failed", timestamp: "2", recipient_id: "919000000001", errors: [{ code: 131047, title: "Re-engagement message" }] }]), NUM).statuses)
       .toEqual([{ id: "wamid.9", status: "failed", recipient: "919000000001", at: 2, code: 131047, title: "Re-engagement message" }]);
     expect(parseKapsoWebhook(out("delivered"), NUM).statuses).toEqual([{ id: "wamid.9", status: "delivered", recipient: "919000000001", at: 5, code: null, title: null }]);
+  });
+  it("a failure report without the client's number takes it from the message or the conversation", () => {
+    const failed = (to?: string) => ({ message: { id: "wamid.9", ...(to ? { to } : {}), kapso: { direction: "outbound", status: "failed", statuses: [{ id: "wamid.9", status: "failed", errors: [{ code: 1, title: "x" }] }] } },
+      conversation: { phone_number: "919000000002" }, phone_number_id: NUM });
+    expect(parseKapsoWebhook(failed("919000000001"), NUM).statuses[0]).toMatchObject({ recipient: "919000000001", code: 1 });
+    expect(parseKapsoWebhook(failed(), NUM).statuses[0]).toMatchObject({ recipient: "919000000002", code: 1 });
+  });
+  it("a STOP is never dropped quietly: an empty sender, a message another app handles, and no number at all", () => {
+    const stop = { text: { body: "STOP" } };
+    expect(parseKapsoWebhook(inbound({ ...stop, from: "" }), NUM).messages).toMatchObject([{ phone: "+919000000001", text: "STOP" }]);
+    expect(parseKapsoWebhook(inbound({ ...stop, kapso: { direction: "inbound", passive: true } }), NUM).messages).toHaveLength(1);
+    expect(parseKapsoWebhook(inbound({ ...stop, from: undefined }, { conversation: { phone_number: null } }), NUM)).toEqual({ statuses: [], messages: [], unplaced: 1 });
   });
   it("Meta's own payload, passed on unchanged, is read too", () => {
     const v = { metadata: { phone_number_id: NUM }, messages: [{ id: "wamid.1", from: "919000000001", timestamp: "1730092800", type: "text", text: { body: "Hello" } }] };

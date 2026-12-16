@@ -92,7 +92,9 @@ export function registerM13(app: FastifyInstance, h: M13Helpers) {
     const handleCall = async (req: FastifyRequest, reply: FastifyReply, raw: string, parse: (body: unknown) => ReturnType<typeof parseWebhook>) => {
       let body: unknown = {};
       try { body = JSON.parse(raw); } catch { /* signed, but not JSON: nothing to do */ }
-      const { statuses, messages } = parse(body);
+      const { statuses, messages, unplaced } = parse(body);
+      // no ids in the log: WhatsApp's message ids contain the phone number
+      if (unplaced) req.log.warn({ count: unplaced }, "whatsapp: a client message without a phone number could not be placed (it may be a STOP: look in the provider's inbox)");
       let failed = 0;
       for (const s of statuses) {
         try { await handleStatus(env, s); } catch (e) { failed++; req.log.warn({ err: (e as Error).message }, "whatsapp status not stored"); if (m13Debug()) console.error("[m13 status]", e); }

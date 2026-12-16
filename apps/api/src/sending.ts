@@ -257,7 +257,7 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     if (!sim && !wa.provider) return wait("WhatsApp sending is not set up yet.");
     // Without the app secret every incoming call from Meta is refused (401), so a client's STOP and Meta's failure reports would never
     // arrive. A reminder must not go out while we could not hear the answer (V13-05). It stays approved; nothing is sent.
-    if (!sim && !canHearReplies(wa)) return wait("WhatsApp is not fully set up: the app secret for incoming messages is missing, so a client's STOP could not be received. Nothing was sent: set it, then press Send again.");
+    if (!sim && !canHearReplies(wa)) return wait(`WhatsApp is not fully set up: the ${wa.provider?.name === "kapso" ? "webhook secret" : "app secret"} for incoming messages is missing, so a client's STOP could not be received. Nothing was sent: set it, then press Send again.`);
     // The words that go out are exactly the approved words, and fit WhatsApp's limit.
     const filled = renderWhatsApp(r.facts_snapshot);
     if (filled.body !== r.body) return block("The WhatsApp wording no longer matches the approved template");
@@ -286,13 +286,14 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
     const { rows: q } = await tx.query<{ n: number }>("select private.messages_sent_today() as n");
     if (!sim && q[0]!.n >= cfg.dailyLimit) return wait("Waiting for quota: today's sending limit (email and WhatsApp together) is reached. Nothing was sent: press Send again tomorrow.");
     let deliveryId: string;
+    const provider = sim ? SIMULATED_WHATSAPP.name : wa.provider!.name; // the one used now: it can have changed since the last attempt
     if (ex[0]) {
-      await tx.query("update public.deliveries set result = 'pending', attempted_at = now(), error = null, completed_at = null, claimed_by = $2 where id = $1", [ex[0].id, actor]);
+      await tx.query("update public.deliveries set result = 'pending', attempted_at = now(), error = null, completed_at = null, claimed_by = $2, provider = $3 where id = $1", [ex[0].id, actor, provider]);
       deliveryId = ex[0].id;
     } else {
       const { rows: d } = await tx.query<{ id: string }>(
         `insert into public.deliveries (business_id, reminder_id, channel, provider, idempotency_key, result, recipient, content_hash, claimed_by, first_attempted_at)
-         values ($1, $2, 'whatsapp', $3, $4, 'pending', $5, $6, $7, now()) returning id`, [businessId, id, sim ? SIMULATED_WHATSAPP.name : wa.provider!.name, key, r.recipient, hash, actor]);
+         values ($1, $2, 'whatsapp', $3, $4, 'pending', $5, $6, $7, now()) returning id`, [businessId, id, provider, key, r.recipient, hash, actor]);
       deliveryId = d[0]!.id;
     }
     await tx.query("update public.reminders set status = 'queued', block_reason = 'Sending…', updated_at = now() where id = $1", [id]);

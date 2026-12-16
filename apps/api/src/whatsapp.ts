@@ -187,14 +187,17 @@ export function whatsappConfigFromEnv(get: (k: string) => string | undefined): W
   const phoneId = (get("WHATSAPP_PHONE_NUMBER_ID") ?? "").trim();
   const tpl = (get("WHATSAPP_TEMPLATE_REMINDER") ?? "").trim();
   // Kapso (D88) sends only when it is named here. If its key is missing, nothing is sent: it never falls back to Meta unnoticed.
-  const useKapso = (get("WHATSAPP_PROVIDER") ?? "").trim().toLowerCase() === "kapso";
+  // A name we don't know sends nothing either.
+  const chosen = (get("WHATSAPP_PROVIDER") ?? "").trim().toLowerCase();
+  const useKapso = chosen === "kapso";
+  const useMeta = chosen === "" || chosen === "meta";
   const kKey = (get("KAPSO_API_KEY") ?? "").trim();
   const kPhone = (get("KAPSO_PHONE_NUMBER_ID") ?? "").trim();
   const kSecret = (get("KAPSO_WEBHOOK_SECRET") ?? "").trim();
   const kPhoneOk = /^\d{5,30}$/.test(kPhone);
   return {
     provider: useKapso ? (kKey && kPhoneOk ? new KapsoWhatsApp(kKey, kPhone) : null)
-      : token && /^\d{5,30}$/.test(phoneId) ? new MetaCloudWhatsApp(token, phoneId, get("WHATSAPP_GRAPH_VERSION")?.trim() || "v21.0") : null,
+      : useMeta && token && /^\d{5,30}$/.test(phoneId) ? new MetaCloudWhatsApp(token, phoneId, get("WHATSAPP_GRAPH_VERSION")?.trim() || "v21.0") : null,
     allowlist: (get("WHATSAPP_ALLOWLIST") ?? "").split(",").map((s) => normalisePhone(s)).filter((s): s is string => !!s),
     appSecret: (get("WHATSAPP_APP_SECRET") ?? "").trim() || null,
     verifyToken: (get("WHATSAPP_VERIFY_TOKEN") ?? "").trim() || null,
@@ -248,8 +251,13 @@ const strOf = (v: unknown, max = 4096): string | null => {
 export const m13Debug = (): boolean => process.env.M13_DEBUG === "1" && process.env.NODE_ENV !== "production";
 
 /** Reads Meta's payload; anything of an unknown shape is ignored (never throws). */
-export function parseWebhook(body: unknown, phoneNumberId: string | null = null): { statuses: WaStatus[]; messages: WaMessage[] } {
-  const out = { statuses: [] as WaStatus[], messages: [] as WaMessage[] };
+export interface WaWebhook {
+  statuses: WaStatus[]; messages: WaMessage[];
+  /** client messages with no usable phone number: they can't be placed, not even a STOP, so the caller writes a warning */
+  unplaced?: number;
+}
+export function parseWebhook(body: unknown, phoneNumberId: string | null = null): WaWebhook {
+  const out: WaWebhook = { statuses: [], messages: [] };
   const entries = Array.isArray(obj(body)?.entry) ? (obj(body)!.entry as unknown[]) : [];
   for (const e of entries) {
     const changes = Array.isArray(obj(e)?.changes) ? (obj(e)!.changes as unknown[]) : [];
@@ -271,6 +279,7 @@ export function parseWebhook(body: unknown, phoneNumberId: string | null = null)
         const id = strOf(mo?.id, 300);
         const from = strOf(mo?.from, 30);
         const phone = from ? normalisePhone(from) : null;
+        if (mo && !phone) out.unplaced = (out.unplaced ?? 0) + 1;
         if (!mo || !id || !phone) continue;
         const base = { id, phone, at: Number(mo.timestamp) || null };
         const type = strOf(mo.type, 30);
@@ -296,9 +305,10 @@ export function parseWebhook(body: unknown, phoneNumberId: string | null = null)
  * Kapso's payload, turned into Meta's and read by the same parser, so both follow the same rules. Its webhook can send:
  *   - Meta's own payload, passed on unchanged (kind "meta"), or
  *   - Kapso's: one { message, conversation, phone_number_id }, or a batch of them in "data" (kind "kapso").
- * The sandbox number is shared with other Kapso customers, so anything not marked with our number id is ignored.
+ * Anything not marked with our number id is ignored. Other Kapso customers share the sandbox number itself: what keeps their
+ * messages out is Kapso's own routing (a phone belongs to the project it joined) and our webhook secret.
  */
-export function parseKapsoWebhook(body: unknown, phoneNumberId: string): ReturnType<typeof parseWebhook> {
+export function parseKapsoWebhook(body: unknown, phoneNumberId: string): WaWebhook {
   const b = obj(body);
   if (!b || Array.isArray(b.entry)) return parseWebhook(b, phoneNumberId);
   const changes = ((Array.isArray(b.data) ? b.data : [b]) as unknown[]).flatMap((item): Array<{ value: Record<string, unknown> }> => {
@@ -306,14 +316,17 @@ export function parseKapsoWebhook(body: unknown, phoneNumberId: string): ReturnT
     const m = obj(it?.message);
     const k = obj(m?.kapso);
     const conv = obj(it?.conversation);
-    if (!it || !m || !k || k.passive === true) return [];
+    if (!it || !m || !k) return [];
+    // passive = another app answers this message, so we leave it alone; a STOP still counts
+    if (k.passive === true && !(k.direction === "inbound" && isStopKeyword(strOf(obj(m.text)?.body, 100)))) return [];
+    const client = strOf(conv?.phone_number, 30);
     const metadata = { phone_number_id: it.phone_number_id ?? conv?.phone_number_id ?? k.phone_number_id };
     // a batch can leave out "from"; the conversation then has the client's number
-    if (k.direction === "inbound") return [{ value: { metadata, messages: [{ ...m, from: m.from ?? conv?.phone_number }] } }];
+    if (k.direction === "inbound") return [{ value: { metadata, messages: [{ ...m, from: strOf(m.from, 30) || client }] } }];
     if (k.direction !== "outbound") return [];
     // "statuses" is the whole history, oldest first: the last entry with the current status has Meta's error code
     const last = (Array.isArray(k.statuses) ? k.statuses : []).map(obj).filter((s) => s?.status === k.status).pop();
-    return [{ value: { metadata, statuses: [last ?? { id: m.id, status: k.status, timestamp: m.timestamp, recipient_id: m.to ?? conv?.phone_number }] } }];
+    return [{ value: { metadata, statuses: [{ id: m.id, status: k.status, timestamp: m.timestamp, ...last, recipient_id: strOf(last?.recipient_id, 30) || strOf(m.to, 30) || client }] } }];
   });
   return parseWebhook({ entry: [{ changes }] }, phoneNumberId);
 }

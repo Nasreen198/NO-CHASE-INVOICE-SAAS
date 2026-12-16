@@ -6,7 +6,7 @@ Nasreen does these steps. Keys are typed only into Supabase secrets, never into 
 2. **Join your phone:** WhatsApp, Sandbox, Add Test Number. Send the 6-character code from that phone within 15 minutes.
 3. **Collect two values:** the project API key, and the sandbox number's `phone_number_id`.
 4. **Invent a webhook secret** (a long random text).
-5. **Supabase, TEST project only** (`mpdnixnagdmbesrpcbcn`), Edge Functions, Secrets:
+5. **Supabase, the project being used** (TEST `mpdnixnagdmbesrpcbcn` first), Edge Functions, Secrets:
 
    | Name | Value |
    |---|---|
@@ -21,4 +21,14 @@ Nasreen does these steps. Keys are typed only into Supabase secrets, never into 
 7. **Kapso, Sandbox WhatsApp, Manage Webhooks:** address `https://mpdnixnagdmbesrpcbcn.supabase.co/functions/v1/api/webhooks/whatsapp/kapso`, the same secret, events: message received, sent, delivered, read, failed. Buffering off.
 8. **Test:** write "hi" from the tester's phone, then approve and send one reminder to that contact in NoChase.
 
-**Back to Meta:** delete `WHATSAPP_PROVIDER`. Keep the other Kapso values, so a STOP sent to the test number is still heard.
+## Moving to the demo
+One project at a time (M13-75): a tap or a STOP reaches only the project whose webhook is active.
+1. The demo has the migration and the code (an agent does this, after Nasreen's yes).
+2. **TEST:** delete `WHATSAPP_PROVIDER`, so TEST stops sending through Kapso.
+3. **Demo project** (`ikaavqmrfbjlokujauag`): the same five values, and `WHATSAPP_ALLOWLIST` with the test phones only.
+4. **Kapso:** change the address of the existing webhook to `https://ikaavqmrfbjlokujauag.supabase.co/functions/v1/api/webhooks/whatsapp/kapso`. Don't add a second one.
+5. Write "hi" from the test phone again, then send one reminder.
+6. Try STOP with a phone you don't need for the demo: it can't be undone in the app.
+
+## Back to Meta
+Delete `WHATSAPP_PROVIDER`. Keep the other Kapso values, so a STOP sent to the test number is still heard.

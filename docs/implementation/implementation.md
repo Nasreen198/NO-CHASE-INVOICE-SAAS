@@ -52,7 +52,7 @@ Test totals at the last audits: API 517/517 (M11 audit), web 37/37, Python 253/2
 - D59: the Settings layout, to confirm on screen.
 - D43: full Gmail integration, replaced in practice by M10.
 
-**On hold:** WhatsApp (D55, CHG-19). M7 part B is not built, M7-T01..T11, T20 and T21 stay deferred, and the Kapso account is kept. *(Update 2026-12-16: Kapso dropped, D79 point 5; WhatsApp is built in M13 through Meta only.)*
+**On hold:** WhatsApp (D55, CHG-19). M7 part B is not built, M7-T01..T11, T20 and T21 stay deferred, and the Kapso account is kept. *(Update 2026-12-16: Kapso dropped, D79 point 5; WhatsApp is built in M13 through Meta. Later the same day Kapso's sandbox came back for tests and the demo only, D88.)*
 
 **Before real customers:** V10-S1 (M10). The read-only scopes for Composio mail and accounting. The findings of the security review. Razeen's authorisation for real sending, real data, paid plans and a pilot.
 

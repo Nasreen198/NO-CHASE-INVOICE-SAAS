@@ -112,6 +112,20 @@ describe("M13-W04: the phone number's country code", () => {
     fireEvent.change(number, { target: { value: "+44 7700 900123" } });
     expect([code.value, number.value]).toEqual(["GB", "7700900123"]);
   });
+  it("a code typed twice is refused with the reason; 00 works like +", () => {
+    const { code, number, save } = open(none, "Add phone number");
+    fireEvent.change(code, { target: { value: "IN" } });
+    fireEvent.change(number, { target: { value: "91 98765 43210" } });
+    expect(save.disabled).toBe(true);
+    expect(screen.getByText(/This number is too long/)).toBeTruthy();
+    fireEvent.change(number, { target: { value: "0044 7700 900123" } });
+    expect(screen.getByText("Will be saved as +447700900123")).toBeTruthy();
+    fireEvent.change(number, { target: { value: "91987 65432" } }); // a real 10-digit number that happens to start with 91
+    expect(screen.getByText("Will be saved as +919198765432")).toBeTruthy();
+  });
+  it("a +1 number opens as the United States, not Canada, for a US business", () => {
+    expect(open({ ...none, phone_e164: "+12125550100" }, "Change phone number").code.value).toBe("US");
+  });
   it("changing a saved number starts from that number; one from a country not in the list is kept whole", () => {
     const a = open({ ...none, phone_e164: "+919876543210" }, "Change phone number");
     expect([a.code.value, a.number.value]).toEqual(["IN", "9876543210"]);

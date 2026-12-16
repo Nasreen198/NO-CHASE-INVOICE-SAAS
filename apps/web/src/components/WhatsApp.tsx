@@ -281,7 +281,8 @@ export function WhatsAppContact({ c, canWrite, onChanged }: { c: WaContact; canW
                   onChange={(e) => { const v = e.target.value; const full = v.trim().startsWith("+") ? toE164(phone.iso, v.trim()) : null; setPhone(full ? splitPhone(full, home) : { ...phone, number: v }); }} />
               </div>
             </Field>
-            {e164 ? <p className="text-[12px] text-muted">Will be saved as {e164}</p> : null}
+            {e164 ? <p className="text-[12px] text-muted">Will be saved as {e164}</p>
+              : phone.number.replace(/\D/g, "").length > 10 ? <p role="status" className="text-[12px] text-warn">This number is too long. Leave out the country code, or start with + and the code.</p> : null}
             <div className="flex gap-2">
               <Button type="submit" variant="accent" className="px-3 py-1.5 text-xs" disabled={busy || !e164}>Save number</Button>
               <Button type="button" variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => { setPhone(null); setError(null); }}>Cancel</Button>
@@ -360,6 +361,7 @@ export function WhatsAppTile() {
     : s.simulation ? <Pill tone="warn">Simulation</Pill>
     : !s.provider ? <Pill>Not set up</Pill>
     : broken ? <Pill tone="warn">Needs attention</Pill>
+    : !s.webhook_ready ? <Pill tone="warn">Set-up not finished</Pill>
     : <Pill tone="ok">{s.provider === "fake" ? "Ready (test mode)" : s.provider === "kapso" ? "Ready (Kapso test number)" : "Ready (test number)"}</Pill>;
   return (
     <li className="flex flex-wrap items-start justify-between gap-3">
