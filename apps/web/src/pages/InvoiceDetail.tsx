@@ -56,8 +56,8 @@ function ActionForm({ title, submit, onDone, onCancel, children, label = "Save" 
  * M9 (D63, D64): an invoice made in NoChase: its lines and totals, and the draft / issue / void / PDF actions.
  * Drafts are never chased; issuing puts the invoice under the normal rules; mistakes after issuing are voided.
  */
-function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice, onDiscarded }: {
-  d: Detail; canWrite: boolean; action: Action; open: (a: Action) => void; onCancel: () => void; reload: () => Promise<void>;
+function CreatedInvoice({ d, mayBeInXero, canWrite, action, open, onCancel, reload, onNotice, onDiscarded }: {
+  d: Detail; mayBeInXero: boolean; canWrite: boolean; action: Action; open: (a: Action) => void; onCancel: () => void; reload: () => Promise<void>;
   onNotice: (m: string | null) => void; onDiscarded: () => void;
 }) {
   const [reason, setReason] = useState("");
@@ -125,7 +125,7 @@ function CreatedInvoice({ d, canWrite, action, open, onCancel, reload, onNotice,
             <Button variant="ghost" onClick={() => open("discard")}>Discard the draft</Button>
           </>
         ) : null}
-        {canWrite && d.lifecycle === "open" && !inBooks ? <Button variant="ghost" onClick={() => { setReason(""); open("void"); }}>Void the invoice</Button> : null}
+        {canWrite && d.lifecycle === "open" && !inBooks && !mayBeInXero ? <Button variant="ghost" onClick={() => { setReason(""); open("void"); }}>Void the invoice</Button> : null}
       </div>
       {pdfError ? <div className="mt-2"><ErrorNote>{pdfError}</ErrorNote></div> : null}
 
@@ -162,6 +162,7 @@ export function InvoiceDetail() {
   const [error, setError] = useState<string | null>(null);
   const [action, setAction] = useState<Action>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [mayBeInXero, setMayBeInXero] = useState(false); // being sent, or perhaps there already (M14)
   const [f, setF] = useState<Record<string, string>>({});
   const nav = useNavigate();
   const [drafting, setDrafting] = useState(false);
@@ -250,10 +251,10 @@ export function InvoiceDetail() {
         </p>
       ) : null}
       {d.source === "created" ? (
-        <CreatedInvoice d={d} canWrite={canWrite} action={action} open={open} onCancel={() => setAction(null)} reload={load} onNotice={setNotice}
+        <CreatedInvoice d={d} mayBeInXero={mayBeInXero} canWrite={canWrite} action={action} open={open} onCancel={() => setAction(null)} reload={load} onNotice={setNotice}
           onDiscarded={() => nav("/invoices")} />
       ) : null}
-      {d.source === "created" && d.lifecycle !== "draft" ? <SendToXero invoiceId={d.id} number={d.invoice_number} lifecycle={d.lifecycle} linked={Boolean(d.external_provider)} onChanged={() => void load()} /> : null}
+      {d.source === "created" && d.lifecycle !== "draft" ? <SendToXero invoiceId={d.id} number={d.invoice_number} lifecycle={d.lifecycle} linked={Boolean(d.external_provider)} onChanged={() => void load()} onMayBeInXero={setMayBeInXero} /> : null}
 
       <div className="grid gap-2.5 lg:grid-cols-2">
         <Panel>

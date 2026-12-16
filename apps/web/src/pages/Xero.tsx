@@ -4,9 +4,9 @@
  *   - the connection: GET /accounting/connection, POST /accounting/connect and /connection/confirm, DELETE /connection;
  *   - pulling from the books: POST /accounting/sync. One sync brings in invoices, clients and payments together (credit
  *     notes count through the amount due); there's no sync of one kind on its own, so the page doesn't offer one;
- *   - pushing to the books (M12, D79): approved payments only, in XeroPushPanel; while the server switch is off (the
- *     default) that group says nothing is pushed and has no buttons;
- *   - sending invoices made in NoChase (M14, D82): XeroInvoicePanel, its own switch; hidden while the server switch is off;
+ *   - pushing to the books, in one section (PushToXero): invoices made in NoChase (M14, D82) and approved payments (M12,
+ *     D79), each with its own switch, settings and approval, and one history; while the server switch is off (the
+ *     default) it says nothing is pushed and has no buttons;
  *   - sync activity: the last syncs the API returns (5), with what each changed and what couldn't come in.
  * Xero stays the system of record; NoChase follows its amounts and keeps its own items (holds, promises, reminders).
  */
@@ -15,8 +15,7 @@ import { Link } from "react-router-dom";
 import { ArrowDownToLine, CalendarClock, CircleCheck, CreditCard, FileText, History, Lock, PlugZap, ReceiptText, RefreshCw, TriangleAlert, Users } from "lucide-react";
 import { Button, EmptyState, ErrorNote, ErrorState, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
 import { changesIn, NAMES, plural, runSummary, useBooks, when, type Run } from "../components/Accounting";
-import { ImportedPanel, XeroPushPanel } from "../components/XeroPush";
-import { XeroInvoicePanel } from "../components/XeroInvoicePush";
+import { ImportedPanel, PushToXero } from "../components/XeroPush";
 import { cn } from "../lib/cn";
 
 const RESULT: Record<Run["status"], { label: string; tone: "ok" | "warn" | "neutral" | "accent" }> = {
@@ -68,7 +67,7 @@ export function XeroPage() {
             <div className="min-w-0">
               <h2 className="text-[17px] font-semibold tracking-tight text-ink">{name}</h2>
               <p className="max-w-2xl text-[12.5px] text-muted">{connected && info.push?.available && info.push.status === "connected" && (info.push.enabled || info.push.invoices_enabled)
-                ? `Reads your books. Pushes only ${[info.push.enabled ? "payments" : "", info.push.invoices_enabled ? "draft invoices" : ""].filter(Boolean).join(" and ")} an Admin approves; never anything else.` : "Read only. NoChase never changes your books."}</p>
+                ? `Reads your books. Pushes only ${[info.push.invoices_enabled ? "draft invoices" : "", info.push.enabled ? "payments" : ""].filter(Boolean).join(" and ")} an Admin approves; never anything else.` : "Read only. NoChase never changes your books."}</p>
             </div>
           </div>
           {!setUp ? <Pill>Not set up yet</Pill> : connected ? <Pill tone="ok">Connected</Pill> : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>
@@ -128,28 +127,25 @@ export function XeroPage() {
         </ul>
       ) : null}
 
-      {/* ---- pull and push ---- */}
-      <div className="grid gap-2.5 lg:grid-cols-2">
-        <Panel>
-          <Direction icon={<ArrowDownToLine size={15} />} title={`Pull from ${name}`} flow={`${name} → NoChase`} tone="ok" />
-          <p className="mb-3 text-[12.5px] text-muted">Every morning and on Sync now. {name} wins for amounts, dates and clients.</p>
-          <ul className="flex flex-col gap-2">
-            <Operation icon={<FileText size={16} />} title="Invoices" text="Added and updated. Invoices made in NoChase are never overwritten."
-              last={lastOk ? `${lastOk.invoices_added} new · ${lastOk.invoices_updated} updated · ${lastOk.invoices_voided} voided` : null} />
-            <Operation icon={<Users size={16} />} title="Contacts" text="Matched or added. Details you entered stay."
-              last={lastOk ? `${plural(lastOk.customers_added, "new client")}` : null} />
-            <Operation icon={<CreditCard size={16} />} title="Payments" text="Update balances. Paid invoices stop their reminders."
-              last={lastOk ? `${plural(lastOk.payments_recorded, "payment")} recorded` : null} />
-            <Operation icon={<ReceiptText size={16} />} title="Credit notes" text="Lower the amount due."
-              last={lastOk ? "Counted with the payments" : null} />
-          </ul>
-          {canSyncHere ? <div className="mt-3 flex flex-wrap items-center gap-2">{syncButton(`Sync all from ${name}`)}</div> : null}
-        </Panel>
+      {/* ---- pull ---- */}
+      <Panel>
+        <Direction icon={<ArrowDownToLine size={15} />} title={`Pull from ${name}`} flow={`${name} → NoChase`} tone="ok" />
+        <p className="mb-3 text-[12.5px] text-muted">Every morning and on Sync now. {name} wins for amounts, dates and clients.</p>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          <Operation icon={<FileText size={16} />} title="Invoices" text="Added and updated. Invoices made in NoChase are never overwritten."
+            last={lastOk ? `${lastOk.invoices_added} new · ${lastOk.invoices_updated} updated · ${lastOk.invoices_voided} voided` : null} />
+          <Operation icon={<Users size={16} />} title="Contacts" text="Matched or added. Details you entered stay."
+            last={lastOk ? `${plural(lastOk.customers_added, "new client")}` : null} />
+          <Operation icon={<CreditCard size={16} />} title="Payments" text="Update balances. Paid invoices stop their reminders."
+            last={lastOk ? `${plural(lastOk.payments_recorded, "payment")} recorded` : null} />
+          <Operation icon={<ReceiptText size={16} />} title="Credit notes" text="Lower the amount due."
+            last={lastOk ? "Counted with the payments" : null} />
+        </ul>
+        {canSyncHere ? <div className="mt-3 flex flex-wrap items-center gap-2">{syncButton(`Sync all from ${name}`)}</div> : null}
+      </Panel>
 
-        <XeroPushPanel push={c?.provider === "xero" || !c ? info.push : undefined} connected={connected && c?.provider === "xero"} onChanged={() => void b.load()} />
-      </div>
-
-      {connected && c?.provider === "xero" && info.push?.available ? <XeroInvoicePanel connected /> : null}
+      {/* ---- push: invoices and payments ---- */}
+      <PushToXero push={c?.provider === "xero" || !c ? info.push : undefined} connected={connected && c?.provider === "xero"} onChanged={() => void b.load()} />
 
       {/* ---- needs attention ---- */}
       {connected || problems.length ? (
