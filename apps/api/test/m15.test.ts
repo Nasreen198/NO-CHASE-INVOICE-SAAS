@@ -11,6 +11,7 @@ import { FakeEmail, type EmailConfig } from "../src/email.js";
 import { FakeWhatsApp, MetaCloudWhatsApp, type WhatsAppConfig } from "../src/whatsapp.js";
 import { FakeBooks } from "../src/accounting.js";
 import { makeAccountingSyncJob } from "../src/accounting-sync.js";
+import { PDFDocument } from "pdf-lib";
 import { invoicePdf, pdfFileName, pdfSafe, type PdfInvoice } from "../src/invoice-pdf.js";
 import { createUser, localStack, ownerPool } from "./local.js";
 
@@ -91,12 +92,18 @@ describe("M15-T01: the PDF made on the server", () => {
     const odd = await invoicePdf({ ...base, customer: { ...base.customer, name: "株式会社 Ünïcode ₹" }, notes: "x".repeat(3000) });
     expect(odd.length).toBeGreaterThan(1000);
   });
+  it("V15-06: very long notes and addresses carry on over the next pages instead of running off the page", async () => {
+    const pages = async (b: Uint8Array) => (await PDFDocument.load(b)).getPageCount();
+    const b = await invoicePdf({ ...base, notes: Array.from({ length: 200 }, (_, k) => `note ${k}`).join("\n"),
+      business: { ...base.business, address: "A very long street name ".repeat(20) } });
+    expect(await pages(b)).toBeGreaterThan(3);
+  });
   it("many lines run onto more pages", async () => {
     const one = await invoicePdf(base);
     const many = await invoicePdf({ ...base, lines: Array.from({ length: 80 }, (_, k) => ({ ...base.lines[0]!, description: `Line ${k} ${"long words ".repeat(12)}` })) });
-    const pages = (b: Uint8Array) => (Buffer.from(b).toString("latin1").match(/\/Type \/Page\b/g) ?? []).length;
-    expect(pages(one)).toBe(1);
-    expect(pages(many)).toBeGreaterThan(2);
+    const pages = async (b: Uint8Array) => (await PDFDocument.load(b)).getPageCount();
+    expect(await pages(one)).toBe(1);
+    expect(await pages(many)).toBeGreaterThan(2);
   });
   it("GET /invoices/:id/pdf: the business's own invoice only", async () => {
     const id = await makeInvoice("Pdfco");
@@ -158,8 +165,12 @@ describe("M15-T02: send an invoice by email, with the PDF", () => {
     expect(again.json().code).toBe("already_sent");
     expect((await send(id, "f".repeat(32), "email", { send_again: true })).json().code).toBe("content_changed");
     expect(fakeEmail.sent.length).toBe(n);
-    const ok = await send(id, p.content_hash, "email", { send_again: true });
+    expect((await send(id, p.content_hash, "email", { send_again: true })).json().code).toBe("already_sent"); // which send is "again"?
+    const ok = await send(id, p.content_hash, "email", { send_again: true, last_send_id: p.sent_before[0].id });
     expect(ok.json().status, ok.body).toBe("sent");
+    expect(fakeEmail.sent.length).toBe(n + 1);
+    // V15-07: the same "again" request repeated after it went is refused
+    expect((await send(id, p.content_hash, "email", { send_again: true, last_send_id: p.sent_before[0].id })).json().code).toBe("already_sent");
     expect(fakeEmail.sent.length).toBe(n + 1);
     // a payment changes the content: the old preview is refused
     const pay = await call(member, "POST", `/invoices/${id}/payments`, { amount: "1000.00", currency: "INR", paid_on: today, kind: "payment" });
@@ -193,6 +204,17 @@ describe("M15-T02: send an invoice by email, with the PDF", () => {
     const c = (await owner.query("select ct.id from invoices i join contacts ct on ct.customer_id = i.customer_id and ct.is_billing where i.id = $1", [out])).rows[0].id;
     expect((await call(member, "PATCH", `/contacts/${c}`, { opted_out: true, reason: "Asked to stop" })).statusCode).toBe(200);
     expect((await preview(out)).problem.code).toBe("opted_out");
+  });
+
+  it("V15-01: a send stuck part-way is cleared after 10 minutes by anyone on the team, not only by the person who started it", async () => {
+    const id4 = await makeInvoice("Stuckco");
+    cfg.allowlist.push(await emailOf(id4));
+    const p = await preview(id4);
+    await owner.query(`insert into invoice_sends (business_id, invoice_id, channel, provider, recipient, subject, body, content_hash, idempotency_key, result, sent_by, created_at)
+                       values ($1, $2, 'email', 'fake', $3, 's', 'b', $4, $5, 'pending', $6, now() - interval '11 minutes')`, [biz, id4, p.to, p.content_hash, `stuck-${tag}`, admin.id]);
+    const r = await send(id4, p.content_hash, "email", {}, member);
+    expect(r.json().code).toBe("already_sent"); // it may have arrived: now "unknown", so a second yes is needed
+    expect((await sends(id4)).map((x) => x.result)).toEqual(["unknown"]);
   });
 
   it("invoice sends count towards the one daily limit", async () => {
@@ -244,6 +266,10 @@ describe("M15-T03: the invoice PDF on WhatsApp", () => {
     expect(m).toMatchObject({ kind: "template", to: phone, name: "invoice_ready", headerDocument: { filename: p.attachment } });
     expect(m.bodyParams).toHaveLength(5);
     expect(m.bodyParams[0]).toBe("Asha Rao");
+    expect(p.whatsapp_template).toBe(true);
+    // V15-02: the preview showed the template's own words, which is what the client gets
+    expect(p.body).toBe(m.bodyParams.reduce((t: string, x: string, i: number) => t.replace(`{{${i + 1}}}`, x),
+      "Hello {{1}}, {{2}} has sent you invoice {{3}} for {{4}}, due on {{5}}. The PDF is attached. If you have a question, reply here. Thank you."));
     expect(new MetaCloudWhatsApp("t", "123456").payloadFor(m).template).toMatchObject({ components: [{ type: "header" }, { type: "body" }] });
     wa.invoiceTemplate = null;
   });

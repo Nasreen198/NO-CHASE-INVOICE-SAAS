@@ -166,7 +166,7 @@ describe("simulated and real never mix", () => {
 describe("the daily limit for real messages is unchanged", () => {
   it("a simulated send is not counted, and a real one is still stopped at the limit", async () => {
     const src = (await h.owner.query("select prosrc from pg_proc where proname = 'messages_sent_today'")).rows[0].prosrc as string;
-    expect(src.match(/provider <> 'simulation'/g)).toHaveLength(2); // reminders and replies; other test runs send too, so the number itself can't be compared
+    expect(src.match(/provider <> 'simulation'/g)).toHaveLength(3); // reminders, replies and invoice sends (M15); other test runs send too, so the number itself can't be compared
     await h.enroll("Mlimit");
     const id = await h.draftFor("Mlimit");
     await h.approve(id);

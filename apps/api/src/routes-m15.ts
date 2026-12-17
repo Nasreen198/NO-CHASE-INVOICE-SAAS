@@ -71,12 +71,13 @@ export function registerM15(app: FastifyInstance, h: M15Helpers) {
     const hash = typeof body.content_hash === "string" && /^[0-9a-f]{32}$/.test(body.content_hash) ? body.content_hash : null;
     if (!hash) throw bad("Open the preview first: the content to send is missing.", "content_hash");
     const again = body.send_again === true;
+    const lastSendId = typeof body.last_send_id === "string" && UUID.test(body.last_send_id) ? body.last_send_id : null;
     let actor = "";
     const plan = await asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member"]);
       const id = idParam(req);
       actor = user.id;
-      const p = await prepareInvoiceSend(tx, mm.businessId, user.id, id, channel, hash, again, email, wa);
+      const p = await prepareInvoiceSend(tx, mm.businessId, user.id, id, channel, hash, again, lastSendId, email, wa);
       if (!p) await notFoundLogged(tx, "invoice_business", id, mm.businessId, user.id);
       return p!;
     });

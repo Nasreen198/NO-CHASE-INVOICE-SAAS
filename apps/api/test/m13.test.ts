@@ -225,7 +225,7 @@ describe("1. the WhatsApp reminder: what the client receives", () => {
     const { message } = await sendReminder("Watime");
     expect(message).toMatchObject({ kind: "list", buttonLabel: "Reply options" });
     expect((message as J).rows.map((r: J) => r.title)).toEqual(["I will pay", "Need more time", "I have a query", "More options"]);
-    expect((message as J).body).toContain("Invoice WATIME-1");
+    expect((message as J).body).toContain("invoice WATIME-1"); // M15 wording
   });
 
   it("a WhatsApp reminder's wording is fixed: it can't be edited or AI-reworded", async () => {

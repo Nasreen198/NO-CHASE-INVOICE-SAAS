@@ -134,7 +134,7 @@ export async function invoicePdf(d: PdfInvoice): Promise<Uint8Array> {
   const left = [...(d.business.address ? d.business.address.split(/\r?\n/) : []), ...(d.business.tax_number ? [`Tax number ${d.business.tax_number}`] : []),
     ...(d.business.email ? [d.business.email] : []), ...(d.business.phone ? [d.business.phone] : [])];
   page.drawRectangle({ x: A4[0] - M - 48, y: y - 10, width: 48, height: 4, color: GOLD });
-  for (const l of left) { text(l, M, 10, font, MUTED); y -= 13; }
+  for (const l of left.flatMap((t) => wrap(t, font, 10, W * 0.55))) { need(13); text(l, M, 10, font, MUTED); y -= 13; }
   y -= 10;
   page.drawLine({ start: { x: M, y }, end: { x: A4[0] - M, y }, thickness: 1, color: LINE });
   y -= 18;
@@ -145,7 +145,7 @@ export async function invoicePdf(d: PdfInvoice): Promise<Uint8Array> {
   text(d.customer.name, M, 11, bold); y -= 13;
   const who = [d.customer.contact_name, d.customer.contact_email].filter(Boolean).join(" · ");
   if (who) { text(who, M, 10, font, MUTED); y -= 13; }
-  for (const l of d.customer.address?.split(/\r?\n/) ?? []) { text(l, M, 10, font, MUTED); y -= 13; }
+  for (const l of d.customer.address ? wrap(d.customer.address, font, 10, W * 0.5) : []) { need(13); text(l, M, 10, font, MUTED); y -= 13; }
   const leftEnd = y;
   y = top;
   const dates: Array<[string, string, boolean]> = [["Issue date", day(d.issue_date), false], ["Due date", day(d.due_date), true],
@@ -190,12 +190,16 @@ export async function invoicePdf(d: PdfInvoice): Promise<Uint8Array> {
 
   // ---- notes, payment line, footer
   if (d.notes) {
+    // line by line, so long notes carry on over the next pages (V15-06); the tinted box follows each page's part
     const n = wrap(d.notes, font, 10, W - 20);
-    need(n.length * 13 + 30);
+    need(40);
     y -= 8;
-    page.drawRectangle({ x: M, y: y - n.length * 13 - 8, width: W, height: n.length * 13 + 26, color: NOTE });
     text("Notes", M + 10, 9, font, MUTED); y -= 14;
-    for (const t of n) { text(t, M + 10, 10); y -= 13; }
+    for (const t of n) {
+      if (y - 13 < M + 20) newPage();
+      page.drawRectangle({ x: M, y: y - 4, width: W, height: 14, color: NOTE });
+      text(t, M + 10, 10); y -= 13;
+    }
     y -= 10;
   }
   need(40);

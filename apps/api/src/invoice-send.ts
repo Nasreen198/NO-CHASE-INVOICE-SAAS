@@ -16,7 +16,7 @@ import type { Tx } from "./db.js";
 import { ApiError, conflict } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import type { EmailConfig, OutgoingEmail, SendResult } from "./email.js";
-import { amountWithCode, formatDate } from "./templates.js";
+import { amountWithCode, formatDate, WHATSAPP_INVOICE_TEMPLATE_BODY } from "./templates.js";
 import { canHearReplies, SIMULATED_WHATSAPP, type OutgoingWhatsApp, type WhatsAppConfig } from "./whatsapp.js";
 import { showOnSimulatedPhone, STALE_PENDING_MINUTES } from "./sending.js";
 import { invoicePdf, loadPdfInvoice, pdfFileName, toBase64, type PdfInvoice } from "./invoice-pdf.js";
@@ -59,7 +59,12 @@ async function facts(tx: Tx, businessId: string, invoiceId: string, lock: boolea
 }
 
 /** The words that go out. Email: subject and text. WhatsApp: the caption under the PDF. */
-export function invoiceMessage(f: Facts, channel: SendChannel): { to: string | null; subject: string | null; body: string } {
+/** WhatsApp outside the 24-hour window: the approved template's own words (V15-02: the preview shows what really goes). */
+export const templateParams = (f: Facts) => [f.contactName?.trim() || f.customerName, f.businessName, f.number, f.amount, f.due ?? ""].map((t) => t.replace(/\s+/g, " ").trim());
+const fillTemplate = (f: Facts) => templateParams(f).reduce((t, p, i) => t.replace(`{{${i + 1}}}`, () => p), WHATSAPP_INVOICE_TEMPLATE_BODY);
+
+export function invoiceMessage(f: Facts, channel: SendChannel, mode: WaMode = "document"): { to: string | null; subject: string | null; body: string } {
+  if (channel === "whatsapp" && mode === "template") return { to: f.phone, subject: null, body: fillTemplate(f) };
   const hello = `Hello ${f.contactName?.trim() || f.customerName},`;
   const what = `invoice ${f.number} for ${f.amount}${f.paid ? " (paid, thank you)" : f.due ? `, due on ${f.due}` : ""}`;
   if (channel === "whatsapp") {
@@ -71,11 +76,19 @@ export function invoiceMessage(f: Facts, channel: SendChannel): { to: string | n
   };
 }
 
-const hashOf = (channel: SendChannel, to: string | null, subject: string | null, body: string, f: Facts) =>
-  createHash("sha256").update(JSON.stringify([channel, to, subject, body, f.number, f.lifecycle, f.amount, f.balance])).digest("hex").slice(0, 32);
+type WaMode = "document" | "template";
+const hashOf = (channel: SendChannel, to: string | null, subject: string | null, body: string, f: Facts, mode: WaMode) =>
+  createHash("sha256").update(JSON.stringify([channel, mode, to, subject, body, f.number, f.lifecycle, f.amount, f.balance])).digest("hex").slice(0, 32);
+
+/** WhatsApp: the PDF as a message inside the 24-hour window (or on the simulator), else the approved template. Email: "document". */
+async function modeFor(tx: Tx, businessId: string, f: Facts, channel: SendChannel, wa: WhatsAppConfig): Promise<WaMode> {
+  if (channel === "email" || f.sim || !f.phone) return "document";
+  const { rows } = await tx.query<{ o: boolean }>("select private.whatsapp_window_open($1, $2) as o", [businessId, f.phone]);
+  return rows[0]!.o || !wa.invoiceTemplate ? "document" : "template";
+}
 
 /** Why it can't go now (the first that applies), and whether it can be fixed in NoChase. null = it can go. */
-async function problem(tx: Tx, businessId: string, f: Facts, channel: SendChannel, to: string | null, emailCfg: EmailConfig, wa: WhatsAppConfig):
+async function problem(tx: Tx, businessId: string, f: Facts, channel: SendChannel, to: string | null, emailCfg: EmailConfig, wa: WhatsAppConfig, mode: WaMode):
   Promise<{ code: string; message: string; wait?: boolean } | null> {
   if (f.source !== "created") return { code: "not_created_here", message: "Only invoices made in NoChase can be sent from here. This one comes from your books: send it from there." };
   if (f.lifecycle === "draft") return { code: "draft", message: "Issue the invoice first. A draft is never sent." };
@@ -98,6 +111,9 @@ async function problem(tx: Tx, businessId: string, f: Facts, channel: SendChanne
   if (!f.sendingEnabled) return { code: "sending_off", message: "Sending is switched off (Settings). Switch it on, then send.", wait: true };
   if (!wa.provider?.upload) return { code: "not_set_up", message: "WhatsApp sending is not set up yet.", wait: true };
   if (!canHearReplies(wa)) return { code: "not_set_up", message: "WhatsApp is not fully set up: a client's STOP could not be received, so nothing is sent.", wait: true };
+  if (mode === "template" && (f.paid || !f.due)) {
+    return { code: "template_not_suitable", wait: true, message: "Outside the 24-hour window only the approved template can go, and it asks for payment by a due date, which doesn't fit this invoice. Send it by email." };
+  }
   const { rows } = await tx.query<{ o: boolean }>("select private.whatsapp_window_open($1, $2) as o", [businessId, to]);
   if (!rows[0]!.o && !wa.invoiceTemplate) {
     return { code: "window_closed", wait: true, message: wa.provider.name === "kapso"
@@ -107,10 +123,10 @@ async function problem(tx: Tx, businessId: string, f: Facts, channel: SendChanne
   return null;
 }
 
-interface Sent { at: string; channel: SendChannel; result: string; recipient: string; by_email: string | null }
+interface Sent { id: string; at: string; channel: SendChannel; result: string; recipient: string }
 async function history(tx: Tx, businessId: string, invoiceId: string): Promise<Sent[]> {
   const { rows } = await tx.query<Sent>(
-    `select s.created_at::text as at, s.channel::text as channel, s.result, s.recipient, null::text as by_email
+    `select s.id, s.created_at::text as at, s.channel::text as channel, s.result, s.recipient
        from public.invoice_sends s where s.business_id = $1 and s.invoice_id = $2 order by s.created_at desc limit 10`, [businessId, invoiceId]);
   return rows;
 }
@@ -119,10 +135,12 @@ async function history(tx: Tx, businessId: string, invoiceId: string): Promise<S
 export async function previewInvoiceSend(tx: Tx, businessId: string, invoiceId: string, channel: SendChannel, emailCfg: EmailConfig, wa: WhatsAppConfig) {
   const f = await facts(tx, businessId, invoiceId, false);
   if (!f) return null;
-  const msg = invoiceMessage(f, channel);
-  const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa);
+  const mode = await modeFor(tx, businessId, f, channel, wa);
+  const msg = invoiceMessage(f, channel, mode);
+  const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa, mode);
   return {
-    channel, to: msg.to, subject: msg.subject, body: msg.body, attachment: pdfFileName(f.number), content_hash: hashOf(channel, msg.to, msg.subject, msg.body, f),
+    channel, to: msg.to, subject: msg.subject, body: msg.body, attachment: pdfFileName(f.number), content_hash: hashOf(channel, msg.to, msg.subject, msg.body, f, mode),
+    whatsapp_template: mode === "template" || undefined,
     simulated: channel === "whatsapp" && f.sim, can_send: !p, problem: p ? { code: p.code, message: p.message } : null, sent_before: await history(tx, businessId, invoiceId),
   };
 }
@@ -133,14 +151,15 @@ export type InvoiceSendPlan =
 
 /** Phase 1: every check again, for exactly the confirmed content; then the "pending" row. */
 export async function prepareInvoiceSend(tx: Tx, businessId: string, actor: string, invoiceId: string, channel: SendChannel, confirmedHash: string,
-  sendAgain: boolean, emailCfg: EmailConfig, wa: WhatsAppConfig): Promise<InvoiceSendPlan | null> {
+  sendAgain: boolean, lastSendId: string | null, emailCfg: EmailConfig, wa: WhatsAppConfig): Promise<InvoiceSendPlan | null> {
   const f = await facts(tx, businessId, invoiceId, true); // one send of this invoice at a time
   if (!f) return null;
-  const msg = invoiceMessage(f, channel);
-  if (hashOf(channel, msg.to, msg.subject, msg.body, f) !== confirmedHash) {
+  const mode = await modeFor(tx, businessId, f, channel, wa);
+  const msg = invoiceMessage(f, channel, mode);
+  if (hashOf(channel, msg.to, msg.subject, msg.body, f, mode) !== confirmedHash) {
     throw conflict("content_changed", "The invoice or the contact changed since you opened the preview. Check it again, then send.");
   }
-  const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa);
+  const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa, mode);
   if (p) throw new ApiError(p.wait ? 409 : 422, p.code, p.message);
   // a send that stopped part-way counts as "unknown": it may have arrived
   await tx.query(`update public.invoice_sends set result = 'unknown', completed_at = now(), error = 'Stopped before the answer was recorded'
@@ -156,13 +175,20 @@ export async function prepareInvoiceSend(tx: Tx, businessId: string, actor: stri
       ? "An earlier send may have arrived (no clear answer). Check the inbox or phone first; to send it anyway, confirm sending again."
       : "This invoice was already sent this way. To send it again, confirm sending again.");
   }
+  if (sendAgain) {
+    // V15-07: "again" means again after the send the person saw; a repeated request after a new send is refused
+    const { rows: last } = await tx.query<{ id: string }>(
+      `select id from public.invoice_sends where business_id = $1 and invoice_id = $2 and channel = $3::public.channel and result in ('sent', 'unknown')
+        order by created_at desc limit 1`, [businessId, invoiceId, channel]);
+    if (last[0] && last[0].id !== lastSendId) throw conflict("already_sent", "It was sent again meanwhile. Check the list of sends before sending once more.");
+  }
   const sim = channel === "whatsapp" && f.sim;
   if (!sim) {
     await tx.query("select pg_advisory_xact_lock(hashtext('nochase_email_daily_limit'))");
     const { rows: q } = await tx.query<{ n: number }>("select private.messages_sent_today() as n");
     if (q[0]!.n >= emailCfg.dailyLimit) throw conflict("daily_limit", "Today's sending limit (email and WhatsApp together) is reached. Nothing was sent: try again tomorrow.");
   }
-  const hash = hashOf(channel, msg.to, msg.subject, msg.body, f);
+  const hash = hashOf(channel, msg.to, msg.subject, msg.body, f, mode);
   const attempt = before.reduce((a, b) => a + b.n, 0) + 1;
   const key = `invoice:${invoiceId}:${hash}:${attempt}${sim ? ":simulation" : ""}`;
   const provider = sim ? SIMULATED_WHATSAPP.name : channel === "email" ? emailCfg.provider!.name : wa.provider!.name;
@@ -177,11 +203,7 @@ export async function prepareInvoiceSend(tx: Tx, businessId: string, actor: stri
   if (channel === "email") {
     return { ...base, email: { fromName: f.businessName, replyTo: f.replyTo, to: msg.to!, subject: msg.subject!, text: msg.body, idempotencyKey: key } };
   }
-  let open = sim;
-  if (!sim) { const { rows } = await tx.query<{ o: boolean }>("select private.whatsapp_window_open($1, $2) as o", [businessId, msg.to]); open = rows[0]!.o; }
-  const v = { client: f.contactName?.trim() || f.customerName, number: f.number };
-  return { ...base, caption: msg.body, useTemplate: !open,
-    templateParams: [v.client, f.businessName, v.number, f.amount, f.due ?? "receipt"].map((t) => t.replace(/\s+/g, " ").trim()) };
+  return { ...base, caption: msg.body, useTemplate: mode === "template", templateParams: templateParams(f) };
 }
 
 /** Phase 2: makes the PDF and calls the provider. Nothing is written here. */

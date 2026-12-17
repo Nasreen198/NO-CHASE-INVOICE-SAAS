@@ -8,7 +8,7 @@ type Channel = "email" | "whatsapp";
 interface Preview {
   channel: Channel; to: string | null; subject: string | null; body: string; attachment: string; content_hash: string; simulated: boolean;
   can_send: boolean; problem: { code: string; message: string } | null;
-  sent_before: Array<{ at: string; channel: Channel; result: string; recipient: string }>;
+  sent_before: Array<{ id: string; at: string; channel: Channel; result: string; recipient: string }>;
 }
 const RESULT: Record<string, [string, "ok" | "warn" | "neutral"]> = {
   sent: ["Sent", "ok"], failed: ["Not sent", "warn"], unknown: ["Not sure it arrived", "warn"], pending: ["Sending…", "neutral"],
@@ -49,7 +49,7 @@ export function SendInvoice({ invoiceId, onSent }: { invoiceId: string; onSent: 
     if (!p || !channel) return;
     setBusy(true); setError(null);
     try {
-      const r = await api<{ status: string; message: string }>(`/invoices/${invoiceId}/send`, { method: "POST", body: { channel, content_hash: p.content_hash, send_again: again } });
+      const r = await api<{ status: string; message: string }>(`/invoices/${invoiceId}/send`, { method: "POST", body: { channel, content_hash: p.content_hash, send_again: again, last_send_id: again ? sentBefore[0]?.id : undefined } });
       setDone({ ok: r.status === "sent", text: r.message });
       setChannel(null); setP(null);
       onSent();
