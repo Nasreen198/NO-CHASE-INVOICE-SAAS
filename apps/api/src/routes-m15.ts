@@ -10,7 +10,7 @@ import { ApiError } from "./errors.js";
 import type { EmailConfig } from "./email.js";
 import { NO_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
 import { notFoundLogged } from "./routes-m2.js";
-import { completeInvoiceSend, deliverInvoice, prepareInvoiceSend, previewInvoiceSend, type SendChannel } from "./invoice-send.js";
+import { completeInvoiceSend, deliverInvoice, markStalePending, prepareInvoiceSend, previewInvoiceSend, type SendChannel } from "./invoice-send.js";
 import { Buffer } from "node:buffer"; // not a global on the Supabase runtime (M13-42)
 import { invoicePdf, loadPdfInvoice, pdfFileName } from "./invoice-pdf.js";
 
@@ -35,7 +35,7 @@ function channelOf(v: unknown): SendChannel {
   throw bad("Channel must be email or whatsapp.", "channel");
 }
 // sending is slow and outward-facing: a few a minute per person is plenty
-const SEND_LIMIT = { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } };
+const SEND_LIMIT = { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } };
 const PDF_LIMIT = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } };
 
 export function registerM15(app: FastifyInstance, h: M15Helpers) {
@@ -73,6 +73,7 @@ export function registerM15(app: FastifyInstance, h: M15Helpers) {
     const again = body.send_again === true;
     const lastSendId = typeof body.last_send_id === "string" && UUID.test(body.last_send_id) ? body.last_send_id : null;
     let actor = "";
+    await asUser(req, async (tx, _user, m) => markStalePending(tx, requireRole(m, ["admin", "member"]).businessId, idParam(req)));
     const plan = await asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member"]);
       const id = idParam(req);

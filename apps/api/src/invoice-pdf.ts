@@ -81,7 +81,7 @@ const rateText = (r: string) => (r.includes(".") ? r.replace(/0+$/, "").replace(
 /** Breaks text into lines that fit `width` (words longer than a line are cut). */
 function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const out: string[] = [];
-  for (const para of pdfSafe(text).split(/\r?\n/)) {
+  for (const para of text.split(/\r?\n/).map(pdfSafe)) { // split first: the cleaner turns line breaks into "?"
     let line = "";
     for (const word of para.split(" ")) {
       let w = word;

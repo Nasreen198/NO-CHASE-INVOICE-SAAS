@@ -25,7 +25,7 @@ const RESULT: Record<Run["status"], { label: string; tone: "ok" | "warn" | "neut
   running: { label: "Running", tone: "neutral" },
 };
 const KIND: Record<string, string> = { invoice: "Invoice", client: "Client", payment: "Payment", sync: "Sync" };
-const how = (r: Run) => (r.trigger === "daily" ? "Daily sync" : r.trigger === "auto" ? "Automatic sync (every 15 minutes)" : "Sync now");
+const how = (r: Run) => (r.trigger === "daily" ? "Daily sync" : r.trigger === "auto" ? "Automatic sync (every hour)" : "Sync now");
 
 export function XeroPage() {
   const b = useBooks({ handleReturn: true });
@@ -84,7 +84,7 @@ export function XeroPage() {
           <Fact label="Organisation">{connected ? <b className="break-words">{c?.org_name ?? "Name not shown"}</b> : "—"}</Fact>
           <Fact label="Connected since">{connected ? when(c?.connected_at ?? null) : "—"}</Fact>
           <Fact label="Last sync">{runs[0] ? <>{when(runs[0].started_at)} <span className="text-muted">· {how(runs[0])}</span></> : "Not synced yet"}</Fact>
-          <Fact label="Automatic sync"><span className="inline-flex items-center gap-1.5"><CalendarClock size={14} aria-hidden className="text-dim" />Every 15 minutes, and every morning before the daily check</span></Fact>
+          <Fact label="Automatic sync"><span className="inline-flex items-center gap-1.5"><CalendarClock size={14} aria-hidden className="text-dim" />Every hour, and every morning before the daily check</span></Fact>
         </dl>
 
         {setUp ? (
@@ -144,7 +144,7 @@ export function XeroPage() {
       {/* ---- pull ---- */}
       <Panel>
         <Direction icon={<ArrowDownToLine size={15} />} title={`Pull from ${name}`} flow={`${name} → NoChase`} tone="ok" />
-        <p className="mb-3 text-[12.5px] text-muted">Every 15 minutes, every morning and on Sync now. {name} wins for amounts, dates and clients.</p>
+        <p className="mb-3 text-[12.5px] text-muted">Every hour, every morning and on Sync now. {name} wins for amounts, dates and clients.</p>
         <ul className="grid gap-2 sm:grid-cols-2">
           <Operation icon={<FileText size={16} />} title="Invoices" text="Added and updated. Invoices made in NoChase are never overwritten."
             last={lastOk ? `${lastOk.invoices_added} new · ${lastOk.invoices_updated} updated · ${lastOk.invoices_voided} voided` : null} />

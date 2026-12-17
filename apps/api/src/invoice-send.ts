@@ -149,6 +149,16 @@ export type InvoiceSendPlan =
   | { kind: "send"; sendId: string; channel: SendChannel; to: string; pdf: PdfInvoice; simulated: boolean; customerId: string; businessId: string;
       email?: OutgoingEmail; caption?: string; useTemplate?: boolean; templateParams?: string[] };
 
+/**
+ * A send that stopped part-way (no outcome after 10 minutes) counts as "unknown": it may have arrived. Run in its OWN
+ * transaction before phase 1, so a refusal in phase 1 can't undo it (V15-01).
+ */
+export async function markStalePending(tx: Tx, businessId: string, invoiceId: string) {
+  await tx.query(`update public.invoice_sends set result = 'unknown', completed_at = now(), error = 'Stopped before the answer was recorded'
+                   where business_id = $1 and invoice_id = $2 and result = 'pending' and created_at < now() - make_interval(mins => $3)`,
+    [businessId, invoiceId, STALE_PENDING_MINUTES]);
+}
+
 /** Phase 1: every check again, for exactly the confirmed content; then the "pending" row. */
 export async function prepareInvoiceSend(tx: Tx, businessId: string, actor: string, invoiceId: string, channel: SendChannel, confirmedHash: string,
   sendAgain: boolean, lastSendId: string | null, emailCfg: EmailConfig, wa: WhatsAppConfig): Promise<InvoiceSendPlan | null> {
@@ -161,10 +171,6 @@ export async function prepareInvoiceSend(tx: Tx, businessId: string, actor: stri
   }
   const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa, mode);
   if (p) throw new ApiError(p.wait ? 409 : 422, p.code, p.message);
-  // a send that stopped part-way counts as "unknown": it may have arrived
-  await tx.query(`update public.invoice_sends set result = 'unknown', completed_at = now(), error = 'Stopped before the answer was recorded'
-                   where business_id = $1 and invoice_id = $2 and result = 'pending' and created_at < now() - make_interval(mins => $3)`,
-    [businessId, invoiceId, STALE_PENDING_MINUTES]);
   const { rows: before } = await tx.query<{ result: string; n: number }>(
     `select result, count(*)::int as n from public.invoice_sends where business_id = $1 and invoice_id = $2 and channel = $3::public.channel group by result`,
     [businessId, invoiceId, channel]);

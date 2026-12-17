@@ -41,3 +41,5 @@ Asked for by Nasreen on 2026-12-17. Not built yet. Each part below says what nee
 **Limits to check:** Xero allows 60 calls a minute and 5,000 a day per organisation (96 light runs a day is far below that). Composio's free plan has a monthly limit on tool calls: about 96 runs × 2 to 3 calls × 30 days ≈ 6,000 to 9,000 a month per business. Check the plan before switching it on for live.
 
 **Needs a decision:** the interval (15 minutes proposed), and the Composio limit checked by Nasreen.
+
+**Decided 2026-12-17:** every **hour**, to stay inside Composio's free plan (Nasreen: "use only free plan").

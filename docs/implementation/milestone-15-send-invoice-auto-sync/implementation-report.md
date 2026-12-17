@@ -13,7 +13,7 @@ Branch `milestone-15-send-invoice-auto-sync`. Built 2026-12-17. Plan: `../propos
 2. Choosing a channel shows exactly what goes: to whom, the subject, the message and the attached `Invoice <number>.pdf`. If something stops it (sending switched off, not a test inbox, no WhatsApp agreement, the 24-hour window), the reason is shown and **Send** stays disabled.
 3. Pressing **Send** approves that exact content. The result is shown (sent, not sent, or not sure), and the invoice's history gains a line.
 4. Sent before? The card says when and to whom, and asks for **Send it again** to be ticked first.
-5. The Xero pages say the books sync **every 15 minutes**, every morning and on Sync now. Automatic runs are labelled "Automatic sync (every 15 minutes)".
+5. The Xero pages say the books sync **every hour**, every morning and on Sync now. Automatic runs are labelled "Automatic sync (every hour)".
 6. The invoice page's WhatsApp reminder wording is the new, shorter one (see below).
 
 ## The email (wording drafted for D89)
@@ -26,7 +26,7 @@ Branch `milestone-15-send-invoice-auto-sync`. Built 2026-12-17. Plan: `../propos
 ### Database: `20261218000100_m15_send_invoice_auto_sync.sql` (applied to TEST only)
 - `invoice_sends`: one row per attempt (channel, provider, recipient, the exact words, content hash, unique key, result `pending / sent / failed / unknown`, who). Row-level security: members read their own business's rows; Admins and Members add rows as themselves; only the sender completes their own row.
 - `private.messages_sent_today()` also counts invoice sends: **one daily limit** for reminders, WhatsApp replies and invoices.
-- `sync_runs.trigger` may be `auto`. `private.enqueue_auto_sync()` queues a light sync for each connected business with no run in the last 14 minutes, and removes quiet automatic runs older than 2 days (the latest good run is always kept, because the next run reads "changes since" it). pg_cron job `nochase-books-sync`, `*/15 * * * *`.
+- `sync_runs.trigger` may be `auto`. `private.enqueue_auto_sync()` queues a light sync for each connected business with no run in the last 55 minutes, and removes quiet automatic runs older than 2 days (the latest good run is always kept, because the next run reads "changes since" it). pg_cron job `nochase-books-sync`, `7 * * * *` (hourly; migration `20261218000300` moved it from every 15 minutes to stay inside Composio's free plan of about 10,000 calls a month: one sync is about 3 calls, so about 2,200 a month per project. The TEST project's schedule uses calls too.)
 
 ### Server
 - `invoice-pdf.ts`: the PDF, made on the server with `pdf-lib` (MIT, plain JavaScript, also on the Supabase runtime). Same content as the approved browser PDF (D63 to D65; no bank details). The built-in font covers Western European letters only, so amounts use the currency code (`INR 1,000.00`) and any other character prints as `?` instead of failing. More lines run onto more pages, with the column names repeated.
@@ -47,7 +47,7 @@ Branch `milestone-15-send-invoice-auto-sync`. Built 2026-12-17. Plan: `../propos
 `whatsapp-templates.md` lists both texts, sample values and buttons for submission to Meta. **Not submitted**: Meta is locked until business verification passes. The reminder template keeps its four buttons, because the reply handling depends on them (the proposal mentioned three; changing the buttons is a separate change to the WhatsApp reply flow).
 
 ## Tests (test project)
-- `test/m15.test.ts`, 18 tests: the PDF (valid file, characters the font lacks, many pages, the route and another business), email (roles, every gate, the attachment, once only, send again, changed content, failed and unknown, drafts/void/imported/opted out, the daily limit), WhatsApp (agreement, test phones, window closed, the approved template with the uploaded PDF, a failed upload, simulation mode), the 15-minute sync (queued once per 14 minutes in a rolled-back transaction, quiet run without audit, a failure not retried).
+- `test/m15.test.ts`, 18 tests: the PDF (valid file, characters the font lacks, many pages, the route and another business), email (roles, every gate, the attachment, once only, send again, changed content, failed and unknown, drafts/void/imported/opted out, the daily limit), WhatsApp (agreement, test phones, window closed, the approved template with the uploaded PDF, a failed upload, simulation mode), the hourly sync (queued once per 55 minutes in a rolled-back transaction, quiet run without audit, a failure not retried).
 - Updated: `test/m13.test.ts` (the new reminder wording and five template variables).
 - Web: type check and build. The Send card checked in light and dark with made-up data.
 

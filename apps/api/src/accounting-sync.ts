@@ -489,7 +489,7 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
 }
 
 /**
- * The sync job for one business: nightly (D69 #3), every 15 minutes (trigger "auto", M15/D89) and after a push to the books.
+ * The sync job for one business: nightly (D69 #3), every hour (trigger "auto", M15/D89; free-plan limit) and after a push to the books.
  * The nightly sync job for one business (queued before its daily check, D69 #3). Acts as the business's earliest
  * Admin, like the daily job. Not connected any more, or a sync already running: nothing to do.
  */
@@ -505,7 +505,7 @@ export function makeAccountingSyncJob(cfg: AccountingConfig): JobHandler {
     } catch (e) {
       if (e instanceof ApiError && ["not_connected", "already_running", "accounting_off", "company_unknown"].includes(e.code)) return;
       // the run is already recorded as failed with its reason; one retry by the queue is enough
-      if (e instanceof ApiError && e.code === "accounting_unavailable" && (trigger === "auto" || ctx.attempt >= 2)) return; // the next run is 15 minutes away
+      if (e instanceof ApiError && e.code === "accounting_unavailable" && (trigger === "auto" || ctx.attempt >= 2)) return; // the next run is an hour away
       throw e;
     }
   };

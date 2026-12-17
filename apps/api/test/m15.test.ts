@@ -310,13 +310,13 @@ describe("M15-T03: the invoice PDF on WhatsApp", () => {
 });
 
 // ============================================================================ the 15-minute sync
-describe("M15-T04: the books every 15 minutes", () => {
+describe("M15-T04: the books every hour", () => {
   beforeAll(async () => {
     await owner.query(`insert into accounting_connections (business_id, provider, connected_account_id, org_name, status, connected_at, org_id)
                        values ($1, 'quickbooks', $2, 'Sandbox Company', 'connected', now(), '9341')`, [biz, `qb_m15_${tag}`]);
   });
 
-  it("the schedule queues one light sync per connected business, not again within 14 minutes (checked in a rolled-back transaction)", async () => {
+  it("the schedule queues one light sync per connected business, not again within 55 minutes (checked in a rolled-back transaction)", async () => {
     const c = await owner.connect();
     try {
       await c.query("begin");
@@ -327,7 +327,7 @@ describe("M15-T04: the books every 15 minutes", () => {
       await c.query("insert into sync_runs (business_id, provider, org_id, trigger, started_by, status, finished_at) values ($1, 'quickbooks', '9341', 'auto', $2, 'ok', now())", [biz, admin.id]);
       await c.query("select private.enqueue_auto_sync()");
       expect(await mine()).toBe(1);
-      expect((await c.query("select count(*)::int n from cron.job where jobname = 'nochase-books-sync' and schedule = '*/15 * * * *'")).rows[0].n).toBe(1);
+      expect((await c.query("select count(*)::int n from cron.job where jobname = 'nochase-books-sync' and schedule = '7 * * * *'")).rows[0].n).toBe(1);
     } finally {
       await c.query("rollback");
       c.release();
@@ -350,7 +350,7 @@ describe("M15-T04: the books every 15 minutes", () => {
     expect(await audits()).toBe(1);
   });
 
-  it("an unreachable service on an automatic run is not retried by the queue (the next run is 15 minutes away)", async () => {
+  it("an unreachable service on an automatic run is not retried by the queue (the next run is an hour away)", async () => {
     books.fail = true;
     const job = makeAccountingSyncJob({ adapters: { quickbooks: books }, appUrl: null });
     await expect(job({ business_id: biz, trigger: "auto" }, { msgId: "2", attempt: 1, businessId: biz, db })).resolves.toBeUndefined();
