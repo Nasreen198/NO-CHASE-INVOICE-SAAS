@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowUpFromLine, CircleCheck, Lock, Send } from "lucide-react";
-import { Button, EmptyState, ErrorState, Panel, Pill } from "./ui";
+import { Button, EmptyState, ErrorState, Panel, Pill, SkeletonRows } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
 import { cn } from "../lib/cn";
@@ -345,7 +345,7 @@ function PushHistory({ invoices, payments, failed }: { invoices: Parameters<type
           </div>
         ) : null}
       </div>
-      {loading ? <p className="text-[12.5px] text-muted">Loading…</p> : shown.length ? (
+      {loading ? <SkeletonRows rows={3} /> : shown.length ? (
         <ul className="flex flex-col divide-y divide-line rounded-xl border border-edge" aria-label="Pushes, newest first">
           {(all ? shown : shown.slice(0, FIRST)).map((e) => (
             <li key={e.key} className="px-3 py-2 text-[12.5px]">
@@ -410,7 +410,7 @@ export function ImportedPanel({ name }: { name: string }) {
   }, []);
   const tabs = [["invoices", "Invoices"], ["contacts", "Contacts"]] as const;
   const empty = <p className="text-[12.5px] text-muted">Nothing has come in yet.</p>;
-  const loading = <p className="text-[12.5px] text-muted">Loading…</p>;
+  const loading = <SkeletonRows rows={4} />;
   return (
     <Panel>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

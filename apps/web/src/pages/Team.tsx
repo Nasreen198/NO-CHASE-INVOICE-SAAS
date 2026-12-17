@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { cn } from "../lib/cn";
-import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle } from "../components/ui";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, SkeletonRows } from "../components/ui";
 import { ROLE_LABEL } from "../components/AppShell";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, type TeamMember } from "../lib/api";
@@ -61,7 +61,7 @@ export function Team() {
           {notice ? <p className="mb-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">{notice}</p> : null}
         </div>
         {error ? <div className="mb-3"><ErrorNote>{error}</ErrorNote></div> : null}
-        {!members && !error ? <p role="status" className="text-[12.5px] text-muted">Loading…</p> : null}
+        {!members && !error ? <SkeletonRows rows={3} label="Loading the team…" /> : null}
         {members ? (
           <ul className="divide-y divide-line text-[13px]">
             {members.map((m) => {

@@ -1,7 +1,8 @@
 import { NavLink, Outlet, useLocation, Link } from "react-router-dom";
-import { useEffect, useId, useRef, useState } from "react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { Moon, Sun, CheckSquare, ChevronDown, CreditCard, ListOrdered, FileText, Handshake, LayoutGrid, LogOut, Menu, MessageSquare, PlugZap, Settings, Users, X } from "lucide-react";
 import type { ComponentType } from "react";
+import { PageSkeleton } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../lib/api";
 import { cn } from "../lib/cn";
@@ -364,7 +365,7 @@ export function AppShell() {
             <p className="mt-0.5 text-[12.5px] text-muted">{[me?.business?.name, today(me?.business?.time_zone)].filter(Boolean).join(" · ")}</p>
           ) : null}
         </div>
-        <div key={pathname.split("/")[1] ?? ""} className="nc-page flex min-w-0 flex-col gap-3"><Outlet /></div>
+        <div key={pathname.split("/")[1] ?? ""} className="nc-page flex min-w-0 flex-col gap-3"><Suspense fallback={<PageSkeleton />}><Outlet /></Suspense></div>
       </main>
     </div>
   );

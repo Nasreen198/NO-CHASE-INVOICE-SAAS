@@ -46,8 +46,8 @@
   /* redesign (D77): hairline card borders, a raised surface, and the skeleton shimmer */
   --color-edge: #e6e2d6;
   --color-raised: #fbfaf6;
-  --color-shimmer: #f1efe8;
-  --color-shimmer-hi: #fbfaf5;
+  --color-shimmer: #e8e4d9;
+  --color-shimmer-hi: #f4f1e9;
   --color-blue: #4a74b4;        /* "not due yet" in the status breakdown (a fill; its count is always written beside it) */
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-panel: 18px;

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, NavLink, useLocation, useParams } from "react-router-dom";
 import { Activity, Briefcase, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
-import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill } from "../components/ui";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, FormSkeleton } from "../components/ui";
 import { WhatsAppTile } from "../components/WhatsApp";
 import { personName, ThemeSwitch } from "../components/AppShell";
 import { supabase } from "../lib/supabase";
@@ -129,7 +129,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
     }
   }
 
-  if (!s) return <Panel>{error ? <ErrorNote>{error}</ErrorNote> : <p className="text-muted">Loading settings…</p>}</Panel>;
+  if (!s) return error ? <Panel><ErrorNote>{error}</ErrorNote></Panel> : <FormSkeleton label="Loading settings…" />;
   const roleNote = isAdmin ? "Admin" : "Read-only for your role";
   const footer = (
     <div className="flex flex-wrap items-center gap-3 sm:col-span-2">

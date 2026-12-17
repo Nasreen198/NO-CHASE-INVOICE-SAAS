@@ -298,7 +298,9 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
                     select id, promised_date::text as date, amount_minor::text, channel, status::text from public.promises
                      where invoice_id = $1 order by (status = 'open') desc, created_at desc limit 1) p
                    where p.status in ('open', 'broken')`, [id]),
-        tx.query(`select id, name, email, opted_out, opted_out_at::text from public.contacts
+        tx.query(`select id, name, email, phone_e164, is_billing, opted_out, opted_out_at::text, preferred_channel::text, whatsapp_opt_in_at::text,
+                         whatsapp_opted_out_at::text, whatsapp_opt_in_source, whatsapp_opt_in_wording, whatsapp_opted_out_source,
+                         coalesce(whatsapp_opt_out_message_id, '') like 'sim.%' as whatsapp_opt_out_simulated from public.contacts
                    where customer_id = $1 and business_id = $2 and is_billing`, [inv.customer_id, mm.businessId]),
         evaluateInvoices(tx, mm.businessId, [id]),
       ]);
@@ -412,11 +414,13 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
     asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin"]);
       const id = idParam(req);
-      const b = readBody(req, { name: "string", email: "string" });
+      const b = readBody(req, { name: "string", email: "string", phone: "string" });
       const email = str(b.email);
       if (!email || !EMAIL.test(email) || email.length > 254) throw bad("Give a valid email address.", "email");
       const name = str(b.name);
       if (name && name.length > 200) throw bad("Name is longer than 200 characters.", "name");
+      const phone = str(b.phone);
+      if (phone && !/^\+[1-9][0-9]{6,14}$/.test(phone)) throw bad("Give the contact number with its country code, e.g. +919876543210.", "phone");
       const { rows: cust } = await tx.query("select 1 from public.customers where id = $1 and business_id = $2 for update", [id, mm.businessId]);
       if (!cust.length) await notFoundLogged(tx, "customer_business", id, mm.businessId, user.id);
       // FR-18 / V3-01: the person who opted out can't be brought back as a "new" contact (also enforced by the database).
@@ -425,8 +429,8 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
       const { rows: old } = await tx.query<{ id: string; email: string | null; opted_out: boolean }>(
         "update public.contacts set is_billing = false where customer_id = $1 and business_id = $2 and is_billing returning id, email, opted_out", [id, mm.businessId]);
       const { rows } = await tx.query<{ id: string }>(
-        "insert into public.contacts (business_id, customer_id, name, email, is_billing) values ($1, $2, $3, $4, true) returning id",
-        [mm.businessId, id, name ?? null, email]);
+        "insert into public.contacts (business_id, customer_id, name, email, phone_e164, is_billing) values ($1, $2, $3, $4, $5, true) returning id",
+        [mm.businessId, id, name ?? null, email, phone ?? null]);
       await auditForClient(tx, mm.businessId, user.id, id, rows[0]!.id, "billing_contact_changed", { email },
         old[0] ? { email: old[0].email, opted_out: old[0].opted_out } : undefined);
       await recheckDrafts(tx, mm.businessId, user.id, { customerIds: [id] });

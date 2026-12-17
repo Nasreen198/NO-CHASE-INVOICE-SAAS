@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
-import { api, ApiError, type Me } from "../lib/api";
+import { api, ApiError, clearReads, type Me } from "../lib/api";
 
 interface AuthState {
   session: Session | null;
@@ -65,6 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();
+    clearReads();
     setMe(null);
   }, []);
 

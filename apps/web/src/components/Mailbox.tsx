@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Button, ErrorNote, Panel, PanelTitle, Pill } from "./ui";
+import { Button, ErrorNote, Panel, PanelTitle, Pill, SkeletonRows } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime, type ReplyAction } from "../lib/api";
 import { ReplyForm, ReplyNotice, type ReplyInvoice } from "./ReplyForm";
@@ -205,7 +205,7 @@ function ClientEmailsList({ customerId }: { customerId: string }) {
     <Panel>
       <PanelTitle aside={data?.state === "ok" ? "last 90 days, live from the mailbox" : undefined}>Emails</PanelTitle>
       {error ? <div className="flex flex-col gap-2"><ErrorNote>{error}</ErrorNote><Button variant="ghost" className="self-start px-3 py-1.5 text-xs" onClick={load}>Try again</Button></div> : null}
-      {!data && !error ? <p role="status" className="text-[12.5px] text-muted">Loading emails…</p> : null}
+      {!data && !error ? <SkeletonRows rows={3} label="Loading emails…" /> : null}
       {data?.state === "off" ? <p className="text-[12.5px] text-muted">Email isn't set up for NoChase yet.</p> : null}
       {data?.state === "not_connected" ? <p className="text-[12.5px] text-muted">No mailbox connected. An Admin can connect Gmail or Outlook in Settings &gt; Integrations to see this client's emails here.</p> : null}
       {data?.state === "no_contact_email" ? <p className="text-[12.5px] text-muted">This client has no email address to look for.</p> : null}

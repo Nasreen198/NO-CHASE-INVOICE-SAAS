@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Plus, Trash2 } from "lucide-react";
-import { Button, ErrorNote, Field, fieldClass, Input, Panel, useMedia } from "../components/ui";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, useMedia, FormSkeleton } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, type InvoiceDetail } from "../lib/api";
 import { currencies } from "../lib/locale";
@@ -300,7 +300,7 @@ export function InvoiceForm() {
   if (me?.membership?.role === "viewer") {
     return <Panel><p className="text-[13px]">Your role (Viewer) can read invoices but not make or change them.</p><p className="mt-2 text-[12.5px]"><Link to="/invoices" className="text-accent2 underline">Back to invoices</Link></p></Panel>;
   }
-  if (!loaded) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading invoice…</p></Panel>;
+  if (!loaded) return <FormSkeleton label="Loading invoice…" />;
 
   const back = editing ? `/invoices/${id}` : "/invoices";
   const suggestions = [...(services ?? []), ...COMMON_SERVICES.filter((c) => !(services ?? []).some((m) => m.toLowerCase() === c.toLowerCase()))];
