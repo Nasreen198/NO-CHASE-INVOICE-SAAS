@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Trash2 } from "lucide-react";
-import { Button, ErrorNote, Field, fieldClass, Input } from "./ui";
+import { Button, ErrorNote, Field, fieldClass, Input, SkeletonRows } from "./ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError } from "../lib/api";
 import { SERVICE_GROUPS } from "../lib/serviceCatalog";
@@ -72,7 +72,7 @@ export function ServicesSettings(_props: { embedded?: boolean } = {}) {
       ) : <p className="mb-3 text-[12px] text-dim">Only an Admin can change this list.</p>}
       <p role="status" className="mb-2 text-[12px] text-ok">{status}</p>
       {error ? <ErrorNote>{error}</ErrorNote> : null}
-      {list === null ? <p className="text-[12.5px] text-muted">Loading…</p> : list.length === 0 ? (
+      {list === null ? <SkeletonRows rows={2} label="Loading services…" /> : list.length === 0 ? (
         <p className="text-[12.5px] text-muted">None added yet.{isAdmin ? " Pick from the list above." : ""}</p>
       ) : (
         <ul className="flex flex-wrap gap-1.5" aria-label="Your services">

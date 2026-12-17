@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, MailCheck } from "lucide-react";
 import { AiWording } from "../components/AiHelp";
 import { ChannelPill, SimulationNotice, WhatsAppOptionsPreview } from "../components/WhatsApp";
-import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
+import { Button, EmptyState, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, SkeletonRows, PageSkeleton } from "../components/ui";
 import { refreshAll } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime, REPLY_LABEL, type Draft, type ReplyCategory } from "../lib/api";
@@ -252,7 +252,7 @@ export function DraftReview() {
   }
 
   if (error && !d) return <Panel><ErrorNote>{error}</ErrorNote></Panel>;
-  if (!d) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading draft…</p></Panel>;
+  if (!d) return <PageSkeleton label="Loading draft…" />;
   const open = ["draft", "blocked", "approved", "queued", "failed"].includes(d.status);
   const canRebuild = d.status === "draft" || d.status === "blocked"; // the API refuses to replace an approved, waiting or failed one
   const approvedNow = ["approved", "queued", "failed"].includes(d.status);

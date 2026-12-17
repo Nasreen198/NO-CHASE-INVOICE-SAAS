@@ -1,40 +1,74 @@
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { AppShell } from "./components/AppShell";
-import { ErrorNote, Panel } from "./components/ui";
-import { Dashboard } from "./pages/Dashboard";
-import { Import } from "./pages/Import";
-import { Invoices } from "./pages/Invoices";
-import { Payments } from "./pages/Payments";
-import { XeroPage } from "./pages/Xero";
-import { InvoiceDetail } from "./pages/InvoiceDetail";
-import { InvoiceForm } from "./pages/InvoiceForm";
-import { Priority } from "./pages/Priority";
-import { DraftReview, Drafts } from "./pages/Drafts";
+import { ErrorNote, PageSkeleton, Panel, ShellSkeleton } from "./components/ui";
 import { Login } from "./pages/Login";
-import { Onboarding } from "./pages/Onboarding";
-import { SettingsArea } from "./pages/Settings";
-import { Replies } from "./pages/Replies";
-import { WhatsAppSimulator } from "./pages/WhatsAppSimulator";
-import { Promises } from "./pages/Promises";
-import { Ops } from "./pages/Ops";
-import { ClientDetail, Clients } from "./pages/Clients";
+
+/** Each page is its own file, so the first visit downloads only the page being opened. */
+const pages = {
+  Import: () => import("./pages/Import"),
+  Invoices: () => import("./pages/Invoices"),
+  Payments: () => import("./pages/Payments"),
+  Xero: () => import("./pages/Xero"),
+  InvoiceDetail: () => import("./pages/InvoiceDetail"),
+  InvoiceForm: () => import("./pages/InvoiceForm"),
+  Priority: () => import("./pages/Priority"),
+  Drafts: () => import("./pages/Drafts"),
+  Onboarding: () => import("./pages/Onboarding"),
+  Settings: () => import("./pages/Settings"),
+  Replies: () => import("./pages/Replies"),
+  WhatsAppSimulator: () => import("./pages/WhatsAppSimulator"),
+  Promises: () => import("./pages/Promises"),
+  Ops: () => import("./pages/Ops"),
+  Clients: () => import("./pages/Clients"),
+  Dashboard: () => import("./pages/Dashboard"),
+};
+const Import = lazy(() => pages.Import().then((m) => ({ default: m.Import })));
+const Invoices = lazy(() => pages.Invoices().then((m) => ({ default: m.Invoices })));
+const Payments = lazy(() => pages.Payments().then((m) => ({ default: m.Payments })));
+const XeroPage = lazy(() => pages.Xero().then((m) => ({ default: m.XeroPage })));
+const InvoiceDetail = lazy(() => pages.InvoiceDetail().then((m) => ({ default: m.InvoiceDetail })));
+const InvoiceForm = lazy(() => pages.InvoiceForm().then((m) => ({ default: m.InvoiceForm })));
+const Priority = lazy(() => pages.Priority().then((m) => ({ default: m.Priority })));
+const DraftReview = lazy(() => pages.Drafts().then((m) => ({ default: m.DraftReview })));
+const Drafts = lazy(() => pages.Drafts().then((m) => ({ default: m.Drafts })));
+const Onboarding = lazy(() => pages.Onboarding().then((m) => ({ default: m.Onboarding })));
+const SettingsArea = lazy(() => pages.Settings().then((m) => ({ default: m.SettingsArea })));
+const Replies = lazy(() => pages.Replies().then((m) => ({ default: m.Replies })));
+const WhatsAppSimulator = lazy(() => pages.WhatsAppSimulator().then((m) => ({ default: m.WhatsAppSimulator })));
+const Promises = lazy(() => pages.Promises().then((m) => ({ default: m.Promises })));
+const Ops = lazy(() => pages.Ops().then((m) => ({ default: m.Ops })));
+const ClientDetail = lazy(() => pages.Clients().then((m) => ({ default: m.ClientDetail })));
+const Clients = lazy(() => pages.Clients().then((m) => ({ default: m.Clients })));
+const Dashboard = lazy(() => pages.Dashboard().then((m) => ({ default: m.Dashboard })));
+
+// The dashboard's file is asked for at once, not after the sign-in check.
+if (typeof window !== "undefined" && window.location.pathname === "/") void pages.Dashboard().catch(() => undefined);
+
+/** Once the first page is up, the other pages are fetched quietly, so moving between them doesn't wait. */
+function usePreloadPages(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const t = setTimeout(() => { for (const load of Object.values(pages)) void load().catch(() => undefined); }, 2500);
+    return () => clearTimeout(t);
+  }, [on]);
+}
 
 function Gate() {
   const { session, me, loading, error, refreshMe, signOut } = useAuth();
-  if (loading) return <Loading />;
+  usePreloadPages(Boolean(me?.membership));
+  if (loading || (session && !me && !error)) return <ShellSkeleton />;
   if (!session) return <Login />;
   if (!me) {
     return (
       <main className="grid min-h-full place-items-center p-4">
         <Panel className="max-w-sm">
-          {error ? <ErrorNote>{error}</ErrorNote> : <p className="text-muted">Loading your account…</p>}
-          {error ? (
-            <div className="mt-3 flex gap-4 text-[12.5px]">
-              <button className="text-accent2 underline" onClick={() => void refreshMe()}>Try again</button>
-              <button className="text-muted underline" onClick={() => void signOut()}>Sign out</button>
-            </div>
-          ) : null}
+          <ErrorNote>{error}</ErrorNote>
+          <div className="mt-3 flex gap-4 text-[12.5px]">
+            <button className="text-accent2 underline" onClick={() => void refreshMe()}>Try again</button>
+            <button className="text-muted underline" onClick={() => void signOut()}>Sign out</button>
+          </div>
         </Panel>
       </main>
     );
@@ -91,19 +125,11 @@ function ImportFor({ role, kind }: { role: string; kind: "invoices" | "payments"
   return role === "viewer" ? <Navigate to="/invoices" replace /> : <Import key={kind} kind={kind} />;
 }
 
-function Loading() {
-  return (
-    <main className="grid min-h-full place-items-center">
-      <div role="status" className="h-8 w-8 animate-pulse rounded-lg bg-accent" aria-label="Loading" />
-    </main>
-  );
-}
-
 export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Gate />
+        <Suspense fallback={<PageSkeleton />}><Gate /></Suspense>
       </AuthProvider>
     </BrowserRouter>
   );

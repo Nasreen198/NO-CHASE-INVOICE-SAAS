@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Users } from "lucide-react";
-import { Button, EmptyState, ErrorNote, Field, Input, Panel, PanelTitle, Pill, SkeletonRows } from "../components/ui";
+import { Button, EmptyState, ErrorNote, Field, Input, Panel, PanelTitle, Pill, SkeletonRows, PageSkeleton } from "../components/ui";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
 import { ClientEmails } from "../components/Mailbox";
 import { WhatsAppContact } from "../components/WhatsApp";
@@ -221,7 +221,7 @@ export function ClientDetail() {
   }
 
   if (error && !d) return <Panel><ErrorNote>{error}</ErrorNote><p className="mt-3 text-[12.5px]"><Link to="/clients" className="text-accent2 underline">Back to clients</Link></p></Panel>;
-  if (!d) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading client…</p></Panel>;
+  if (!d) return <PageSkeleton label="Loading client…" />;
   const billing = d.contacts.find((c) => c.is_billing) ?? null;
   const open = d.invoices.filter((i) => i.lifecycle === "open");
 

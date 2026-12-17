@@ -182,7 +182,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // invoice): without it the browser's preflight refuses those calls (security review 2026-12, S-02).
   // PUT: the push settings (M12, PUT /accounting/push/settings); missing, the browser refused "Choose bank account"
   // on the TEST project (V12-A21, 2026-12-15). edge-delete.test.ts checks every route's method is listed here.
-  await app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"] });
+  await app.register(cors, { origin: deps.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    maxAge: 7200 /* the browser remembers the permission for 2 hours, instead of asking again before every request */ });
   await app.register(rateLimit, {
     global: true,
     max: deps.rateLimitPerMinute ?? 300,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { ReadEmails } from "../components/Mailbox";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
-import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, useMedia } from "../components/ui";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, useMedia, PageSkeleton } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime, type InvoiceDetail as Detail, type ReplyAction } from "../lib/api";
 import { ReplyForm, ReplyNotice } from "../components/ReplyForm";
@@ -11,6 +11,9 @@ import { formatMoney } from "../lib/money";
 import { PaymentForm, StatusPill, todayIn } from "./Invoices";
 import { downloadInvoicePdf, openInvoiceTab } from "../lib/invoicePdf";
 import { trimQty } from "../lib/invoiceMath";
+import { PhoneField } from "../components/PhoneField";
+import { WhatsAppContact } from "../components/WhatsApp";
+import { phoneText, splitPhone, toE164 } from "../lib/dialCodes";
 import { pushLive } from "../components/XeroPush";
 import { SendToXero } from "../components/XeroInvoicePush";
 import type { Info as BooksInfo } from "../components/Accounting";
@@ -179,6 +182,8 @@ export function InvoiceDetail() {
       setDraftError(e instanceof ApiError ? e.message : "Could not prepare a reminder."); }
     finally { setDrafting(false); }
   }
+  const home = me?.business?.home_currency;
+  const newPhone = { iso: f.dial ?? splitPhone(null, home).iso, number: f.phone ?? "" };
   const set = (k: string) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
 
   const load = useCallback(async () => {
@@ -202,7 +207,7 @@ export function InvoiceDetail() {
   const done = (msg: string) => () => { setAction(null); setNotice(msg); void load(); };
 
   if (error) return <Panel><ErrorNote>{error}</ErrorNote><p className="mt-3 text-[12.5px]"><Link to="/invoices" className="text-accent2 underline">Back to invoices</Link></p></Panel>;
-  if (!d) return <Panel><p role="status" className="text-[12.5px] text-muted">Loading invoice…</p></Panel>;
+  if (!d) return <PageSkeleton label="Loading invoice…" />;
 
   const m = (v: string) => formatMoney(v, d.currency, d.currency_exponent);
   const paid = (BigInt(d.paid_minor) - BigInt(d.reversed_minor)).toString();
@@ -275,8 +280,12 @@ export function InvoiceDetail() {
           {d.contact ? (
             <div className="text-[13px]">
               <p>{d.contact.name ?? "–"}</p>
-              <p className="text-muted">{d.contact.email ?? "No email"}</p>
+              <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                <dt className="text-muted">Email</dt><dd className="break-all">{d.contact.email ?? "No email"}</dd>
+                <dt className="text-muted">Contact number</dt><dd className="num">{d.contact.phone_e164 ? <a href={`tel:${d.contact.phone_e164}`} className="underline decoration-line underline-offset-2 hover:text-accent2">{phoneText(d.contact.phone_e164)}</a> : "Not added"}</dd>
+              </dl>
               {d.contact.opted_out ? <p className="mt-2"><Pill tone="warn">Opted out of reminders</Pill></p> : null}
+              <WhatsAppContact c={{ phone_e164: null, is_billing: true, ...d.contact }} canWrite={canWrite} onChanged={() => void load()} />
             </div>
           ) : <p className="text-[13px] text-muted">No billing contact. Reminders can't be sent until one is added.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -404,9 +413,14 @@ export function InvoiceDetail() {
           ) : null}
           {action === "contact" ? (
             <ActionForm title="Assign another billing contact" onCancel={() => setAction(null)} onDone={done("Billing contact changed.")}
-              submit={() => api(`/customers/${d.customer_id}/billing-contact`, { method: "POST", body: { email: f.email ?? "", name: f.name || undefined } })}>
+              submit={async () => {
+                const phone = newPhone.number.trim() ? toE164(newPhone.iso, newPhone.number) : undefined;
+                if (phone === null) throw new ApiError(400, "validation_failed", "Check the contact number: choose the country code and type the rest of the number.");
+                return api(`/customers/${d.customer_id}/billing-contact`, { method: "POST", body: { email: f.email ?? "", name: f.name || undefined, phone } });
+              }}>
               <Field label="Email" htmlFor="b-e"><Input id="b-e" type="email" required value={f.email ?? ""} onChange={set("email")} /></Field>
               <Field label="Name (optional)" htmlFor="b-n"><Input id="b-n" maxLength={200} value={f.name ?? ""} onChange={set("name")} /></Field>
+              <PhoneField id="b-p" label="Contact number (optional)" home={home} value={newPhone} onChange={(v) => setF((x) => ({ ...x, dial: v.iso, phone: v.number }))} />
             </ActionForm>
           ) : null}
         </div>

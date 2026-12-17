@@ -7,8 +7,26 @@ export class ApiError extends Error {
   }
 }
 
+/** Reads still on their way. Two parts of a page asking for the same thing share one request. */
+const reading = new Map<string, Promise<unknown>>();
+/** On sign-out: the next person never gets an answer asked for by the last one. */
+export const clearReads = () => reading.clear();
+
 /** Calls the NoChase API with the user's access token. Errors come back as { code, message, details }. */
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  if ((init.method ?? "GET") !== "GET") {
+    // A read that began before a change must not answer one asked for after it.
+    reading.clear();
+    return request<T>(path, init).finally(() => reading.clear());
+  }
+  const same = reading.get(path) as Promise<T> | undefined;
+  if (same) return same;
+  const p = request<T>(path, init).finally(() => { if (reading.get(path) === p) reading.delete(path); });
+  reading.set(path, p);
+  return p;
+}
+
+async function request<T>(path: string, init: { method?: string; body?: unknown }): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   let res: Response;
@@ -138,7 +156,11 @@ export interface InvoiceDetail extends InvoiceRow {
   holds: Array<{ id: string; type: string; reason: string | null; until: string | null; created_at: string }>;
   dispute: { id: string; reason: string; note: string | null; created_at: string } | null;
   promise: { id: string; date: string; amount_minor: string | null; channel: string | null; status?: "open" | "broken" } | null;
-  contact: { id: string; name: string | null; email: string | null; opted_out: boolean; opted_out_at: string | null } | null;
+  contact: {
+    id: string; name: string | null; email: string | null; opted_out: boolean; opted_out_at: string | null; phone_e164?: string | null; is_billing?: boolean;
+    preferred_channel?: string; whatsapp_opt_in_at?: string | null; whatsapp_opt_in_source?: string | null; whatsapp_opt_in_wording?: string | null;
+    whatsapp_opted_out_at?: string | null; whatsapp_opted_out_source?: string | null; whatsapp_opt_out_simulated?: boolean;
+  } | null;
   timeline: Array<{ at: string; text: string; by: string | null; reason: string | null }>;
   // M9: invoices made in NoChase
   source?: "import" | "created" | "sync";

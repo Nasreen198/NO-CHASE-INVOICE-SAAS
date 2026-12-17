@@ -134,6 +134,48 @@ export function SkeletonChart({ height = 140 }: { height?: number }) {
   );
 }
 
+/** A whole page while its file or its first answer loads: a heading card, then two cards of rows. */
+export function PageSkeleton({ label = "Loading…" }: { label?: string }) {
+  return (
+    <div className="flex flex-col gap-2.5">
+      <LoadingNote>{label}</LoadingNote>
+      <Panel>
+        <div className="flex items-start justify-between gap-3"><span className="flex flex-1 flex-col gap-2"><Skeleton className="h-5 w-40" /><Skeleton className="h-3 w-56 max-w-full" /></span><Skeleton className="h-6 w-24 rounded-full" /></div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2"><Skeleton className="h-14 rounded-xl" /><Skeleton className="h-14 rounded-xl" /></div>
+      </Panel>
+      <div className="grid gap-2.5 lg:grid-cols-2">
+        {[0, 1].map((k) => (
+          <Panel key={k}>
+            <Skeleton className="mb-4 h-3 w-28" />
+            <div className="flex flex-col gap-3">{[0, 1, 2, 3].map((r) => <span key={r} className="flex justify-between gap-6"><Skeleton className="h-3 w-1/3" /><Skeleton className="h-3 w-20" /></span>)}</div>
+          </Panel>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** A form while its saved values load. */
+export function FormSkeleton({ label = "Loading…", fields = 6 }: { label?: string; fields?: number }) {
+  return (
+    <Panel>
+      <LoadingNote>{label}</LoadingNote>
+      <Skeleton className="mb-5 h-4 w-36" />
+      <div className="grid gap-4 sm:grid-cols-2">{Array.from({ length: fields }, (_, k) => <span key={k} className="flex flex-col gap-2"><Skeleton className="h-2.5 w-24" /><Skeleton className="h-10 rounded-xl" /></span>)}</div>
+    </Panel>
+  );
+}
+
+/** Before the account is known: the top bar and a page, both as skeletons. */
+export function ShellSkeleton() {
+  return (
+    <div className="flex min-h-full flex-col">
+      <div aria-hidden className="flex h-16 items-center gap-3 bg-side px-5"><span className="h-8 w-8 rounded-lg bg-side-on" /><span className="h-3 w-24 rounded bg-side-on" /><span className="ml-auto h-9 w-9 rounded-full bg-side-on" /></div>
+      <main className="mx-auto w-full max-w-[1480px] p-3 sm:p-5"><PageSkeleton label="Loading your account…" /></main>
+    </div>
+  );
+}
+
 /** Nothing to show yet: say what goes here and what to do. */
 export function EmptyState({ icon, title, children, action }: { icon?: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return (

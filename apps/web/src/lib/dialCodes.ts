@@ -65,5 +65,13 @@ export function splitPhone(e164: string | null | undefined, homeCurrency?: strin
   return d ? { iso: d.iso, number: e164.slice(d.dial.length + 1) } : { iso: home, number: e164 };
 }
 
+/** A saved number for reading: "+91 98765 43210" (the country code, then the rest in groups). */
+export function phoneText(e164: string): string {
+  const { iso, number } = splitPhone(e164);
+  const d = DIAL_CODES.find((x) => x.iso === iso && e164.startsWith(`+${x.dial}`));
+  if (!d || number.startsWith("+")) return e164;
+  return `+${d.dial} ${number.length === 10 ? `${number.slice(0, 5)} ${number.slice(5)}` : number}`;
+}
+
 /** name@company.com with a 2+ letter ending (same rule as the API). */
 export const EMAIL_OK = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}$/;

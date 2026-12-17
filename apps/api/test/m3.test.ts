@@ -151,7 +151,8 @@ describe("M3-T05 / FR-18: opt-out is a hard stop", () => {
   it("only an Admin can assign another billing contact, which ends the block", async () => {
     const d = await detail(admin, (await inv(admin, "R-OPTOUT")).id);
     expect((await call(member, "POST", `/customers/${d.customer_id}/billing-contact`, { email: "new@optout.example.com" })).statusCode).toBe(403);
-    expect((await call(admin, "POST", `/customers/${d.customer_id}/billing-contact`, { email: "new@optout.example.com", name: "New AP" })).statusCode).toBe(201);
+    expect((await call(admin, "POST", `/customers/${d.customer_id}/billing-contact`, { email: "new@optout.example.com", name: "New AP", phone: "98765" })).statusCode).toBe(400); // needs its country code
+    expect((await call(admin, "POST", `/customers/${d.customer_id}/billing-contact`, { email: "new@optout.example.com", name: "New AP", phone: "+919000000123" })).statusCode).toBe(201);
     const i = await inv(admin, "R-OPTOUT");
     expect(i.chase).toEqual({ allowed: true, reason: "" });
     const after = await detail(admin, i.id);
