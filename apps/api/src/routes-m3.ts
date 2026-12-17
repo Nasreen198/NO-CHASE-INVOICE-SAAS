@@ -103,6 +103,10 @@ async function timeline(tx: Tx, invoiceId: string, businessId: string) {
       case "invoice:invoice_draft_updated": text = "Draft invoice changed"; break;
       case "invoice:invoice_issued": text = "Invoice issued"; break;
       case "invoice:invoice_voided": text = "Invoice voided"; break;
+      case "invoice:invoice_send_started": text = `Sending the invoice ${a.channel === "whatsapp" ? "on WhatsApp" : "by email"} to ${a.recipient}${a.send_again ? " (again)" : ""}`; break;
+      case "invoice:invoice_send_sent": text = `Invoice ${a.simulated ? "shown on the WhatsApp simulator" : `sent ${a.channel === "whatsapp" ? "on WhatsApp" : "by email"}`} to ${a.recipient}`; break;
+      case "invoice:invoice_send_failed": text = `Invoice not sent to ${a.recipient}: refused`; break;
+      case "invoice:invoice_send_unknown": text = `Not sure the invoice reached ${a.recipient}`; break;
       case "invoice:synced_in": text = "Added by an accounting sync"; break;
       case "invoice:updated_by_sync": text = "Changed by an accounting sync"; break;
       case "invoice:settled": text = "Marked paid (balance reached zero)"; break;

@@ -22,6 +22,7 @@ import { registerM10 } from "./routes-m10.js";
 import { registerM11 } from "./routes-m11.js";
 import { m13Debug, NO_WHATSAPP, type WhatsAppConfig } from "./whatsapp.js";
 import { registerM13 } from "./routes-whatsapp.js";
+import { registerM15 } from "./routes-m15.js";
 import { registerM12 } from "./routes-m12.js";
 import { registerM14 } from "./routes-m14.js";
 import type { ConfigWithPush } from "./accounting-push.js";
@@ -440,6 +441,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerM7(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } });
   registerAi(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } }); // AI invoice draft: suggestions only
   registerM9(app, { asUser, requireRole });
+  // M15: send an invoice to the client (email with the PDF, or the PDF on WhatsApp). Same gates as reminders.
+  registerM15(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 }, whatsapp: deps.whatsapp });
   // M13: WhatsApp. Shares ONE daily limit with email.
   registerM13(app, { asUser, requireRole, db: deps.db, whatsapp: deps.whatsapp ?? NO_WHATSAPP, dailyLimit: () => deps.email?.dailyLimit ?? 100 });
   registerM10(app, { asUser, requireRole, mail: deps.mail ?? { provider: null, webhookSecret: null, appUrl: null }, db: deps.db });

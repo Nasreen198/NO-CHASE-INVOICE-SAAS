@@ -136,35 +136,38 @@ export function amountWithCode(minor: string, currency: string, exponent: number
 }
 
 /**
- * The words of a WhatsApp reminder. The approved template at Meta must carry EXACTLY this wording, with {{1}} to {{4}}
- * for the four variables below (docs/implementation/milestone-13-whatsapp/milestone.md lists it for submission).
+ * The words of a WhatsApp reminder (M15, D89: shorter, the client's name and the invoice first, so the notification preview
+ * is clear; it replaces the D86 wording). The approved template at Meta must carry EXACTLY this wording, with {{1}} to {{5}}
+ * for the five variables below (docs/implementation/milestone-15-send-invoice-auto-sync/whatsapp-templates.md lists it for submission).
  * Inside the 24-hour window the same sentence is sent as the body of an interactive list; outside it, as the template.
  */
 export const WHATSAPP_TEMPLATE_BODY =
-  "Hello, this is a friendly payment reminder from {{1}}. {{2}} has an outstanding balance of {{3}}, {{4}}. " +
-  "If you have already paid or need anything else, please choose an option below. Thank you.";
+  "Hello {{1}}, a reminder from {{2}}: invoice {{3}} for {{4}} was due on {{5}}. Please choose an option below.";
 
-export interface WhatsAppVars { business: string; invoices: string; amount: string; due: string }
+/** M15 (D89): the template that carries the invoice PDF (Meta only, once approved there; the PDF is its header). */
+export const WHATSAPP_INVOICE_TEMPLATE_BODY =
+  "Hello {{1}}, {{2}} has sent you invoice {{3}} for {{4}}, due on {{5}}. The PDF is attached. If you have a question, reply here. Thank you.";
+
+export interface WhatsAppVars { client: string; business: string; invoices: string; amount: string; due: string }
 
 export function whatsappVars(s: FactsSnapshot): WhatsAppVars {
   const shown = s.invoices.slice(0, 8).map((i) => i.number);
   const more = s.invoices.length - shown.length;
   const numbers = more > 0 ? `${shown.join(", ")} and ${more} more` : list(shown);
+  // a WhatsApp variable can't hold a line break, tabs or 4 spaces in a row (Meta's rule)
+  const flat = (t: string) => t.replace(/\s+/g, " ").trim();
   const multi = s.invoices.length > 1;
   const amount = list(s.totals.map((t) => amountWithCode(t.balance_minor, t.currency, t.exponent))) + (multi ? " in total" : "");
   // the invoice that has been due longest sets the due phrase (dates and days late come from the snapshot only)
   const dated = s.invoices.filter((i) => i.due_date).sort((a, b) => a.due_date!.localeCompare(b.due_date!));
   const first = dated[0];
-  const late = first ? Math.max(0, first.days_late) : 0;
-  const when = first
-    ? `${multi ? "the earliest " : ""}due on ${formatDate(first.due_date!)}${late > 0 ? ` and now ${late} day${late === 1 ? "" : "s"} overdue` : ""}`
-    : "now overdue";
-  return { business: s.business.name, invoices: `${multi ? "Invoices" : "Invoice"} ${numbers}`, amount, due: when };
+  const when = first ? `${formatDate(first.due_date!)}${multi ? " (the earliest)" : ""}` : "an earlier date";
+  return { client: flat(s.recipient.name || s.customer.name), business: flat(s.business.name), invoices: numbers, amount, due: when };
 }
 
 export function renderWhatsApp(s: FactsSnapshot): { subject: string; body: string; vars: WhatsAppVars; params: string[] } {
   const vars = whatsappVars(s);
-  const params = [vars.business, vars.invoices, vars.amount, vars.due];
+  const params = [vars.client, vars.business, vars.invoices, vars.amount, vars.due];
   const body = params.reduce((t, p, i) => t.replace(`{{${i + 1}}}`, () => p), WHATSAPP_TEMPLATE_BODY);
   return { subject: "", body, vars, params };
 }

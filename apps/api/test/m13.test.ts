@@ -197,13 +197,11 @@ describe("1. the WhatsApp reminder: what the client receives", () => {
     expect(d).toMatchObject({ channel: "whatsapp", recipient: phoneOf("Wapay"), subject: "" });
     const want = renderWhatsApp(d.facts_snapshot);
     expect(d.body).toBe(want.body);
-    // business name, invoice number, amount + currency, due date and overdue status, a short reminder
-    expect(d.body).toContain("M13 WhatsApp Co");
-    expect(d.body).toContain("Invoice WAPAY-1");
-    expect(d.body).toContain("USD 199.00"); // 200.00 minus the 1.00 fresh-data payment
-    expect(d.body).toContain(`due on ${words(plus(today, -20)).replace(/^0/, "")}`);
-    expect(d.body).toMatch(/20 days overdue/);
-    expect(d.body).toMatch(/friendly payment reminder/);
+    // M15 (D89): the client's name first, then the business, invoice number, amount + currency and due date
+    expect(d.body).toMatch(/^Hello [^,]+, a reminder from M13 WhatsApp Co: invoice WAPAY-1 for USD 199\.00 was due on /); // 200.00 minus the 1.00 fresh-data payment
+    expect(d.body).toContain(`due on ${words(plus(today, -20)).replace(/^0/, "")}.`);
+    expect(want.params).toHaveLength(5);
+    expect(want.params.every((p) => p.trim() !== "" && !/\n|\t| {4}/.test(p))).toBe(true); // Meta refuses empty or multi-line variables
     expect(d.checks.ok, JSON.stringify(d.checks)).toBe(true);
   });
 
@@ -211,8 +209,8 @@ describe("1. the WhatsApp reminder: what the client receives", () => {
     const { id, message } = await sendReminder("Wapay");
     expect(message).toMatchObject({ kind: "template", to: phoneOf("Wapay"), name: "payment_reminder", language: "en" });
     const m = message as J;
-    expect(m.bodyParams).toHaveLength(4);
-    expect(m.bodyParams[0]).toBe("M13 WhatsApp Co");
+    expect(m.bodyParams).toHaveLength(5);
+    expect(m.bodyParams[1]).toBe("M13 WhatsApp Co");
     expect(m.quickReplyPayloads.map((p: string) => decodeAction(p)?.action)).toEqual(["pay", "time", "query", "more"]);
     for (const p of m.quickReplyPayloads) expect(decodeAction(p)?.reminderId).toBe(id);
     const dl = (await owner.query("select channel::text, provider, result::text, recipient from deliveries where reminder_id = $1", [id])).rows[0];

@@ -16,6 +16,8 @@ export interface OutgoingEmail {
   subject: string;
   text: string;
   idempotencyKey: string;
+  /** M15: files sent with the email (the invoice PDF), as base64 */
+  attachments?: Array<{ filename: string; contentBase64: string }>;
 }
 /** uncertain = the provider may have sent it (timeout, network error, 5xx): never treated as "not sent" (V5-02). */
 export type SendResult = { ok: true; providerId: string } | { ok: false; error: string; uncertain: boolean };
@@ -58,6 +60,7 @@ export class ResendEmail implements EmailProvider {
           subject: m.subject,
           text: m.text,
           ...(m.replyTo ? { reply_to: m.replyTo } : {}),
+          ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: a.contentBase64 })) } : {}),
         }),
       });
       const json = (await res.json().catch(() => ({}))) as { id?: string; message?: string; name?: string };

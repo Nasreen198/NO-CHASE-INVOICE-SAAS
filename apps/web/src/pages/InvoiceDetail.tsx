@@ -16,6 +16,7 @@ import { WhatsAppContact } from "../components/WhatsApp";
 import { phoneText, splitPhone, toE164 } from "../lib/dialCodes";
 import { pushLive } from "../components/XeroPush";
 import { SendToXero } from "../components/XeroInvoicePush";
+import { SendInvoice } from "../components/SendInvoice";
 import type { Info as BooksInfo } from "../components/Accounting";
 
 const selectClass = fieldClass;
@@ -261,6 +262,7 @@ export function InvoiceDetail() {
         <CreatedInvoice d={d} mayBeInXero={mayBeInXero} canWrite={canWrite} action={action} open={open} onCancel={() => setAction(null)} reload={load} onNotice={setNotice}
           onDiscarded={() => nav("/invoices")} />
       ) : null}
+      {d.source === "created" && canWrite && d.lifecycle !== "draft" && d.lifecycle !== "void" ? <SendInvoice invoiceId={d.id} onSent={() => void load()} /> : null}
       {d.source === "created" && d.lifecycle !== "draft" ? <SendToXero invoiceId={d.id} number={d.invoice_number} lifecycle={d.lifecycle} linked={Boolean(d.external_provider)} onChanged={() => void load()} onMayBeInXero={setMayBeInXero} /> : null}
 
       <div className="grid gap-2.5 lg:grid-cols-2">

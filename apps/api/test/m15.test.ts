@@ -1,0 +1,334 @@
+/**
+ * Milestone 15 (D89): send an invoice from NoChase (email with the PDF, the PDF on WhatsApp), and the 15-minute sync.
+ * TEST project only, synthetic data. FakeEmail, FakeWhatsApp and FakeBooks: nothing reaches Resend, Meta, Kapso or Xero.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { FastifyInstance } from "fastify";
+import { buildApp } from "../src/app.js";
+import { createVerifier } from "../src/auth.js";
+import { createPool, type Db } from "../src/db.js";
+import { FakeEmail, type EmailConfig } from "../src/email.js";
+import { FakeWhatsApp, MetaCloudWhatsApp, type WhatsAppConfig } from "../src/whatsapp.js";
+import { FakeBooks } from "../src/accounting.js";
+import { makeAccountingSyncJob } from "../src/accounting-sync.js";
+import { invoicePdf, pdfFileName, pdfSafe, type PdfInvoice } from "../src/invoice-pdf.js";
+import { createUser, localStack, ownerPool } from "./local.js";
+
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 240_000 });
+
+let app: FastifyInstance;
+let db: Db;
+let owner: ReturnType<typeof ownerPool>;
+type U = Awaited<ReturnType<typeof createUser>>;
+let admin: U, member: U, viewer: U, outsider: U;
+let biz = "";
+let today = "";
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type J = any;
+const fakeEmail = new FakeEmail();
+const cfg: EmailConfig = { provider: fakeEmail, allowlist: [], dailyLimit: 1_000_000 };
+const fakeWa = new FakeWhatsApp();
+const wa: WhatsAppConfig = { provider: fakeWa, allowlist: [], appSecret: "m15-secret", verifyToken: "m15-verify", template: null, displayNumber: null };
+const books = new FakeBooks();
+const tag = Math.random().toString(36).slice(2, 8);
+const phone = `+9190${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
+
+const call = (u: U, method: "GET" | "POST" | "PATCH", url: string, payload?: unknown) =>
+  app.inject({ method, url, headers: { authorization: `Bearer ${u.token}` }, ...(payload === undefined ? {} : { payload: payload as object }) });
+
+async function makeInvoice(name: string, issue = true): Promise<string> {
+  const r = await call(admin, "POST", "/invoices", {
+    new_client: { name: `${name} ${tag}`, email: `ap+${name.toLowerCase()}-${tag}@m15.example.com`, contact_name: "Asha Rao", phone: "+91 98765 43210", address: "4 Marine Drive\nMumbai" },
+    currency: "INR", issue_date: today, terms_days: 30, tax_rate: "18", notes: "Thank you for your business.",
+    lines: [{ description: "Website design", quantity: "1", unit_price: "40000.00" }, { description: "Support (hours)", quantity: "2.5", unit_price: "2000.00" }],
+  });
+  expect(r.statusCode, r.body).toBe(201);
+  const id = r.json().id as string;
+  if (issue) { const i = await call(admin, "POST", `/invoices/${id}/issue`, {}); expect(i.statusCode, i.body).toBe(200); }
+  return id;
+}
+const emailOf = async (id: string) => (await owner.query(
+  "select ct.email from invoices i join contacts ct on ct.customer_id = i.customer_id and ct.is_billing where i.id = $1", [id])).rows[0].email as string;
+const preview = async (id: string, channel = "email", u = member) => (await call(u, "GET", `/invoices/${id}/send-preview?channel=${channel}`)).json() as J;
+const send = (id: string, hash: string, channel = "email", extra: Record<string, unknown> = {}, u = member) =>
+  call(u, "POST", `/invoices/${id}/send`, { channel, content_hash: hash, ...extra });
+const sends = async (id: string) => (await owner.query("select channel::text, provider, result, recipient from invoice_sends where invoice_id = $1 order by created_at", [id])).rows as J[];
+const settings = (b: Record<string, unknown>) => call(admin, "PATCH", "/settings", b);
+
+beforeAll(async () => {
+  const st = localStack();
+  db = createPool(st.apiDbUrl);
+  owner = ownerPool();
+  app = await buildApp({ db, verify: createVerifier(st.apiUrl), corsOrigins: [], rateLimitPerMinute: 100000, email: cfg, whatsapp: wa,
+    accounting: { adapters: { quickbooks: books }, appUrl: "https://app.example.com" } });
+  await app.ready();
+  [admin, member, viewer, outsider] = (await Promise.all(["m15-admin", "m15-member", "m15-viewer", "m15-outsider"].map((l) => createUser(l)))) as [U, U, U, U];
+  biz = (await call(admin, "POST", "/businesses", { name: "M15 Studio", time_zone: "Asia/Kolkata", home_currency: "INR", reply_to_email: "accounts@m15.example.com" })).json().business.id;
+  await call(outsider, "POST", "/businesses", { name: "M15 Other", time_zone: "UTC", home_currency: "USD" });
+  await owner.query("insert into memberships (user_id, business_id, role) values ($1, $3, 'member'), ($2, $3, 'viewer')", [member.id, viewer.id, biz]);
+  today = (await owner.query("select (now() at time zone 'Asia/Kolkata')::date::text as d")).rows[0].d;
+});
+afterAll(async () => {
+  await app?.close();
+  await db?.end();
+  await owner?.end();
+});
+
+// ============================================================================ the PDF
+describe("M15-T01: the PDF made on the server", () => {
+  const base: PdfInvoice = {
+    number: "NC-1004", lifecycle: "open", currency: "INR", exponent: 2, issue_date: "2026-12-01", due_date: "2026-12-31", po_number: "PO-7",
+    notes: "Thanks", subtotal_minor: "4500000", tax_rate: "18.00", tax_minor: "810000", total_minor: "5310000", paid_minor: "0", balance_minor: "5310000",
+    lines: [{ description: "Design", quantity: "1.000", unit_price_minor: "4500000", line_total_minor: "4500000" }],
+    customer: { name: "Northwind", address: "1 Road", contact_name: "Tom", contact_email: "ap@northwind.example.com" },
+    business: { name: "Orbit Digital", address: "2 Street", tax_number: "GST1", email: "accounts@orbit.example.com", phone: "+919876543210" },
+  };
+  it("is a PDF; amounts carry the currency code; letters the font lacks become ? instead of failing", async () => {
+    const b = await invoicePdf(base);
+    expect(String.fromCharCode(...b.subarray(0, 5))).toBe("%PDF-");
+    expect(pdfSafe("₹ 100 · Café 日本")).toBe("? 100 · Café ??");
+    expect(pdfFileName("NC/10 04")).toBe("Invoice NC-10-04.pdf");
+    const odd = await invoicePdf({ ...base, customer: { ...base.customer, name: "株式会社 Ünïcode ₹" }, notes: "x".repeat(3000) });
+    expect(odd.length).toBeGreaterThan(1000);
+  });
+  it("many lines run onto more pages", async () => {
+    const one = await invoicePdf(base);
+    const many = await invoicePdf({ ...base, lines: Array.from({ length: 80 }, (_, k) => ({ ...base.lines[0]!, description: `Line ${k} ${"long words ".repeat(12)}` })) });
+    const pages = (b: Uint8Array) => (Buffer.from(b).toString("latin1").match(/\/Type \/Page\b/g) ?? []).length;
+    expect(pages(one)).toBe(1);
+    expect(pages(many)).toBeGreaterThan(2);
+  });
+  it("GET /invoices/:id/pdf: the business's own invoice only", async () => {
+    const id = await makeInvoice("Pdfco");
+    const r = await call(viewer, "GET", `/invoices/${id}/pdf`);
+    expect(r.statusCode).toBe(200);
+    expect(r.headers["content-type"]).toContain("application/pdf");
+    expect(r.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await call(outsider, "GET", `/invoices/${id}/pdf`)).statusCode).toBe(404);
+  });
+});
+
+// ============================================================================ by email
+describe("M15-T02: send an invoice by email, with the PDF", () => {
+  let id = "";
+  beforeAll(async () => { id = await makeInvoice("Mailco"); });
+
+  it("who may send: Admin and Member; a Viewer and another business can't", async () => {
+    expect((await call(viewer, "GET", `/invoices/${id}/send-preview?channel=email`)).statusCode).toBe(403);
+    expect((await call(outsider, "GET", `/invoices/${id}/send-preview?channel=email`)).statusCode).toBe(404);
+    expect((await send(id, "0".repeat(32), "email", {}, viewer)).statusCode).toBe(403);
+  });
+
+  it("the preview shows exactly what goes, and every gate in order; nothing is sent while a gate is shut", async () => {
+    const p = await preview(id);
+    expect(p).toMatchObject({ channel: "email", subject: expect.stringMatching(/^Invoice .+ from M15 Studio$/), attachment: expect.stringMatching(/^Invoice .+\.pdf$/), can_send: false });
+    expect(p.body).toMatch(/^Hello Asha Rao,\n\nPlease find attached invoice .+ for INR 53,100\.00, due on /);
+    expect(p.problem.code).toBe("not_test_inbox");
+    cfg.allowlist.push(await emailOf(id));
+    expect((await preview(id)).problem.code).toBe("sending_off"); // the kill switch is off by default
+    const r = await send(id, (await preview(id)).content_hash);
+    expect(r.statusCode).toBe(409);
+    expect(r.json().code).toBe("sending_off");
+    expect(fakeEmail.sent.length).toBe(0);
+    expect(await sends(id)).toEqual([]);
+  });
+
+  it("sends once, with the PDF attached and the accounts email for replies; the history says so", async () => {
+    expect((await settings({ sending_enabled: true })).statusCode).toBe(200);
+    const p = await preview(id);
+    expect(p.can_send, JSON.stringify(p.problem)).toBe(true);
+    const r = await send(id, p.content_hash);
+    expect(r.statusCode, r.body).toBe(200);
+    expect(r.json().status).toBe("sent");
+    const m = fakeEmail.sent.at(-1)!;
+    expect(m).toMatchObject({ to: p.to, subject: p.subject, text: p.body, replyTo: "accounts@m15.example.com", fromName: "M15 Studio" });
+    expect(m.attachments).toHaveLength(1);
+    expect(m.attachments![0]!.filename).toBe(p.attachment);
+    expect(Buffer.from(m.attachments![0]!.contentBase64, "base64").subarray(0, 5).toString()).toBe("%PDF-");
+    expect(await sends(id)).toEqual([{ channel: "email", provider: "fake", result: "sent", recipient: p.to }]);
+    const d = (await call(member, "GET", `/invoices/${id}/detail`)).json();
+    expect(d.timeline.map((t: J) => t.text)).toContain(`Invoice sent by email to ${p.to}`);
+  });
+
+  it("a second send needs a second, explicit yes; changed content needs a new preview", async () => {
+    const p = await preview(id);
+    expect(p.sent_before[0]).toMatchObject({ channel: "email", result: "sent" });
+    const n = fakeEmail.sent.length;
+    const again = await send(id, p.content_hash);
+    expect(again.json().code).toBe("already_sent");
+    expect((await send(id, "f".repeat(32), "email", { send_again: true })).json().code).toBe("content_changed");
+    expect(fakeEmail.sent.length).toBe(n);
+    const ok = await send(id, p.content_hash, "email", { send_again: true });
+    expect(ok.json().status, ok.body).toBe("sent");
+    expect(fakeEmail.sent.length).toBe(n + 1);
+    // a payment changes the content: the old preview is refused
+    const pay = await call(member, "POST", `/invoices/${id}/payments`, { amount: "1000.00", currency: "INR", paid_on: today, kind: "payment" });
+    expect(pay.statusCode, pay.body).toBeLessThan(300);
+    expect((await send(id, p.content_hash, "email", { send_again: true })).json().code).toBe("content_changed");
+  });
+
+  it("a refusal is 'failed' and an unclear answer is 'unknown' (never 'not sent'); both blocks are recorded", async () => {
+    const id2 = await makeInvoice("Failco");
+    cfg.allowlist.push(await emailOf(id2));
+    fakeEmail.mode = "fail";
+    const f = await send(id2, (await preview(id2)).content_hash);
+    expect(f.json().status).toBe("failed");
+    fakeEmail.mode = "lostReply";
+    const u = await send(id2, (await preview(id2)).content_hash);
+    expect(u.json().status).toBe("unknown");
+    fakeEmail.mode = "ok";
+    expect((await sends(id2)).map((s) => s.result)).toEqual(["failed", "unknown"]);
+    expect((await send(id2, (await preview(id2)).content_hash)).json().code).toBe("already_sent"); // it may have arrived
+  });
+
+  it("drafts, void invoices and invoices from the books are never sent; an opted-out contact is not written to", async () => {
+    const draft = await makeInvoice("Draftco", false);
+    expect((await preview(draft)).problem.code).toBe("draft");
+    const h = "invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status";
+    const imp = await call(admin, "POST", "/imports/invoices", { csv: `${h}\nIMP-${tag},Importco ${tag},AP,ap@imp.m15.example.com,INR,100.00,${today},${today},,,` });
+    await call(admin, "POST", `/imports/${imp.json().batch_id}/commit`, {});
+    const impId = (await owner.query("select id from invoices where business_id = $1 and invoice_number = $2", [biz, `IMP-${tag}`])).rows[0].id;
+    expect((await preview(impId)).problem.code).toBe("not_created_here");
+    const out = await makeInvoice("Stopco");
+    const c = (await owner.query("select ct.id from invoices i join contacts ct on ct.customer_id = i.customer_id and ct.is_billing where i.id = $1", [out])).rows[0].id;
+    expect((await call(member, "PATCH", `/contacts/${c}`, { opted_out: true, reason: "Asked to stop" })).statusCode).toBe(200);
+    expect((await preview(out)).problem.code).toBe("opted_out");
+  });
+
+  it("invoice sends count towards the one daily limit", async () => {
+    const id3 = await makeInvoice("Limitco");
+    cfg.allowlist.push(await emailOf(id3));
+    const used = (await owner.query("select private.messages_sent_today() as n")).rows[0].n as number;
+    cfg.dailyLimit = used;
+    const r = await send(id3, (await preview(id3)).content_hash);
+    cfg.dailyLimit = 1_000_000;
+    expect(r.json().code).toBe("daily_limit");
+    expect(await sends(id3)).toEqual([]);
+  });
+});
+
+// ============================================================================ on WhatsApp
+describe("M15-T03: the invoice PDF on WhatsApp", () => {
+  let id = "";
+  let contact = "";
+  beforeAll(async () => {
+    id = await makeInvoice("Waco");
+    contact = (await owner.query("select ct.id from invoices i join contacts ct on ct.customer_id = i.customer_id and ct.is_billing where i.id = $1", [id])).rows[0].id;
+    await owner.query("update contacts set phone_e164 = $2 where id = $1", [contact, phone]);
+  });
+
+  it("needs the client's agreement first", async () => {
+    expect((await preview(id, "whatsapp")).problem.code).toBe("no_opt_in");
+    const o = await call(member, "PATCH", `/contacts/${contact}/whatsapp`, { action: "opt_in", source: "form", wording: "I agree to WhatsApp messages" });
+    expect(o.statusCode, o.body).toBe(200);
+    expect((await preview(id, "whatsapp")).problem.code).toBe("not_test_phone");
+  });
+
+  it("outside the 24-hour window and with no approved invoice template, nothing is sent", async () => {
+    wa.allowlist.push(phone);
+    const p = await preview(id, "whatsapp");
+    expect(p.problem.code).toBe("window_closed");
+    expect((await send(id, p.content_hash, "whatsapp")).statusCode).toBe(409);
+    expect(fakeWa.uploads).toEqual([]);
+  });
+
+  it("with the approved template (Meta), the PDF is uploaded and sent as its header, with the five variables", async () => {
+    wa.invoiceTemplate = { name: "invoice_ready", language: "en" };
+    const p = await preview(id, "whatsapp");
+    expect(p.can_send, JSON.stringify(p.problem)).toBe(true);
+    expect(p.body).toMatch(/^Hello Asha Rao, M15 Studio has sent you invoice .+ for INR 53,100\.00, due on .+\. The PDF is attached\./);
+    const r = await send(id, p.content_hash, "whatsapp");
+    expect(r.json().status, r.body).toBe("sent");
+    expect(fakeWa.uploads).toEqual([p.attachment]);
+    const m = fakeWa.sent.at(-1) as J;
+    expect(m).toMatchObject({ kind: "template", to: phone, name: "invoice_ready", headerDocument: { filename: p.attachment } });
+    expect(m.bodyParams).toHaveLength(5);
+    expect(m.bodyParams[0]).toBe("Asha Rao");
+    expect(new MetaCloudWhatsApp("t", "123456").payloadFor(m).template).toMatchObject({ components: [{ type: "header" }, { type: "body" }] });
+    wa.invoiceTemplate = null;
+  });
+
+  it("a failed upload sends nothing and says so", async () => {
+    const id2 = await makeInvoice("Waupco");
+    const c2 = (await owner.query("select ct.id from invoices i join contacts ct on ct.customer_id = i.customer_id and ct.is_billing where i.id = $1", [id2])).rows[0].id;
+    await owner.query("update contacts set phone_e164 = $2 where id = $1", [c2, phone]);
+    await call(member, "PATCH", `/contacts/${c2}/whatsapp`, { action: "opt_in", source: "form", wording: "I agree" });
+    wa.invoiceTemplate = { name: "invoice_ready", language: "en" };
+    fakeWa.uploadFails = true;
+    const n = fakeWa.sent.length;
+    const r = await send(id2, (await preview(id2, "whatsapp")).content_hash, "whatsapp");
+    fakeWa.uploadFails = false;
+    wa.invoiceTemplate = null;
+    expect(r.json().status).toBe("failed");
+    expect(fakeWa.sent.length).toBe(n);
+  });
+
+  it("simulation mode: the PDF appears on the on-screen phone; nothing reaches WhatsApp, even with sending off", async () => {
+    expect((await settings({ whatsapp_simulation: true, sending_enabled: false })).statusCode).toBe(200);
+    const id3 = await makeInvoice("Simco");
+    const c3 = (await owner.query("select ct.id from invoices i join contacts ct on ct.customer_id = i.customer_id and ct.is_billing where i.id = $1", [id3])).rows[0].id;
+    await owner.query("update contacts set phone_e164 = '+15550001111' where id = $1", [c3]);
+    await call(member, "PATCH", `/contacts/${c3}/whatsapp`, { action: "opt_in", source: "form", wording: "I agree" });
+    const n = fakeWa.sent.length, u = fakeWa.uploads.length;
+    const p = await preview(id3, "whatsapp");
+    expect(p).toMatchObject({ can_send: true, simulated: true });
+    const r = await send(id3, p.content_hash, "whatsapp");
+    expect(r.json().status, r.body).toBe("sent");
+    expect(r.json().message).toMatch(/^Simulated/);
+    expect([fakeWa.sent.length, fakeWa.uploads.length]).toEqual([n, u]);
+    const shown = (await owner.query("select body from whatsapp_simulated_messages where business_id = $1 and phone = '+15550001111'", [biz])).rows;
+    expect(shown.at(-1).body).toMatch(/^📄 Invoice .+\.pdf\nHello Asha Rao/);
+    expect((await sends(id3))[0]).toMatchObject({ provider: "simulation", result: "sent" });
+    await settings({ whatsapp_simulation: false, sending_enabled: true });
+  });
+});
+
+// ============================================================================ the 15-minute sync
+describe("M15-T04: the books every 15 minutes", () => {
+  beforeAll(async () => {
+    await owner.query(`insert into accounting_connections (business_id, provider, connected_account_id, org_name, status, connected_at, org_id)
+                       values ($1, 'quickbooks', $2, 'Sandbox Company', 'connected', now(), '9341')`, [biz, `qb_m15_${tag}`]);
+  });
+
+  it("the schedule queues one light sync per connected business, not again within 14 minutes (checked in a rolled-back transaction)", async () => {
+    const c = await owner.connect();
+    try {
+      await c.query("begin");
+      await c.query("select private.enqueue_auto_sync()");
+      const mine = async () => (await c.query(`select count(*)::int n from pgmq.q_nochase_jobs where message->>'name' = 'accounting_sync'
+                                               and message->>'business_id' = $1 and message->'payload'->>'trigger' = 'auto'`, [biz])).rows[0].n;
+      expect(await mine()).toBe(1);
+      await c.query("insert into sync_runs (business_id, provider, org_id, trigger, started_by, status, finished_at) values ($1, 'quickbooks', '9341', 'auto', $2, 'ok', now())", [biz, admin.id]);
+      await c.query("select private.enqueue_auto_sync()");
+      expect(await mine()).toBe(1);
+      expect((await c.query("select count(*)::int n from cron.job where jobname = 'nochase-books-sync' and schedule = '*/15 * * * *'")).rows[0].n).toBe(1);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+
+  it("a quiet automatic run is recorded as 'auto' and leaves no audit entry; one that changes something does", async () => {
+    const job = makeAccountingSyncJob({ adapters: { quickbooks: books }, appUrl: null });
+    const ctx = { msgId: "1", attempt: 1, businessId: biz, db };
+    await job({ business_id: biz, trigger: "auto" }, ctx);
+    const audits = async () => (await owner.query("select count(*)::int n from audit_events where business_id = $1 and action = 'books_synced'", [biz])).rows[0].n as number;
+    const runs = async () => (await owner.query("select trigger, status from sync_runs where business_id = $1 order by started_at", [biz])).rows;
+    expect(await runs()).toEqual([{ trigger: "auto", status: "ok" }]);
+    expect(await audits()).toBe(0);
+    books.invoices = [{ id: `m15-${tag}`, number: `QB-${tag}`, customerId: "77", customerName: `Books Client ${tag}`, email: null, currency: "INR",
+      total: "500.00", balance: "500.00", issueDate: today, dueDate: today, voided: false }];
+    await owner.query("update sync_runs set started_at = now() - interval '20 minutes' where business_id = $1", [biz]);
+    await job({ business_id: biz, trigger: "auto" }, ctx);
+    expect((await runs()).at(-1)).toEqual({ trigger: "auto", status: "ok" });
+    expect(await audits()).toBe(1);
+  });
+
+  it("an unreachable service on an automatic run is not retried by the queue (the next run is 15 minutes away)", async () => {
+    books.fail = true;
+    const job = makeAccountingSyncJob({ adapters: { quickbooks: books }, appUrl: null });
+    await expect(job({ business_id: biz, trigger: "auto" }, { msgId: "2", attempt: 1, businessId: biz, db })).resolves.toBeUndefined();
+    books.fail = false;
+    expect((await owner.query("select status from sync_runs where business_id = $1 order by started_at desc limit 1", [biz])).rows[0].status).toBe("failed");
+  });
+});

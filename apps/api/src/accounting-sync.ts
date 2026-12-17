@@ -405,7 +405,7 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
 }
 
 /** A whole sync (steps 1–3). `inTx` runs a transaction as the person (or, for the daily job, the earliest Admin). */
-export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: string, actor: string, trigger: "daily" | "manual") {
+export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: string, actor: string, trigger: "daily" | "manual" | "auto") {
   // 1. start a run
   const start = await inTx(async (tx) => {
     const { rows: c } = await tx.query<{ provider: BooksProvider; connected_account_id: string; status: string; org_id: string | null }>(
@@ -467,7 +467,9 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
         `update public.sync_runs set status = $2, finished_at = now(), customers_added = $3, invoices_added = $4, invoices_updated = $5,
                 invoices_voided = $6, payments_recorded = $7, problems = $8 where id = $1`,
         [start.runId, status, counts.customers_added, counts.invoices_added, counts.invoices_updated, counts.invoices_voided, counts.payments_recorded, JSON.stringify(problems)]);
-      await tx.query(`insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
+      // M15: a 15-minute run that found nothing to change leaves no audit entry (96 a day would bury the real ones)
+      const quiet = trigger === "auto" && status === "ok" && Object.values(counts).every((n) => n === 0);
+      if (!quiet) await tx.query(`insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
                       values ($1, $2, 'accounting', $3, 'books_synced', $4)`,
         [businessId, actor, start.runId, JSON.stringify({ provider: start.provider, trigger, status, ...counts, problems: problems.length })]);
       // a safety net: something approved that no queued job is going to send (V14-24)
@@ -487,21 +489,23 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
 }
 
 /**
+ * The sync job for one business: nightly (D69 #3), every 15 minutes (trigger "auto", M15/D89) and after a push to the books.
  * The nightly sync job for one business (queued before its daily check, D69 #3). Acts as the business's earliest
  * Admin, like the daily job. Not connected any more, or a sync already running: nothing to do.
  */
 export function makeAccountingSyncJob(cfg: AccountingConfig): JobHandler {
-  return async (_payload, ctx) => {
+  return async (payload, ctx) => {
     if (!ctx.businessId) throw new Error("accounting sync job without a business");
+    const trigger = payload.trigger === "auto" ? "auto" : "daily";
     const { rows } = await ctx.db.query<{ actor: string | null }>("select private.daily_job_actor($1) as actor", [ctx.businessId]);
     const actor = rows[0]?.actor;
     if (!actor) throw new Error("accounting sync job: the business has no Admin");
     try {
-      await runSync(cfg, (fn) => withUser(ctx.db, { sub: actor, role: "authenticated" }, fn), ctx.businessId, actor, "daily");
+      await runSync(cfg, (fn) => withUser(ctx.db, { sub: actor, role: "authenticated" }, fn), ctx.businessId, actor, trigger);
     } catch (e) {
       if (e instanceof ApiError && ["not_connected", "already_running", "accounting_off", "company_unknown"].includes(e.code)) return;
       // the run is already recorded as failed with its reason; one retry by the queue is enough
-      if (e instanceof ApiError && e.code === "accounting_unavailable" && ctx.attempt >= 2) return;
+      if (e instanceof ApiError && e.code === "accounting_unavailable" && (trigger === "auto" || ctx.attempt >= 2)) return; // the next run is 15 minutes away
       throw e;
     }
   };

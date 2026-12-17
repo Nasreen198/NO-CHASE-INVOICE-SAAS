@@ -20,7 +20,7 @@ export interface Connection { provider: Provider; org_name: string | null; statu
   /** the last sync failed because the tool refused the sign-in: only signing in again helps (V14-27) */
   sign_in_ended?: boolean }
 export interface Run {
-  id: string; provider: Provider; trigger: "daily" | "manual"; status: "running" | "ok" | "partial" | "failed"; started_at: string; finished_at: string | null;
+  id: string; provider: Provider; trigger: "daily" | "manual" | "auto"; status: "running" | "ok" | "partial" | "failed"; started_at: string; finished_at: string | null;
   customers_added: number; invoices_added: number; invoices_updated: number; invoices_voided: number; payments_recorded: number;
   problems: Array<{ kind: string; ref: string; reason: string }>; error: string | null;
 }
@@ -183,7 +183,7 @@ export function BooksLinkCard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 max-w-xl">
           <p className="text-[13px] font-semibold">Accounting: {connected ? name : tools}</p>
-          <p className="text-[12px] text-muted">Synced every morning and on Sync now. {info?.push?.available && info.push.enabled && info.push.status === "connected" ? "Pushes only payments an Admin approves." : "Read only."}</p>
+          <p className="text-[12px] text-muted">Synced every 15 minutes, every morning and on Sync now. {info?.push?.available && info.push.enabled && info.push.status === "connected" ? "Pushes only payments an Admin approves." : "Read only."}</p>
         </div>
         {!info ? <Pill>{loadError ? "Couldn't check" : "Checking…"}</Pill> : !info.available.length ? <Pill>Not set up yet</Pill>
           : connected ? (c?.sign_in_ended ? <Pill tone="warn">Sign in again</Pill> : <Pill tone="ok">Connected</Pill>) : c?.status === "pending" ? <Pill tone="warn">Waiting for sign-in</Pill>

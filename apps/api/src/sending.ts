@@ -360,9 +360,10 @@ export async function prepareSend(tx: Tx, businessId: string, actor: string, id:
 export async function showOnSimulatedPhone(tx: Tx, businessId: string, customerId: string, m: OutgoingWhatsApp) {
   if (m.kind === "template") throw new Error("a simulated message is never a template"); // prepareSend builds a list in simulation mode
   const options = m.kind === "list" ? m.rows : m.kind === "buttons" ? m.buttons : [];
+  const body = m.kind === "document" ? `📄 ${m.filename}\n${m.caption}` : m.body; // the phone shows a PDF as its name
   await tx.query(
     "insert into public.whatsapp_simulated_messages (business_id, customer_id, phone, direction, body, options) values ($1, $2, $3, 'to_client', $4, $5::jsonb)",
-    [businessId, customerId, m.to, m.body, JSON.stringify(options)]);
+    [businessId, customerId, m.to, body, JSON.stringify(options)]);
 }
 
 export async function completeSend(tx: Tx, id: string, plan: Extract<SendPlan, { kind: "send" }>,

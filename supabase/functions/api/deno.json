@@ -4,6 +4,7 @@
     "@fastify/cors": "npm:@fastify/cors@^11.4.3",
     "@fastify/rate-limit": "npm:@fastify/rate-limit@^11.3.0",
     "jose": "npm:jose@^6.2.18",
+    "pdf-lib": "npm:pdf-lib@1.17.1",
     "pg": "npm:pg@^8.23.1"
   },
   "compilerOptions": { "types": ["npm:@types/pg@^8"] }

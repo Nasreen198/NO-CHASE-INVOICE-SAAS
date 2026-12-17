@@ -26,6 +26,19 @@ export function api<T>(path: string, init: { method?: string; body?: unknown } =
   return p;
 }
 
+/** A file from the API (the invoice PDF), with the user's access token. */
+export async function apiFile(path: string): Promise<Blob> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch(`${env.apiUrl}${path}`, { headers: { ...apiHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) } }).catch(() => null);
+  if (!res) throw new ApiError(0, "network", "Can't reach the NoChase server right now. Try again in a moment.");
+  if (!res.ok) {
+    const json = await res.json().catch(() => null);
+    throw new ApiError(res.status, json?.code ?? "error", json?.message ?? `Request failed (${res.status})`);
+  }
+  return res.blob();
+}
+
 async function request<T>(path: string, init: { method?: string; body?: unknown }): Promise<T> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;

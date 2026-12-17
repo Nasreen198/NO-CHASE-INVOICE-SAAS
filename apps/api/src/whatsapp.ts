@@ -21,13 +21,21 @@ export type OutgoingWhatsApp =
   | { kind: "text"; to: string; body: string }
   | { kind: "list"; to: string; body: string; buttonLabel: string; rows: Array<{ id: string; title: string }> }
   | { kind: "buttons"; to: string; body: string; buttons: Array<{ id: string; title: string }> }
-  | { kind: "template"; to: string; name: string; language: string; bodyParams: string[]; quickReplyPayloads: string[] };
+  | { kind: "template"; to: string; name: string; language: string; bodyParams: string[]; quickReplyPayloads: string[];
+      /** M15: a PDF shown at the top of the template (the invoice template), by the id an upload returned */
+      headerDocument?: { mediaId: string; filename: string } }
+  /** M15 (D89): a PDF (the invoice), inside the 24-hour window, by the id an upload returned */
+  | { kind: "document"; to: string; mediaId: string; filename: string; caption: string };
+
+export type WaUploadResult = { ok: true; mediaId: string } | { ok: false; error: string };
 
 /** uncertain = Meta may have sent it (timeout, network error, 5xx): never treated as "not sent". */
 export type WaSendResult = { ok: true; providerId: string } | { ok: false; error: string; uncertain: boolean };
 export interface WhatsAppProvider {
   readonly name: "meta" | "kapso" | "fake" | "simulation";
   send(m: OutgoingWhatsApp): Promise<WaSendResult>;
+  /** M15: stores a PDF with WhatsApp, for a document message. Nothing is sent to anyone by an upload. */
+  upload?(pdf: Uint8Array, filename: string): Promise<WaUploadResult>;
 }
 
 export interface WhatsAppConfig {
@@ -40,6 +48,8 @@ export interface WhatsAppConfig {
   verifyToken: string | null;
   /** the approved utility template for a reminder sent outside the 24-hour window */
   template: { name: string; language: string } | null;
+  /** M15: the approved template that carries the invoice PDF outside the 24-hour window (Meta only; not set = only inside it) */
+  invoiceTemplate?: { name: string; language: string } | null;
   /** the sending number as shown in Meta (display only; never a secret) */
   displayNumber: string | null;
   /** our sending number's id at Meta: a signed webhook call about another number is ignored (V13-13). Not set = not checked. */
@@ -69,12 +79,19 @@ export class MetaCloudWhatsApp implements WhatsAppProvider {
       case "buttons":
         return { ...base, type: "interactive", interactive: { type: "button", body: { text: m.body },
           action: { buttons: m.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
+      case "document":
+        return { ...base, type: "document", document: { id: m.mediaId, filename: m.filename, caption: m.caption } };
       case "template":
         return { ...base, type: "template", template: { name: m.name, language: { code: m.language }, components: [
+          ...(m.headerDocument ? [{ type: "header", parameters: [{ type: "document", document: { id: m.headerDocument.mediaId, filename: m.headerDocument.filename } }] }] : []),
           { type: "body", parameters: m.bodyParams.map((t) => ({ type: "text", text: t })) },
           ...m.quickReplyPayloads.map((p, i) => ({ type: "button", sub_type: "quick_reply", index: String(i), parameters: [{ type: "payload", payload: p }] })),
         ] } };
     }
+  }
+
+  upload(pdf: Uint8Array, filename: string): Promise<WaUploadResult> {
+    return uploadMedia(`https://graph.facebook.com/${this.graphVersion}/${this.phoneNumberId}/media`, { Authorization: `Bearer ${this.token}` }, pdf, filename, this.timeoutMs);
   }
 
   async send(m: OutgoingWhatsApp): Promise<WaSendResult> {
@@ -112,6 +129,10 @@ export class KapsoWhatsApp implements WhatsAppProvider {
   readonly name = "kapso" as const;
   private bodies = new MetaCloudWhatsApp("", "");
   constructor(private apiKey: string, private phoneNumberId: string, private timeoutMs = 10_000) {}
+
+  upload(pdf: Uint8Array, filename: string): Promise<WaUploadResult> {
+    return uploadMedia(`https://api.kapso.ai/meta/whatsapp/v24.0/${this.phoneNumberId}/media`, { "X-API-Key": this.apiKey }, pdf, filename, this.timeoutMs);
+  }
 
   async send(m: OutgoingWhatsApp): Promise<WaSendResult> {
     if (m.kind === "template") return { ok: false, uncertain: false, error: "WhatsApp: the Kapso test number cannot send templates" };
@@ -155,6 +176,29 @@ export class SimulatedWhatsApp implements WhatsAppProvider {
 }
 export const SIMULATED_WHATSAPP = new SimulatedWhatsApp();
 
+/** Stores a PDF with WhatsApp (Meta's /media, or Kapso's copy of it) and returns its id. Sends nothing to anyone. */
+async function uploadMedia(url: string, auth: Record<string, string>, pdf: Uint8Array, filename: string, timeoutMs: number): Promise<WaUploadResult> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs * 2);
+  try {
+    const form = new FormData();
+    form.append("messaging_product", "whatsapp");
+    form.append("type", "application/pdf");
+    form.append("file", new Blob([pdf.slice().buffer as ArrayBuffer], { type: "application/pdf" }), filename);
+    const res = await fetch(url, { method: "POST", signal: ctrl.signal, redirect: "error", headers: auth, body: form });
+    const json = (await res.json().catch(() => ({}))) as { id?: string; error?: string | { message?: string } };
+    if (!res.ok || !json.id) {
+      const msg = typeof json.error === "string" ? json.error : json.error?.message;
+      return { ok: false, error: `WhatsApp upload ${res.status}: ${(msg ?? "no media id").slice(0, 200)}` };
+    }
+    return { ok: true, mediaId: json.id };
+  } catch (err) {
+    return { ok: false, error: ctrl.signal.aborted ? "WhatsApp did not take the PDF in time" : `WhatsApp unreachable: ${(err as Error).message.slice(0, 150)}` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** For tests: records every call; can be told to fail or hang. Never sends anything. */
 export class FakeWhatsApp implements WhatsAppProvider {
   readonly name = "fake" as const;
@@ -163,6 +207,14 @@ export class FakeWhatsApp implements WhatsAppProvider {
   private tag = Math.random().toString(36).slice(2, 8);
   /** fail = refused (4xx); hang = no answer, not sent; lostReply = SENT but the answer was lost (the dangerous case) */
   mode: "ok" | "fail" | "hang" | "lostReply" = "ok";
+  uploads: string[] = [];
+  uploadFails = false;
+  async upload(pdf: Uint8Array, filename: string): Promise<WaUploadResult> {
+    if (this.uploadFails) return { ok: false, error: "WhatsApp upload 400: refused" };
+    if (pdf.length < 100 || String.fromCharCode(...pdf.subarray(0, 5)) !== "%PDF-") return { ok: false, error: "not a PDF" };
+    this.uploads.push(filename);
+    return { ok: true, mediaId: `media-${this.tag}-${this.uploads.length}` };
+  }
   async send(m: OutgoingWhatsApp): Promise<WaSendResult> {
     if (this.mode === "fail") return { ok: false, uncertain: false, error: "WhatsApp 400 (131047): refused" };
     if (this.mode === "hang") { await new Promise((r) => setTimeout(r, 50)); return { ok: false, uncertain: true, error: "WhatsApp did not answer within 10 s" }; }
@@ -186,6 +238,7 @@ export function whatsappConfigFromEnv(get: (k: string) => string | undefined): W
   const token = (get("WHATSAPP_ACCESS_TOKEN") ?? "").trim();
   const phoneId = (get("WHATSAPP_PHONE_NUMBER_ID") ?? "").trim();
   const tpl = (get("WHATSAPP_TEMPLATE_REMINDER") ?? "").trim();
+  const invTpl = (get("WHATSAPP_TEMPLATE_INVOICE") ?? "").trim();
   // Kapso (D88) sends only when it is named here. If its key is missing, nothing is sent: it never falls back to Meta unnoticed.
   // A name we don't know sends nothing either.
   const chosen = (get("WHATSAPP_PROVIDER") ?? "").trim().toLowerCase();
@@ -202,6 +255,7 @@ export function whatsappConfigFromEnv(get: (k: string) => string | undefined): W
     appSecret: (get("WHATSAPP_APP_SECRET") ?? "").trim() || null,
     verifyToken: (get("WHATSAPP_VERIFY_TOKEN") ?? "").trim() || null,
     template: tpl && !useKapso ? { name: tpl, language: (get("WHATSAPP_TEMPLATE_LANGUAGE") ?? "").trim() || "en" } : null,
+    invoiceTemplate: invTpl && !useKapso ? { name: invTpl, language: (get("WHATSAPP_TEMPLATE_LANGUAGE") ?? "").trim() || "en" } : null,
     displayNumber: (get(useKapso ? "KAPSO_DISPLAY_NUMBER" : "WHATSAPP_DISPLAY_NUMBER") ?? "").trim() || null,
     phoneNumberId: phoneId || null,
     // Read even when Kapso is not the sender: a STOP sent to the test number must still be heard after switching back.
