@@ -259,7 +259,7 @@ describe("SendInvoice original PDF upload", () => {
     const path = await import("node:path");
     const headers = fs.readFileSync(path.resolve(process.cwd(), "public/_headers"), "utf8");
     expect(headers).toContain("frame-src 'self' blob:");
-    expect(headers).toContain("frame-ancestors 'none'");
+    expect(headers).toContain("frame-ancestors 'self'");
     expect(headers).toContain("object-src 'none'");
 
     const { PdfPreviewModal } = await import("./PdfPreviewModal");
