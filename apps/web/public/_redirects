@@ -1,0 +1,3 @@
+# Missing hashed assets must return 404 instead of falling back to index.html (which would serve text/html with Cache-Control for /assets/*).
+/assets/* /404.html 404
+/* /index.html 200
