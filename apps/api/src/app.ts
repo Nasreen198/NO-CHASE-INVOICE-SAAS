@@ -444,7 +444,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // M15: send an invoice to the client (email with the PDF, or the PDF on WhatsApp). Same gates as reminders.
   registerM15(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 }, whatsapp: deps.whatsapp });
   // M13: WhatsApp. Shares ONE daily limit with email.
-  registerM13(app, { asUser, requireRole, db: deps.db, whatsapp: deps.whatsapp ?? NO_WHATSAPP, dailyLimit: () => deps.email?.dailyLimit ?? 100 });
+  registerM13(app, { asUser, requireRole, db: deps.db, whatsapp: deps.whatsapp ?? NO_WHATSAPP, email: deps.email, dailyLimit: () => deps.email?.dailyLimit ?? 100 });
   registerM10(app, { asUser, requireRole, mail: deps.mail ?? { provider: null, webhookSecret: null, appUrl: null }, db: deps.db });
   const accounting = deps.accounting ?? { adapters: {}, appUrl: null };
   registerM11(app, { asUser, requireRole, accounting });

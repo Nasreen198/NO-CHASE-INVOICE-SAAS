@@ -180,6 +180,7 @@ export interface InvoiceDetail extends InvoiceRow {
   external_provider?: "quickbooks" | "xero" | "zoho_books" | null;
   subtotal_minor?: string | null; tax_rate?: string | null; tax_minor?: string | null;
   notes?: string | null; issued_at?: string | null; voided_reason?: string | null; customer_address?: string | null;
+  original_pdf_name?: string | null;
   lines?: InvoiceLine[];
 }
 export interface InvoiceLine { position: number; description: string; quantity: string; unit_price_minor: string; line_total_minor: string }
@@ -236,6 +237,8 @@ export interface Draft {
   template_name: string;
   template_label: string;
   status: "draft" | "blocked" | "cancelled" | "approved" | "queued" | "sent" | "failed";
+  /** WhatsApp's asynchronous status callback; null means only provider acceptance is known. */
+  delivery_status?: "sent" | "delivered" | "read" | "failed" | null;
   block_reason: string | null;
   checks: { ok: boolean; problems: string[]; warnings?: string[] } | null;
   facts_snapshot: { invoices: DraftSnapshotInvoice[]; totals: Array<{ currency: string; exponent: number; balance_minor: string }>; recipient: { email: string; name: string | null; channel?: "email" | "whatsapp"; phone?: string } };

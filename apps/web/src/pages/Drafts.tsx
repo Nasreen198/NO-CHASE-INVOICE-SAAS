@@ -9,6 +9,7 @@ import { refreshAll } from "../components/Activity";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime, REPLY_LABEL, type Draft, type ReplyCategory } from "../lib/api";
 import { formatMoney } from "../lib/money";
+import { reminderDeliverySentence, reminderStatusLabel, sendAcceptedNotice } from "../lib/reminder-status";
 
 /** What to do with a draft in each state (Phase B; approval is never skipped). */
 const NEXT: Record<Draft["status"], string> = {
@@ -22,7 +23,7 @@ const NEXT: Record<Draft["status"], string> = {
 };
 
 interface ClientHistory {
-  reminders: Array<{ id: string; status: string; subject: string; created_at: string; sent_at: string | null; invoice_numbers: string[] }>;
+  reminders: Array<{ id: string; status: string; channel?: string; delivery_status?: "sent" | "delivered" | "read" | "failed" | null; subject: string; created_at: string; sent_at: string | null; invoice_numbers: string[] }>;
   replies: Array<{ id: string; category: ReplyCategory; received_on: string; note: string | null; invoice_numbers: string[] }>;
 }
 /** Phase B: the client's earlier reminders and replies, so the reviewer sees what happened before (read-only). */
@@ -49,7 +50,7 @@ function BeforeThis({ customerId, draftId }: { customerId: string; draftId: stri
                 {earlier.map((r) => (
                   <li key={r.id} className="py-1.5">
                     <Link to={`/approvals/${r.id}`} className="font-medium hover:text-accent2">{r.subject}</Link>
-                    <span className="block text-muted">{r.status === "sent" && r.sent_at ? `Sent ${day(r.sent_at)}` : `${r.status[0]!.toUpperCase()}${r.status.slice(1)}, ${day(r.created_at)}`}{r.invoice_numbers.length ? ` · ${r.invoice_numbers.join(", ")}` : ""}</span>
+                    <span className="block text-muted">{r.status === "sent" && r.sent_at ? `${reminderStatusLabel(r.status, r.channel, r.delivery_status ?? null)} ${day(r.sent_at)}` : `${r.status[0]!.toUpperCase()}${r.status.slice(1)}, ${day(r.created_at)}`}{r.invoice_numbers.length ? ` · ${r.invoice_numbers.join(", ")}` : ""}</span>
                   </li>
                 ))}
               </ul>
@@ -80,7 +81,7 @@ function DraftStatus({ d }: { d: Draft }) {
   if (d.status === "blocked") return <Pill tone="accent">Blocked</Pill>;
   if (d.status === "approved") return <Pill tone="ok">Approved: ready to send</Pill>;
   if (d.status === "queued") return <Pill tone="warn">Waiting</Pill>;
-  if (d.status === "sent") return <Pill tone="ok">Sent</Pill>;
+  if (d.status === "sent") return <Pill tone={d.channel === "whatsapp" && !["delivered", "read"].includes(d.delivery_status ?? "") ? "neutral" : "ok"}>{reminderStatusLabel(d.status, d.channel, d.delivery_status)}</Pill>;
   if (d.status === "failed") return <Pill tone="accent">Failed: not sent</Pill>;
   return <Pill>Cancelled</Pill>;
 }
@@ -117,7 +118,7 @@ export function Drafts() {
         <Link to={`/approvals/${d.id}`} className="font-semibold hover:text-accent2">{d.customer_name}</Link>{" "}
         <ChannelPill channel={d.channel} />
         <span className="block break-words text-muted sm:ml-2 sm:inline">{d.template_label} · {d.facts_snapshot.invoices.map((i) => i.number).join(", ")} · to <span className="[overflow-wrap:anywhere]">{d.recipient}</span></span>
-        {d.status === "sent" && d.sent_at ? <span className="block text-[11.5px] text-dim">Sent {when(d.sent_at)}</span>
+        {d.status === "sent" && d.sent_at ? <span className="block text-[11.5px] text-dim">{d.channel === "whatsapp" ? `${reminderStatusLabel(d.status, d.channel, d.delivery_status)} · ${when(d.sent_at)}` : `Sent ${when(d.sent_at)}`}</span>
           : d.block_reason ? <span className="block text-[11.5px] text-dim">{d.block_reason}</span> : null}
       </span>
       <DraftStatus d={d} />
@@ -220,11 +221,14 @@ export function DraftReview() {
     } finally { setBusy(false); }
   }
   async function send() {
+    if (!d) return;
+    const channel = d.channel;
+    const recipient = d.recipient;
     setBusy(true); setError(null); setNotice(null);
     try {
       const r = await api<{ status: string; message: string }>(`/reminders/${id}/send`, { method: "POST", body: {} });
       await load(); refreshAll();
-      if (r.status === "sent") setNotice(r.message); else setError(r.message);
+      if (r.status === "sent") setNotice(sendAcceptedNotice(channel, recipient)); else setError(r.message);
     } catch (e) {
       if (e instanceof ApiError && e.code === "facts_changed" && (e.details as { new_draft_id?: string } | undefined)?.new_draft_id) {
         nav(`/approvals/${(e.details as { new_draft_id: string }).new_draft_id}`);
@@ -278,7 +282,7 @@ export function DraftReview() {
           </p>
         ) : null}
         {d.checks?.warnings?.length ? <ul className="mt-3 list-disc pl-5 text-[12px] text-warn">{d.checks.warnings.map((w) => <li key={w}>{w}</li>)}</ul> : null}
-        {d.status === "sent" && d.sent_at ? <p className="mt-3 rounded-lg bg-ok/10 px-3 py-2 text-[12.5px] text-ok">Sent to {d.recipient} on {when(d.sent_at)}.</p> : null}
+        {d.status === "sent" && d.sent_at ? <p className={`mt-3 rounded-lg px-3 py-2 text-[12.5px] ${d.channel === "whatsapp" && !["delivered", "read"].includes(d.delivery_status ?? "") ? "bg-card text-muted" : "bg-ok/10 text-ok"}`}>{reminderDeliverySentence(d.channel, d.delivery_status ?? null, d.recipient, when(d.sent_at))}</p> : null}
         {d.status === "draft" && d.block_reason ? (
           <p className="mt-3 rounded-lg bg-card px-3 py-2 text-[12.5px]"><b className="font-semibold">Back for review: </b>{d.block_reason}</p>
         ) : null}

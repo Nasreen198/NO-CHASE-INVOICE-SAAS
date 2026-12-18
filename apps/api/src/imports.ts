@@ -78,7 +78,7 @@ function checkColumns(headers: string[], known: readonly string[], required: rea
 // ======================================================================================================
 
 export const INVOICE_COLUMNS = ["invoice_number", "customer_name", "contact_name", "contact_email", "currency", "total",
-  "issue_date", "due_date", "terms_days", "po_number", "status"] as const;
+  "issue_date", "due_date", "terms_days", "po_number", "status", "line_items", "subtotal", "tax_rate", "tax"] as const;
 const INVOICE_REQUIRED = ["invoice_number", "customer_name", "currency", "total"] as const;
 type InvoiceStatus = "open" | "draft" | "void";
 
@@ -91,6 +91,10 @@ export interface InvoiceRow {
   currency: string;
   exponent: Exponent;
   total_minor: bigint;
+  subtotal_minor: bigint | null;
+  tax_rate: string | null;
+  tax_minor: bigint | null;
+  lines: Array<{ description: string; quantity: string; unit_price_minor: bigint; line_total_minor: bigint; tax_minor: bigint | null }>;
   issue_date: string | null;
   due_date: string | null;
   po_number: string | null;
@@ -124,6 +128,50 @@ export function validateInvoiceRecords(records: CsvRecord[]) {
     if (cur && !("error" in cur) && v("total")) {
       const a = parseAmount(v("total"), cur.code, cur.exponent);
       if ("error" in a) err("total", a.error); else total = a.minor;
+    }
+
+    let subtotal: bigint | null = null;
+    let taxMinor: bigint | null = null;
+    let taxRate: string | null = null;
+    let lines: InvoiceRow["lines"] = [];
+    if (v("line_items")) {
+      try {
+        const raw = JSON.parse(v("line_items")) as unknown;
+        if (!Array.isArray(raw) || raw.length < 1 || raw.length > 200) throw new Error();
+        lines = raw.map((entry, index) => {
+          if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error();
+          const line = entry as Record<string, unknown>;
+          if (Object.keys(line).some((k) => !["description", "quantity", "unit_price"].includes(k))) throw new Error();
+          const description = typeof line.description === "string" ? line.description.trim() : "";
+          const quantityText = typeof line.quantity === "string" || typeof line.quantity === "number" ? String(line.quantity) : "";
+          const priceText = typeof line.unit_price === "string" || typeof line.unit_price === "number" ? String(line.unit_price) : "";
+          const q = /^(?:0|[1-9]\d{0,5})(?:\.\d{1,3})?$/.test(quantityText) ? Math.round(Number(quantityText) * 1000) : 0;
+          const price = cur && !("error" in cur) ? parseAmount(priceText, cur.code, cur.exponent) : null;
+          if (!description || description.length > 500 || !q || !price || "error" in price) throw new Error();
+          const lineTotal = (BigInt(q) * price.minor + 500n) / 1000n;
+          return { description, quantity: (q / 1000).toFixed(3), unit_price_minor: price.minor, line_total_minor: lineTotal, tax_minor: null };
+        });
+        const sum = lines.reduce((n, line) => n + line.line_total_minor, 0n);
+        subtotal = v("subtotal") && cur && !("error" in cur) ? (() => { const a = parseAmount(v("subtotal"), cur.code, cur.exponent); return "error" in a ? null : a.minor; })() : sum;
+        if (subtotal === null || subtotal !== sum) throw new Error();
+        if (v("tax_rate")) {
+          if (!/^(?:100|\d{1,2})(?:\.\d{1,2})?$/.test(v("tax_rate"))) throw new Error();
+          taxRate = Number(v("tax_rate")).toFixed(2);
+        }
+        if (v("tax")) {
+          if (!cur || "error" in cur) throw new Error();
+          const a = parseAmount(v("tax"), cur.code, cur.exponent);
+          if ("error" in a) throw new Error();
+          taxMinor = a.minor;
+        } else if (taxRate !== null) {
+          taxMinor = (subtotal * BigInt(Math.round(Number(taxRate) * 100)) + 5000n) / 10000n;
+        } else if (total === subtotal) taxMinor = 0n;
+        if (taxMinor !== null && total !== null && subtotal + taxMinor !== total) throw new Error();
+      } catch {
+        err("line_items", `Line items or tax details on row ${row} are invalid or don't add up to total`);
+      }
+    } else if (v("subtotal") || v("tax_rate") || v("tax")) {
+      err("line_items", "Give valid line_items JSON when adding subtotal or tax details");
     }
 
     const status = (v("status").toLowerCase() || "open") as InvoiceStatus;
@@ -166,7 +214,8 @@ export function validateInvoiceRecords(records: CsvRecord[]) {
     if (errors.length === before && cur && !("error" in cur) && total !== null) {
       rows.push({
         row, invoice_number: number, customer_name: v("customer_name"), contact_name: v("contact_name") || null,
-        contact_email: email, currency: cur.code, exponent: cur.exponent, total_minor: total, issue_date: issue,
+        contact_email: email, currency: cur.code, exponent: cur.exponent, total_minor: total, subtotal_minor: subtotal,
+        tax_rate: taxRate, tax_minor: taxMinor, lines, issue_date: issue,
         due_date: due, po_number: v("po_number") || null, status, status_given: v("status") !== "",
       });
     }
@@ -348,16 +397,31 @@ export async function applyInvoicePlan(tx: Tx, businessId: string, actor: string
   if (n.length) {
     const res = await tx.query<{ id: string; invoice_number: string }>(
       `insert into public.invoices (business_id, customer_id, invoice_number, currency, currency_exponent, total_minor,
-                                    issue_date, due_date, po_number, lifecycle)
-       select $1, x.customer_id, x.num, x.cur, x.exp, x.total, x.issue, x.due, x.po, x.status::public.invoice_lifecycle
-         from unnest($2::uuid[], $3::text[], $4::text[], $5::smallint[], $6::bigint[], $7::date[], $8::date[], $9::text[], $10::text[])
-              as x(customer_id, num, cur, exp, total, issue, due, po, status)
+                                    issue_date, due_date, po_number, lifecycle, subtotal_minor, tax_rate, tax_minor)
+       select $1, x.customer_id, x.num, x.cur, x.exp, x.total, x.issue, x.due, x.po, x.status::public.invoice_lifecycle, x.subtotal, x.tax_rate, x.tax
+         from unnest($2::uuid[], $3::text[], $4::text[], $5::smallint[], $6::bigint[], $7::date[], $8::date[], $9::text[], $10::text[],
+                     $11::bigint[], $12::numeric[], $13::bigint[])
+              as x(customer_id, num, cur, exp, total, issue, due, po, status, subtotal, tax_rate, tax)
        returning id, invoice_number`,
       [businessId, n.map((r) => custId.get(r.customer_name.toLowerCase())), n.map((r) => r.invoice_number), n.map((r) => r.currency),
        n.map((r) => r.exponent), n.map((r) => r.total_minor.toString()), n.map((r) => r.issue_date), n.map((r) => r.due_date),
-       n.map((r) => r.po_number), n.map((r) => r.status)],
+       n.map((r) => r.po_number), n.map((r) => r.status), n.map((r) => r.subtotal_minor?.toString() ?? null), n.map((r) => r.tax_rate), n.map((r) => r.tax_minor?.toString() ?? null)],
     );
     created = res.rows;
+    const lineRows = n.flatMap((r) => created.find((c) => c.invoice_number === r.invoice_number) ? r.lines.map((l, position) => ({
+      invoice_id: created.find((c) => c.invoice_number === r.invoice_number)!.id, position: position + 1, ...l,
+    })) : []);
+    if (lineRows.length) {
+      await tx.query("select set_config('nochase.csv_import', 'on', true)");
+      await tx.query(
+        `insert into public.invoice_lines (business_id, invoice_id, position, description, quantity, unit_price_minor, line_total_minor, tax_minor)
+         select $1, x.invoice_id, x.position, x.description, x.quantity::numeric, x.unit_price, x.total, x.tax
+           from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::bigint[], $7::bigint[], $8::bigint[])
+                as x(invoice_id, position, description, quantity, unit_price, total, tax)`,
+        [businessId, lineRows.map((l) => l.invoice_id), lineRows.map((l) => l.position), lineRows.map((l) => l.description), lineRows.map((l) => l.quantity),
+         lineRows.map((l) => l.unit_price_minor.toString()), lineRows.map((l) => l.line_total_minor.toString()), lineRows.map((l) => l.tax_minor?.toString() ?? null)]);
+      await tx.query("select set_config('nochase.csv_import', '', true)");
+    }
   }
 
   // 4. changes, in one statement. The rows were locked when the plan was made, so every one must match (V2-01/02).

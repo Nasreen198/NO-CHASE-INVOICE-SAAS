@@ -669,7 +669,7 @@ export function Dashboard() {
         <Panel className={cn("transition-opacity", switching && "opacity-60")}>
           <h2 className="mb-3 text-[16px] font-bold tracking-tight">Follow-up performance <span className="text-[12px] font-normal text-dim">· {rangeWords}</span></h2>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-            <Stat to="/approvals" title="Reminders sent" value={recent ? String(recent.counts.reminders_sent) : null} note={rangeWords} error={errors.recent} />
+            <Stat to="/approvals" title="Reminders accepted" value={recent ? String(recent.counts.reminders_sent) : null} note={rangeWords} error={errors.recent} />
             <Stat to="/replies" title="Client replies" value={recent ? String(recent.counts.replies) : null} note={rangeWords} error={errors.recent} />
             <Stat to={period ? `/payments?from=${period.from}&to=${period.to}` : "/payments"} title="Payments" value={recent ? String(recent.counts.payments) : null} note={rangeWords} error={errors.recent} />
             <Stat to="/invoices?view=overdue" title="Average days late" value={overview ? (overview.avg_days_late != null && overview.overdue_invoices ? plural(overview.avg_days_late, "day") : "–") : null}

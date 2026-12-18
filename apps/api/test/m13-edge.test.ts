@@ -350,10 +350,16 @@ describe("E8. what Meta says happened to a message", () => {
     await h.enroll("Estat");
     const { id } = await h.sendReminder("Estat");
     const pid = await providerId(id);
+    const accepted = (await h.call(h.member, "GET", `/reminders/${id}`)).json();
+    expect(accepted).toMatchObject({ status: "sent", delivery_status: null });
     await h.ok(h.hook(h.statusMsg(pid, "delivered", h.phoneOf("Estat"))));
     expect((await deliveryStatus(id)).delivery_status).toBe("delivered");
+    expect((await h.call(h.member, "GET", `/reminders/${id}`)).json().delivery_status).toBe("delivered");
+    const client = (await h.call(h.member, "GET", `/clients/${await h.cid("Estat")}`)).json();
+    expect(client.reminders.find((r: J) => r.id === id).delivery_status).toBe("delivered");
     await h.ok(h.hook(h.statusMsg(pid, "read", h.phoneOf("Estat"))));
     expect((await deliveryStatus(id)).delivery_status).toBe("read");
+    expect((await h.call(h.member, "GET", `/reminders/${id}`)).json().delivery_status).toBe("read");
     await h.ok(h.hook(h.statusMsg(pid, "delivered", h.phoneOf("Estat")))); // late, out of order: never goes backwards
     expect((await deliveryStatus(id)).delivery_status).toBe("read");
     await h.ok(h.hook(h.statusMsg("wamid.unknown", "failed", h.phoneOf("Estat"), { code: 131031, title: "x" })));
@@ -369,6 +375,7 @@ describe("E8. what Meta says happened to a message", () => {
     const r = await h.reminder(id);
     expect(r.status).toBe("failed");
     expect(r.block_reason).toMatch(/131031/);
+    expect((await h.call(h.member, "GET", `/reminders/${id}`)).json()).toMatchObject({ status: "failed", delivery_status: "failed" });
     const st = (await h.call(h.admin, "GET", "/whatsapp/status")).json();
     expect(st.last_error).toMatchObject({ code: 131031, title: "Business Account locked" });
     // a message that never arrived must not count as "reminded". The failed reminder is still there to retry or discard,

@@ -279,4 +279,17 @@ describe("M13-W03: the Settings tile and the draft options", () => {
     for (const t of ["I will pay", "Need more time", "I have a query", /More options: Already paid · Stop WhatsApp messages/]) expect(screen.getByText(t)).toBeTruthy();
     return violations(container).then((v) => expect(v).toEqual([]));
   });
+  it("shows missing-PDF status and attach link when a client requests an unavailable invoice PDF", async () => {
+    itemsList.value = [{
+      ...base,
+      id: "w-pdf-1",
+      kind: "other",
+      detail: "Can you share a copy of invoice T6-006?\n(PDF is unavailable for T6-006: missing line/tax details and no original PDF attached. Attach the original PDF on the invoice page.)",
+      invoices: [{ id: "inv-t6", number: "T6-006", currency: "GBP", balance_minor: "420000", exponent: 2, due_date: "2026-12-31" }],
+    }];
+    shell(<WhatsAppReplies />);
+    await screen.findByText(/PDF is unavailable for T6-006/);
+    const attachLink = screen.getByRole("link", { name: "Attach original PDF on T6-006" });
+    expect(attachLink.getAttribute("href")).toBe("/invoices/inv-t6");
+  });
 });

@@ -265,9 +265,9 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(document.getElementById(groups[1]!.getAttribute("aria-describedby")!)!.textContent).toMatch(/The due date passed 1 to 30 days ago/);
     expect(q.getByText(/USD only\. Pick another currency above/)).toBeTruthy();
     // the key figures: reminders sent (no percentage), and where each opens
-    const reminders = q.getByRole("link", { name: /Reminders sent/ });
+    const reminders = q.getByRole("link", { name: /Reminders accepted/ });
     expect(reminders.getAttribute("href")).toBe("/approvals");
-    expect(reminders.textContent).toMatch(/Reminders sent4last 30 days/);
+    expect(reminders.textContent).toMatch(/Reminders accepted4last 30 days/);
     expect(q.queryByText(/Paid after a reminder/)).toBeNull();
     expect(q.getByRole("link", { name: /Average days late/ }).getAttribute("href")).toBe("/invoices?view=overdue");
     expect(q.getByRole("link", { name: /Promised this week/ }).getAttribute("href")).toBe("/invoices?view=promised");

@@ -65,10 +65,10 @@ export function ActivityRow() {
   const p = a?.paid_after_reminder;
   return (
     <div className="grid grid-cols-1 gap-2.5 min-[520px]:grid-cols-2 lg:grid-cols-4">
-      <Card title="Reminders sent (last 7 days)" value={a ? String(a.week.sent) : "–"}
-        note={note(a ? (a.week.blocked ? `${a.week.blocked} more stopped by the final check` : "emails sent after approval") : "")} />
+      <Card title="Reminders accepted (last 7 days)" value={a ? String(a.week.sent) : "–"}
+        note={note(a ? (a.week.blocked ? `${a.week.blocked} more stopped by the final check` : "accepted by the provider after approval") : "")} />
       <Card title="Paid after a reminder" value={p ? (p.reminded ? `${p.paid} of ${p.reminded}` : "–") : "–"}
-        note={note(p?.reminded ? "invoices reminded in the last 30 days, now paid" : "No reminders sent in the last 30 days")} />
+        note={note(p?.reminded ? "invoices reminded in the last 30 days, now paid" : "No reminders accepted in the last 30 days")} />
       <Panel className="px-4 py-3.5">
         <p className="flex justify-between gap-2 text-[13.5px] font-semibold text-ink"><span className="flex items-center gap-1.5"><span aria-hidden className="h-3.5 w-1 shrink-0 rounded-full bg-accent" />Client replies (last 7 days)</span><Link to="/replies" className="text-accent2 underline">Replies</Link></p>
         <p className="mt-1 text-[22px] font-semibold tracking-tight">{a ? String(a.week.replies) : "–"}</p>

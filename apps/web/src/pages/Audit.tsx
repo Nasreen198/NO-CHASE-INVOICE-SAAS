@@ -15,7 +15,7 @@ const ACTION: Record<string, string> = {
   promise_kept: "Promise kept", promise_broken: "Promise broken", reminder_paused: "Reminder paused for review", dispute_opened: "Dispute opened", dispute_resolved: "Dispute resolved", opted_out: "Contact opted out",
   billing_contact_changed: "Billing contact changed", draft_created: "Reminder draft prepared", draft_edited: "Draft edited", draft_discarded: "Draft discarded",
   draft_cancelled: "Draft replaced", reminder_approved: "Reminder approved", send_waiting: "Waiting to send", send_blocked: "Sending stopped by a check",
-  reminder_sent: "Reminder sent (email or WhatsApp)", send_failed: "Sending failed", send_unknown: "Sending result unclear", reply_recorded: "Client reply recorded",
+  reminder_sent: "Reminder accepted by provider", send_failed: "Sending failed", send_unknown: "Sending result unclear", reply_recorded: "Client reply recorded",
   task_done: "Task done", escalated_to_person: "Handed to a person", daily_job_ran: "Daily check ran", member_added: "Team member added",
   member_role_changed: "Role changed", member_removed: "Team member removed", cross_tenant_access_refused: "Access to another business refused",
   // the accounting tool (M11), so the Xero page can link to its syncs here

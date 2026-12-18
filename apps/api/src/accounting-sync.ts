@@ -51,6 +51,8 @@ export function minorOf(dec: string, exponent: Exponent): bigint | null {
 export interface Row {
   ext: string; number: string; customerExt: string; customerName: string; email: string | null;
   currency: string; exponent: Exponent; total: bigint; received: bigint; issue: string | null; due: string; voided: boolean; deleted?: boolean;
+  subtotal?: bigint | null; taxTotal?: bigint | null; taxRate?: string | null;
+  lines?: Array<{ description: string; quantity: string; unitPrice: bigint; lineTotal: bigint; taxAmount: bigint | null }>;
 }
 
 /** Checks one invoice from the books; a Row (ids not yet prefixed with the company), or a Problem saying why it can't come in. */
@@ -79,9 +81,25 @@ export function checkBookInvoice(i: BookInvoice, provider: BooksProvider): Row |
   if (!due) return p("No due date or invoice date");
   if (i.issueDate && due < i.issueDate) return p("The due date is before the invoice date");
   const email = i.email && EMAIL.test(i.email) && i.email.length <= 254 ? i.email : null;
+  const subtotal = i.subtotal ? minorOf(i.subtotal, cur.exponent) : null;
+  const taxTotal = i.taxTotal ? minorOf(i.taxTotal, cur.exponent) : null;
+  const lines = i.lines?.map((line) => {
+    const quantity = /^(?:0|[1-9]\d{0,5})(?:\.\d{1,3})?$/.test(line.quantity) ? Number(line.quantity).toFixed(3) : "";
+    const unitPrice = minorOf(line.unitPrice, cur.exponent);
+    const lineTotal = minorOf(line.lineTotal, cur.exponent);
+    const taxAmount = line.taxAmount ? minorOf(line.taxAmount, cur.exponent) : null;
+    return quantity && line.description.trim() && unitPrice !== null && lineTotal !== null && (!line.taxAmount || taxAmount !== null)
+      ? { description: line.description.trim().slice(0, 500), quantity, unitPrice, lineTotal, taxAmount } : null;
+  });
+  const usableLines = lines?.every((line) => line !== null) ? lines as NonNullable<Row["lines"]> : undefined;
+  const usableSubtotal = subtotal !== null && usableLines && usableLines.reduce((sum, line) => sum + line.lineTotal, 0n) === subtotal ? subtotal : null;
+  const usableTax = taxTotal !== null && (!usableLines || usableLines.every((line) => line.taxAmount !== null)) &&
+    (!usableLines || usableLines.reduce((sum, line) => sum + (line.taxAmount ?? 0n), 0n) === taxTotal) ? taxTotal : null;
   return {
     ext: i.id, number, customerExt: i.customerId, customerName: i.customerName, email, currency: cur.code, exponent: cur.exponent,
     total: voided ? 0n : total, received: voided ? 0n : total - balance, issue: i.issueDate, due, voided, ...(i.deleted ? { deleted: true } : {}),
+    subtotal: usableSubtotal, taxTotal: usableTax, taxRate: i.taxRate ?? null,
+    ...(usableLines && usableSubtotal !== null && usableTax !== null ? { lines: usableLines } : {}),
   };
 }
 const isProblem = (r: Row | Problem): r is Problem => "reason" in r;
@@ -90,7 +108,7 @@ const nameKey = (n: string) => n.trim().toLowerCase();
 interface Existing {
   id: string; invoice_number: string; external_id: string | null; customer_id: string; currency: string; total_minor: string;
   issue_date: string | null; due_date: string; lifecycle: string; source: string; voided_reason: string | null;
-  net_minor: string; sync_net_minor: string;
+  net_minor: string; sync_net_minor: string; subtotal_minor: string | null; tax_rate: string | null; tax_minor: string | null;
 }
 
 /** Step 3: writes one snapshot of the books. Exported for tests. `org` is the company id in the tool. */
@@ -141,11 +159,17 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
     [businessId, provider, rows.map((r) => r.ext), rows.map((r) => r.number), deleted]);
   const { rows: existing } = await tx.query<Existing>(
     `select i.id, i.invoice_number, i.external_id, i.customer_id, i.currency, i.total_minor::text, i.issue_date::text, i.due_date::text,
+            i.subtotal_minor::text, i.tax_rate::text, i.tax_minor::text,
             i.lifecycle::text, i.source::text, i.voided_reason, (i.total_minor - b.balance_minor)::text as net_minor,
             coalesce((select sum(case when p.kind = 'payment' then p.amount_minor when p.kind = 'reversal' then -p.amount_minor else 0 end)
                         from public.payments p where p.invoice_id = i.id and p.source = 'sync'), 0)::text as sync_net_minor
        from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
       where i.id = any($1::uuid[])`, [locked.map((l) => l.id)]);
+  const { rows: storedLines } = await tx.query<{ invoice_id: string; description: string; quantity: string; unit_price_minor: string; line_total_minor: string; tax_minor: string | null }>(
+    "select invoice_id, description, quantity::text, unit_price_minor::text, line_total_minor::text, tax_minor::text from public.invoice_lines where business_id = $1 and invoice_id = any($2::uuid[]) order by invoice_id, position",
+    [businessId, existing.filter((e) => e.source !== "created").map((e) => e.id)]);
+  const storedById = new Map<string, typeof storedLines>();
+  for (const line of storedLines) storedById.set(line.invoice_id, [...(storedById.get(line.invoice_id) ?? []), line]);
   const liveExt = new Set(rows.filter((r) => !r.voided).map((r) => r.ext));
   const byExt = new Map(existing.filter((e) => e.external_id).map((e) => [e.external_id!, e]));
   const byNumber = new Map(existing.filter((e) => !e.external_id).map((e) => [e.invoice_number, e]));
@@ -254,16 +278,25 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
   if (freshOk.length) {
     const res = await tx.query<{ id: string; external_id: string }>(
       `insert into public.invoices (business_id, customer_id, invoice_number, currency, currency_exponent, total_minor, issue_date, due_date,
-                                    lifecycle, source, external_provider, external_id)
-       select $1, x.cid, x.num, x.cur, x.exp, x.total, x.issue, x.due, 'open', 'sync', $2, x.ext
-         from unnest($3::uuid[], $4::text[], $5::text[], $6::smallint[], $7::bigint[], $8::date[], $9::date[], $10::text[])
-              as x(cid, num, cur, exp, total, issue, due, ext)
+                                    lifecycle, source, external_provider, external_id, subtotal_minor, tax_rate, tax_minor)
+       select $1, x.cid, x.num, x.cur, x.exp, x.total, x.issue, x.due, 'open', 'sync', $2, x.ext, x.subtotal, x.tax_rate, x.tax
+         from unnest($3::uuid[], $4::text[], $5::text[], $6::smallint[], $7::bigint[], $8::date[], $9::date[], $10::text[], $11::bigint[], $12::numeric[], $13::bigint[])
+              as x(cid, num, cur, exp, total, issue, due, ext, subtotal, tax_rate, tax)
        returning id, external_id`,
       [businessId, provider, freshOk.map((r) => custId.get(r.customerExt)), freshOk.map((r) => r.number), freshOk.map((r) => r.currency),
-       freshOk.map((r) => r.exponent), freshOk.map((r) => r.total.toString()), freshOk.map((r) => r.issue), freshOk.map((r) => r.due), freshOk.map((r) => r.ext)]);
+       freshOk.map((r) => r.exponent), freshOk.map((r) => r.total.toString()), freshOk.map((r) => r.issue), freshOk.map((r) => r.due), freshOk.map((r) => r.ext),
+       freshOk.map((r) => r.subtotal?.toString() ?? null), freshOk.map((r) => r.taxRate), freshOk.map((r) => r.taxTotal?.toString() ?? null)]);
     created = res.rows;
     counts.invoices_added = created.length;
     const byExtRow = new Map(freshOk.map((r) => [r.ext, r]));
+    const lineRows = created.flatMap((c) => (byExtRow.get(c.external_id)?.lines ?? []).map((line, position) => ({ id: c.id, position: position + 1, line })));
+    if (lineRows.length) await tx.query(
+      `insert into public.invoice_lines (business_id, invoice_id, position, description, quantity, unit_price_minor, line_total_minor, tax_minor)
+       select $1, x.invoice_id, x.position, x.description, x.quantity::numeric, x.unit_price, x.total, x.tax
+         from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::bigint[], $7::bigint[], $8::bigint[])
+              as x(invoice_id, position, description, quantity, unit_price, total, tax)`,
+      [businessId, lineRows.map((l) => l.id), lineRows.map((l) => l.position), lineRows.map((l) => l.line.description), lineRows.map((l) => l.line.quantity),
+       lineRows.map((l) => l.line.unitPrice.toString()), lineRows.map((l) => l.line.lineTotal.toString()), lineRows.map((l) => l.line.taxAmount?.toString() ?? null)]);
     await tx.query(
       `insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
        select $1, $2, 'invoice', x.id, 'synced_in', x.after from unnest($3::text[], $4::jsonb[]) as x(id, after)`,
@@ -285,6 +318,12 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
     if (!r.voided) cmp("total", toDecimal(e.total_minor, r.exponent), toDecimal(r.total, r.exponent));
     cmp("issue_date", e.issue_date, r.issue);
     cmp("due_date", e.due_date, r.due);
+    const existingLines = (storedById.get(e.id) ?? []).map((line) => ({ description: line.description, quantity: Number(line.quantity).toFixed(3), unitPrice: line.unit_price_minor, lineTotal: line.line_total_minor, taxAmount: line.tax_minor }));
+    const nextLines = (r.lines ?? []).map((line) => ({ description: line.description, quantity: line.quantity, unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString(), taxAmount: line.taxAmount?.toString() ?? null }));
+    const detailChanged = e.source !== "created" && (e.subtotal_minor !== (r.subtotal?.toString() ?? null) || e.tax_minor !== (r.taxTotal?.toString() ?? null) ||
+      e.tax_rate !== (r.taxRate ?? null) || JSON.stringify(existingLines) !== JSON.stringify(nextLines));
+    if (detailChanged) { before.invoice_detail = { subtotal_minor: e.subtotal_minor, tax_rate: e.tax_rate, tax_minor: e.tax_minor, lines: existingLines };
+      after.invoice_detail = { subtotal_minor: r.subtotal?.toString() ?? null, tax_rate: r.taxRate ?? null, tax_minor: r.taxTotal?.toString() ?? null, lines: nextLines }; }
     const lifecycle = r.voided ? "void" : e.lifecycle === "void" || e.lifecycle === "draft" ? "open" : e.lifecycle;
     cmp("status", e.lifecycle, lifecycle);
     if (!Object.keys(after).length && e.external_id === r.ext) continue;
@@ -294,12 +333,28 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
     await tx.query(
       `update public.invoices i set invoice_number = x.num, customer_id = x.cid,
               total_minor = case when x.total > 0 then x.total else i.total_minor end, issue_date = x.issue, due_date = x.due,
+              subtotal_minor = case when i.source <> 'created' then x.subtotal else i.subtotal_minor end,
+              tax_rate = case when i.source <> 'created' then x.tax_rate else i.tax_rate end,
+              tax_minor = case when i.source <> 'created' then x.tax else i.tax_minor end,
               lifecycle = x.lc::public.invoice_lifecycle, external_provider = $2, external_id = x.ext
-         from unnest($3::uuid[], $4::text[], $5::uuid[], $6::bigint[], $7::date[], $8::date[], $9::text[], $10::text[])
-              as x(id, num, cid, total, issue, due, lc, ext)
+         from unnest($3::uuid[], $4::text[], $5::uuid[], $6::bigint[], $7::date[], $8::date[], $9::text[], $10::text[], $11::bigint[], $12::numeric[], $13::bigint[])
+              as x(id, num, cid, total, issue, due, lc, ext, subtotal, tax_rate, tax)
         where i.id = x.id and i.business_id = $1`,
       [businessId, provider, upd.map((u) => u.e.id), upd.map((u) => u.r.number), upd.map((u) => u.cid), upd.map((u) => u.r.total.toString()),
-       upd.map((u) => u.r.issue), upd.map((u) => u.r.due), upd.map((u) => u.lifecycle), upd.map((u) => u.r.ext)]);
+       upd.map((u) => u.r.issue), upd.map((u) => u.r.due), upd.map((u) => u.lifecycle), upd.map((u) => u.r.ext),
+       upd.map((u) => u.r.subtotal?.toString() ?? null), upd.map((u) => u.r.taxRate), upd.map((u) => u.r.taxTotal?.toString() ?? null)]);
+    const detailChanges = upd.filter((u) => u.e.source !== "created" && u.lifecycle !== "void" && Object.hasOwn(u.after, "invoice_detail"));
+    if (detailChanges.length) {
+      await tx.query("delete from public.invoice_lines where business_id = $1 and invoice_id = any($2::uuid[])", [businessId, detailChanges.map((u) => u.e.id)]);
+      const lineRows = detailChanges.flatMap((u) => (u.r.lines ?? []).map((line, position) => ({ id: u.e.id, position: position + 1, line })));
+      if (lineRows.length) await tx.query(
+        `insert into public.invoice_lines (business_id, invoice_id, position, description, quantity, unit_price_minor, line_total_minor, tax_minor)
+         select $1, x.invoice_id, x.position, x.description, x.quantity::numeric, x.unit_price, x.total, x.tax
+           from unnest($2::uuid[], $3::int[], $4::text[], $5::text[], $6::bigint[], $7::bigint[], $8::bigint[])
+                as x(invoice_id, position, description, quantity, unit_price, total, tax)`,
+        [businessId, lineRows.map((l) => l.id), lineRows.map((l) => l.position), lineRows.map((l) => l.line.description), lineRows.map((l) => l.line.quantity),
+         lineRows.map((l) => l.line.unitPrice.toString()), lineRows.map((l) => l.line.lineTotal.toString()), lineRows.map((l) => l.line.taxAmount?.toString() ?? null)]);
+    }
     const changed = upd.filter((u) => Object.keys(u.after).length);
     if (changed.length) {
       await tx.query(

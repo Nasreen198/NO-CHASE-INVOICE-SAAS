@@ -7,6 +7,7 @@ import { Buffer } from "node:buffer"; // not a global on the Supabase runtime (M
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Db, Tx } from "./db.js";
+import type { EmailConfig } from "./email.js";
 import { ApiError } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { recheckDrafts } from "./reminders.js";
@@ -21,6 +22,7 @@ export interface M13Helpers {
   requireRole: (m: Membership | null, roles: Role[]) => Membership;
   db: Db;
   whatsapp: WhatsAppConfig;
+  email?: EmailConfig;
   /** the ONE daily limit shared by email and WhatsApp (read each time) */
   dailyLimit: () => number;
 }
@@ -68,7 +70,7 @@ export const OPT_IN_SOURCES = ["form", "email", "verbal_noted", "other"] as cons
 
 export function registerM13(app: FastifyInstance, h: M13Helpers) {
   const { asUser, requireRole, db, whatsapp } = h;
-  const env: FlowEnv = { db, wa: whatsapp, dailyLimit: h.dailyLimit };
+  const env: FlowEnv = { db, wa: whatsapp, email: h.email, dailyLimit: h.dailyLimit };
 
   // ---- the webhook: signed by Meta. Its own scope keeps the raw body for the signature without changing other routes. ----
   app.register(async (scope) => {

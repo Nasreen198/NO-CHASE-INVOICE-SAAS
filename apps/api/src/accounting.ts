@@ -28,6 +28,11 @@ export interface BookInvoice {
   issueDate: string | null;
   dueDate: string | null;
   voided: boolean;
+  /** Source detail retained for invoice PDFs when the books provide it. */
+  subtotal?: string | null;
+  taxTotal?: string | null;
+  taxRate?: string | null;
+  lines?: Array<{ description: string; quantity: string; unitPrice: string; lineTotal: string; taxAmount: string | null }>;
   /** Xero: a draft that was deleted (an approved invoice can only be voided) */
   deleted?: boolean;
 }
@@ -319,6 +324,12 @@ export function xeroInvoice(i: Record<string, unknown>): BookInvoice | null {
   if (!id || !str(c.ContactID)) return null;
   const voided = status === "VOIDED" || status === "DELETED";
   const total = decimalOf(i.Total) ?? "";
+  const rawLines = Array.isArray(i.LineItems) ? i.LineItems as Array<Record<string, unknown>> : [];
+  const parsedLines = rawLines.map((line) => ({
+    description: str(line.Description).trim(), quantity: decimalOf(line.Quantity) ?? "", unitPrice: decimalOf(line.UnitAmount) ?? "",
+    lineTotal: decimalOf(line.LineAmount) ?? "", taxAmount: decimalOf(line.TaxAmount),
+  }));
+  const rates = [...new Set(rawLines.map((line) => decimalOf(line.TaxRate)).filter((rate): rate is string => rate !== null))];
   return {
     id, number: str(i.InvoiceNumber).trim() || null,
     customerId: str(c.ContactID), customerName: str(c.Name).trim(),
@@ -327,6 +338,8 @@ export function xeroInvoice(i: Record<string, unknown>): BookInvoice | null {
     total: voided ? "0" : total,
     balance: voided ? "0" : decimalOf(i.AmountDue) ?? "",
     issueDate: xeroDay(i.DateString ?? i.Date), dueDate: xeroDay(i.DueDateString ?? i.DueDate),
+    subtotal: decimalOf(i.SubTotal), taxTotal: decimalOf(i.TotalTax), taxRate: rates.length === 1 ? rates[0]! : null,
+    ...(parsedLines.length ? { lines: parsedLines } : {}),
     voided, ...(status === "DELETED" ? { deleted: true } : {}),
   };
 }

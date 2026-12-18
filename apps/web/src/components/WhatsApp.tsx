@@ -181,7 +181,14 @@ function ItemCard({ item, canWrite, onDone }: { item: WaItem; canWrite: boolean;
                 <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={busy || note.trim().length < 3} onClick={() => void run("resolve", { note, resume: true })}>I can't verify it: resume follow-up</Button>
               </>
             ) : (
-              <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => void run("resolve", note ? { note } : {})}>Mark as handled</Button>
+              <>
+                {first && item.detail?.includes("PDF is unavailable") ? (
+                  <Link to={`/invoices/${first.id}`} className="inline-flex items-center rounded-lg border border-edge px-3 py-1.5 text-xs font-medium hover:border-muted">
+                    Attach original PDF on {first.number}
+                  </Link>
+                ) : null}
+                <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => void run("resolve", note ? { note } : {})}>Mark as handled</Button>
+              </>
             )}
           </div>
         </div>

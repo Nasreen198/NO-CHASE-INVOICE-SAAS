@@ -107,6 +107,11 @@ async function timeline(tx: Tx, invoiceId: string, businessId: string) {
       case "invoice:invoice_send_sent": text = `Invoice ${a.simulated ? "shown on the WhatsApp simulator" : `sent ${a.channel === "whatsapp" ? "on WhatsApp" : "by email"}`} to ${a.recipient}`; break;
       case "invoice:invoice_send_failed": text = `Invoice not sent to ${a.recipient}: refused`; break;
       case "invoice:invoice_send_unknown": text = `Not sure the invoice reached ${a.recipient}`; break;
+      case "invoice:invoice_copy_requested": text = `Client requested an invoice copy (${a.channel === "whatsapp" ? "WhatsApp" : "email"})`; break;
+      case "invoice:invoice_copy_auto_sent": text = `Automatically sent invoice copy ${a.simulated ? "on the WhatsApp simulator" : `to ${a.recipient}`}`; break;
+      case "invoice:invoice_copy_auto_blocked": text = `Automatic invoice-copy send blocked (${a.code})`; break;
+      case "invoice:invoice_copy_auto_failed": text = `Automatic invoice-copy send failed`; break;
+      case "invoice:invoice_send_delivery_status": text = `WhatsApp delivery status: ${a.delivery_status}`; break;
       case "invoice:synced_in": text = "Added by an accounting sync"; break;
       case "invoice:updated_by_sync": text = "Changed by an accounting sync"; break;
       case "invoice:settled": text = "Marked paid (balance reached zero)"; break;
@@ -285,9 +290,10 @@ export function registerM3(app: FastifyInstance, h: M3Helpers) {
                 b.total_minor::text, b.paid_minor::text, b.credit_minor::text, b.reversed_minor::text, b.credit_reversed_minor::text,
                 b.balance_minor::text, i.issue_date::text, i.due_date::text, i.po_number, i.lifecycle::text,
                 i.source::text, i.subtotal_minor::text, i.tax_rate::text, i.tax_minor::text, i.notes, i.issued_at::text, i.voided_reason,
-                i.external_provider, c.address as customer_address
+                i.external_provider, c.address as customer_address, doc.file_name as original_pdf_name
            from public.invoices i join public.invoice_balances b on b.invoice_id = i.id
            join public.customers c on c.id = i.customer_id and c.business_id = i.business_id
+           left join public.invoice_documents doc on doc.invoice_id = i.id and doc.business_id = i.business_id
           where i.id = $1`, [id]);
       // M9: lines of an invoice made in NoChase (imported invoices have a total only).
       const { rows: lines } = await tx.query(

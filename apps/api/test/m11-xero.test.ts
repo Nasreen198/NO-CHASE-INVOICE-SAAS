@@ -47,6 +47,17 @@ describe("reading Xero's answers", () => {
     for (const t of READ_TOOLS) expect(t).toMatch(/_(GET|QUERY|READ|LIST)_/);
     expect(READ_TOOLS).toEqual(expect.arrayContaining(["XERO_GET_CONNECTIONS", "XERO_LIST_INVOICES", "XERO_LIST_PAYMENTS"]));
   });
+  it("retains Xero line, subtotal, and tax details for the NoChase invoice PDF", () => {
+    const full = xeroInvoice(raw({ Total: 1100, AmountDue: 100, SubTotal: 1000, TotalTax: 100, LineItems: [
+      { Description: "Design", Quantity: 1, UnitAmount: 1000, LineAmount: 1000, TaxAmount: 100, TaxRate: 10 },
+    ] }));
+    expect(full).toMatchObject({ subtotal: "1000", taxTotal: "100", taxRate: "10", lines: [
+      { description: "Design", quantity: "1", unitPrice: "1000", lineTotal: "1000", taxAmount: "100" },
+    ] });
+    expect(checkBookInvoice(full!, "xero")).toMatchObject({ subtotal: 100000n, taxTotal: 10000n, lines: [
+      { description: "Design", quantity: "1.000", unitPrice: 100000n, lineTotal: 100000n, taxAmount: 10000n },
+    ] });
+  });
 });
 
 describe("a business connected to Xero", () => {

@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
-import { FileText, Mail, MessageCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { FileText, Mail, MessageCircle, Upload } from "lucide-react";
 import { Button, ErrorNote, Panel, PanelTitle, Pill, SkeletonRows } from "./ui";
-import { api, ApiError, apiFile } from "../lib/api";
+import { api, ApiError, apiFile, type InvoiceDetail } from "../lib/api";
 import { cn } from "../lib/cn";
 
 type Channel = "email" | "whatsapp";
@@ -14,18 +14,54 @@ const RESULT: Record<string, [string, "ok" | "warn" | "neutral"]> = {
   sent: ["Sent", "ok"], failed: ["Not sent", "warn"], unknown: ["Not sure it arrived", "warn"], pending: ["Sending…", "neutral"],
 };
 const when = (at: string) => new Date(at.replace(" ", "T").replace(/\+00$/, "Z")).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const isAcceptedPdfFile = (file: File) => {
+  const mime = file.type.toLowerCase();
+  return mime === "application/pdf" || mime === "application/x-pdf" || (mime === "" && file.name.toLowerCase().endsWith(".pdf"));
+};
+
+export function hasCompleteImportedPdfDetails(
+  d: Pick<InvoiceDetail, "invoice_number" | "customer_name" | "currency" | "total_minor" | "subtotal_minor" | "tax_minor" | "lines">,
+): boolean {
+  const lines = d.lines ?? [];
+  if (!d.invoice_number.trim() || !d.customer_name.trim() || !d.currency.trim() || !lines.length) return false;
+  if (d.subtotal_minor == null || d.tax_minor == null) return false;
+  try {
+    const total = BigInt(d.total_minor);
+    const subtotal = BigInt(d.subtotal_minor);
+    const tax = BigInt(d.tax_minor);
+    if (total < 0n) return false;
+    return lines.reduce((sum, line) => sum + BigInt(line.line_total_minor), 0n) === subtotal && subtotal + tax === total;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * M15 (D89): send this invoice to the client from NoChase. The preview shows exactly what goes and to whom; pressing Send
  * is the approval of THAT content. Every safety gate is checked again on the server.
  */
-export function SendInvoice({ invoiceId, onSent }: { invoiceId: string; onSent: () => void }) {
+export function SendInvoice({
+  invoiceId,
+  onSent,
+  canUploadOriginalPdf = false,
+  originalPdfName = null,
+  hasCompleteDetails = false,
+}: {
+  invoiceId: string;
+  onSent: () => void;
+  canUploadOriginalPdf?: boolean;
+  originalPdfName?: string | null;
+  hasCompleteDetails?: boolean;
+}) {
   const [channel, setChannel] = useState<Channel | null>(null);
   const [p, setP] = useState<Preview | null>(null);
   const [again, setAgain] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ ok: boolean; text: string } | null>(null);
+  const [uploadBusy, setUploadBusy] = useState(false);
+  const [confirmedPdfMatch, setConfirmedPdfMatch] = useState(false);
+  const uploadRef = useRef<HTMLInputElement>(null);
 
   async function load(c: Channel) {
     setP(null); setError(null); setAgain(false);
@@ -45,6 +81,34 @@ export function SendInvoice({ invoiceId, onSent }: { invoiceId: string; onSent: 
     } catch (e) { w?.close(); setError(e instanceof ApiError ? e.message : "Could not open the PDF."); }
   }
 
+  async function uploadPdf(file?: File) {
+    if (!file) return;
+    setError(null);
+    if (!confirmedPdfMatch) {
+      setError("Confirm that this PDF matches the invoice number, client, and total.");
+      if (uploadRef.current) uploadRef.current.value = "";
+      return;
+    }
+    if (!isAcceptedPdfFile(file) || file.size > 5 * 1024 * 1024) {
+      setError("Choose an unencrypted PDF under 5 MB.");
+      if (uploadRef.current) uploadRef.current.value = "";
+      return;
+    }
+    setUploadBusy(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader(); reader.onerror = () => reject(new Error("Could not read the PDF."));
+        reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the PDF."));
+        reader.readAsDataURL(file);
+      });
+      await api(`/invoices/${invoiceId}/original-pdf`, { method: "PUT", body: { pdf_base64: dataUrl.split(",")[1], file_name: file.name, confirmed_invoice_match: true } });
+      if (channel) await load(channel);
+      onSent();
+      setDone({ ok: true, text: "Original invoice PDF attached. Review the preview before sending." });
+    } catch (e) { setError(e instanceof ApiError ? e.message : "Could not attach the PDF."); }
+    finally { setUploadBusy(false); if (uploadRef.current) uploadRef.current.value = ""; }
+  }
+
   async function send() {
     if (!p || !channel) return;
     setBusy(true); setError(null);
@@ -60,9 +124,30 @@ export function SendInvoice({ invoiceId, onSent }: { invoiceId: string; onSent: 
   }
 
   const sentBefore = p?.sent_before.filter((s) => s.channel === channel && (s.result === "sent" || s.result === "unknown")) ?? [];
+  const pdfReady = !canUploadOriginalPdf || Boolean(originalPdfName) || hasCompleteDetails;
   return (
     <Panel>
       <PanelTitle aside="With the PDF">Send to the client</PanelTitle>
+      {canUploadOriginalPdf ? (
+        <div role="status" className={cn("mb-3 flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-[12.5px]", pdfReady ? "bg-card text-ink" : "bg-warn/10 text-warn")}>
+          {originalPdfName ? (
+            <>
+              <Pill tone="ok">Original PDF attached</Pill>
+              <span>Using <b className="font-semibold">{originalPdfName}</b> for PDF preview and sending.</span>
+            </>
+          ) : hasCompleteDetails ? (
+            <>
+              <Pill tone="ok">PDF ready</Pill>
+              <span>Complete invoice line details are available for PDF generation. You can also attach the original PDF below if preferred.</span>
+            </>
+          ) : (
+            <>
+              <Pill tone="warn">PDF required</Pill>
+              <span>Sending is unavailable: this imported invoice has neither complete invoice line details for PDF generation nor an attached original PDF. Attach the original PDF below before sending.</span>
+            </>
+          )}
+        </div>
+      ) : null}
       <div aria-live="polite">
         {done ? <p className={cn("mb-3 rounded-lg px-3 py-2 text-[12.5px]", done.ok ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn")}>{done.text}</p> : null}
       </div>
@@ -73,7 +158,17 @@ export function SendInvoice({ invoiceId, onSent }: { invoiceId: string; onSent: 
         <Button variant={channel === "whatsapp" ? "accent" : "ghost"} className="px-3 py-1.5 text-xs" aria-pressed={channel === "whatsapp"} onClick={() => { setDone(null); setChannel("whatsapp"); }}>
           <MessageCircle size={14} aria-hidden /> On WhatsApp
         </Button>
-        <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => void viewPdf()}><FileText size={14} aria-hidden /> View the PDF</Button>
+        <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={!pdfReady} onClick={() => void viewPdf()}><FileText size={14} aria-hidden /> View the PDF</Button>
+        {canUploadOriginalPdf ? <>
+          <input ref={uploadRef} type="file" accept="application/pdf,.pdf" className="sr-only" aria-label="Choose original invoice PDF" onChange={(e) => void uploadPdf(e.target.files?.[0])} />
+          <label className="flex w-full items-start gap-2 text-[12px] text-muted sm:col-span-2">
+            <input type="checkbox" checked={confirmedPdfMatch} onChange={(e) => setConfirmedPdfMatch(e.target.checked)} />
+            I checked that this original PDF matches the invoice number, client, and total shown above.
+          </label>
+          <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={uploadBusy} onClick={() => uploadRef.current?.click()}>
+            <Upload size={14} aria-hidden /> {uploadBusy ? "Attaching PDF…" : "Attach original PDF"}
+          </Button>
+        </> : null}
       </div>
       {error ? <div className="mt-3"><ErrorNote>{error}</ErrorNote></div> : null}
       {channel && !p && !error ? <div className="mt-3"><SkeletonRows rows={3} label="Preparing the preview…" /></div> : null}

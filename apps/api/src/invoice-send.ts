@@ -19,7 +19,7 @@ import type { EmailConfig, OutgoingEmail, SendResult } from "./email.js";
 import { amountWithCode, formatDate, WHATSAPP_INVOICE_TEMPLATE_BODY } from "./templates.js";
 import { canHearReplies, SIMULATED_WHATSAPP, type OutgoingWhatsApp, type WhatsAppConfig } from "./whatsapp.js";
 import { showOnSimulatedPhone, STALE_PENDING_MINUTES } from "./sending.js";
-import { invoicePdf, loadPdfInvoice, pdfFileName, toBase64, type PdfInvoice } from "./invoice-pdf.js";
+import { hasCompletePdfDetails, invoicePdf, loadPdfInvoice, pdfFileName, toBase64, type PdfInvoice } from "./invoice-pdf.js";
 
 export type SendChannel = "email" | "whatsapp";
 
@@ -77,8 +77,12 @@ export function invoiceMessage(f: Facts, channel: SendChannel, mode: WaMode = "d
 }
 
 type WaMode = "document" | "template";
-const hashOf = (channel: SendChannel, to: string | null, subject: string | null, body: string, f: Facts, mode: WaMode) =>
-  createHash("sha256").update(JSON.stringify([channel, mode, to, subject, body, f.number, f.lifecycle, f.amount, f.balance])).digest("hex").slice(0, 32);
+const hashOf = (channel: SendChannel, to: string | null, subject: string | null, body: string, f: Facts, mode: WaMode, pdfVersion: string) =>
+  createHash("sha256").update(JSON.stringify([channel, mode, to, subject, body, f.number, f.lifecycle, f.amount, f.balance, pdfVersion])).digest("hex").slice(0, 32);
+const pdfHash = (pdf: PdfInvoice) => createHash("sha256")
+  .update(pdf.original_pdf ?? JSON.stringify([pdf.number, pdf.currency, pdf.exponent, pdf.issue_date, pdf.due_date, pdf.po_number, pdf.notes,
+    pdf.subtotal_minor, pdf.tax_rate, pdf.tax_minor, pdf.total_minor, pdf.lines, pdf.customer, pdf.business]))
+  .digest("hex").slice(0, 32);
 
 /** WhatsApp: the PDF as a message inside the 24-hour window (or on the simulator), else the approved template. Email: "document". */
 async function modeFor(tx: Tx, businessId: string, f: Facts, channel: SendChannel, wa: WhatsAppConfig): Promise<WaMode> {
@@ -88,11 +92,11 @@ async function modeFor(tx: Tx, businessId: string, f: Facts, channel: SendChanne
 }
 
 /** Why it can't go now (the first that applies), and whether it can be fixed in NoChase. null = it can go. */
-async function problem(tx: Tx, businessId: string, f: Facts, channel: SendChannel, to: string | null, emailCfg: EmailConfig, wa: WhatsAppConfig, mode: WaMode):
+async function problem(tx: Tx, businessId: string, f: Facts, channel: SendChannel, to: string | null, emailCfg: EmailConfig, wa: WhatsAppConfig, mode: WaMode, pdfReady: boolean):
   Promise<{ code: string; message: string; wait?: boolean } | null> {
-  if (f.source !== "created") return { code: "not_created_here", message: "Only invoices made in NoChase can be sent from here. This one comes from your books: send it from there." };
   if (f.lifecycle === "draft") return { code: "draft", message: "Issue the invoice first. A draft is never sent." };
   if (f.lifecycle === "void") return { code: "void", message: "This invoice is void, so it isn't sent." };
+  if (!pdfReady) return { code: "invoice_pdf_incomplete", message: "This invoice is missing line-item or tax details, and no original PDF is attached. Add complete invoice details or upload the original PDF before sending." };
   if (!f.contactId) return { code: "no_contact", message: "This client has no billing contact. Add one first." };
   if (f.optedOut) return { code: "opted_out", message: "The billing contact asked to stop reminders, so nothing is sent to them from NoChase." };
   if (channel === "email") {
@@ -137,16 +141,19 @@ export async function previewInvoiceSend(tx: Tx, businessId: string, invoiceId: 
   if (!f) return null;
   const mode = await modeFor(tx, businessId, f, channel, wa);
   const msg = invoiceMessage(f, channel, mode);
-  const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa, mode);
+  const pdf = await loadPdfInvoice(tx, businessId, invoiceId);
+  const pdfReady = Boolean(pdf && (pdf.original_pdf || hasCompletePdfDetails(pdf)));
+  const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa, mode, pdfReady);
   return {
-    channel, to: msg.to, subject: msg.subject, body: msg.body, attachment: pdfFileName(f.number), content_hash: hashOf(channel, msg.to, msg.subject, msg.body, f, mode),
+    channel, to: msg.to, subject: msg.subject, body: msg.body, attachment: pdfFileName(f.number),
+    content_hash: hashOf(channel, msg.to, msg.subject, msg.body, f, mode, pdf ? pdfHash(pdf) : "missing"),
     whatsapp_template: mode === "template" || undefined,
     simulated: channel === "whatsapp" && f.sim, can_send: !p, problem: p ? { code: p.code, message: p.message } : null, sent_before: await history(tx, businessId, invoiceId),
   };
 }
 
 export type InvoiceSendPlan =
-  | { kind: "send"; sendId: string; channel: SendChannel; to: string; pdf: PdfInvoice; simulated: boolean; customerId: string; businessId: string;
+  | { kind: "send"; sendId: string; channel: SendChannel; to: string; pdf: PdfInvoice; originalPdf?: Uint8Array; simulated: boolean; customerId: string; businessId: string;
       email?: OutgoingEmail; caption?: string; useTemplate?: boolean; templateParams?: string[] };
 
 /**
@@ -161,15 +168,17 @@ export async function markStalePending(tx: Tx, businessId: string, invoiceId: st
 
 /** Phase 1: every check again, for exactly the confirmed content; then the "pending" row. */
 export async function prepareInvoiceSend(tx: Tx, businessId: string, actor: string, invoiceId: string, channel: SendChannel, confirmedHash: string,
-  sendAgain: boolean, lastSendId: string | null, emailCfg: EmailConfig, wa: WhatsAppConfig): Promise<InvoiceSendPlan | null> {
+  sendAgain: boolean, lastSendId: string | null, emailCfg: EmailConfig, wa: WhatsAppConfig, idempotencyKeyOverride?: string): Promise<InvoiceSendPlan | null> {
   const f = await facts(tx, businessId, invoiceId, true); // one send of this invoice at a time
   if (!f) return null;
   const mode = await modeFor(tx, businessId, f, channel, wa);
   const msg = invoiceMessage(f, channel, mode);
-  if (hashOf(channel, msg.to, msg.subject, msg.body, f, mode) !== confirmedHash) {
+  const pdf = (await loadPdfInvoice(tx, businessId, invoiceId))!;
+  if (hashOf(channel, msg.to, msg.subject, msg.body, f, mode, pdfHash(pdf)) !== confirmedHash) {
     throw conflict("content_changed", "The invoice or the contact changed since you opened the preview. Check it again, then send.");
   }
-  const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa, mode);
+  const pdfReady = Boolean(pdf.original_pdf || hasCompletePdfDetails(pdf));
+  const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa, mode, pdfReady);
   if (p) throw new ApiError(p.wait ? 409 : 422, p.code, p.message);
   const { rows: before } = await tx.query<{ result: string; n: number }>(
     `select result, count(*)::int as n from public.invoice_sends where business_id = $1 and invoice_id = $2 and channel = $3::public.channel group by result`,
@@ -194,9 +203,9 @@ export async function prepareInvoiceSend(tx: Tx, businessId: string, actor: stri
     const { rows: q } = await tx.query<{ n: number }>("select private.messages_sent_today() as n");
     if (q[0]!.n >= emailCfg.dailyLimit) throw conflict("daily_limit", "Today's sending limit (email and WhatsApp together) is reached. Nothing was sent: try again tomorrow.");
   }
-  const hash = hashOf(channel, msg.to, msg.subject, msg.body, f, mode);
+  const hash = hashOf(channel, msg.to, msg.subject, msg.body, f, mode, pdfHash(pdf));
   const attempt = before.reduce((a, b) => a + b.n, 0) + 1;
-  const key = `invoice:${invoiceId}:${hash}:${attempt}${sim ? ":simulation" : ""}`;
+  const key = idempotencyKeyOverride ?? `invoice:${invoiceId}:${hash}:${attempt}${sim ? ":simulation" : ""}`;
   const provider = sim ? SIMULATED_WHATSAPP.name : channel === "email" ? emailCfg.provider!.name : wa.provider!.name;
   const { rows: s } = await tx.query<{ id: string }>(
     `insert into public.invoice_sends (business_id, invoice_id, channel, provider, recipient, subject, body, content_hash, idempotency_key, result, sent_by)
@@ -204,8 +213,7 @@ export async function prepareInvoiceSend(tx: Tx, businessId: string, actor: stri
     [businessId, invoiceId, channel, provider, msg.to, msg.subject, msg.body, hash, key, actor]);
   await writeAudit(tx, { businessId, actor, entity: "invoice", entityId: invoiceId, action: "invoice_send_started",
     after: { channel, recipient: msg.to, send_again: sendAgain || undefined, simulated: sim || undefined } });
-  const pdf = (await loadPdfInvoice(tx, businessId, invoiceId))!;
-  const base = { kind: "send" as const, sendId: s[0]!.id, channel, to: msg.to!, pdf, simulated: sim, customerId: f.customerId, businessId };
+  const base = { kind: "send" as const, sendId: s[0]!.id, channel, to: msg.to!, pdf, originalPdf: pdf.original_pdf ?? undefined, simulated: sim, customerId: f.customerId, businessId };
   if (channel === "email") {
     return { ...base, email: { fromName: f.businessName, replyTo: f.replyTo, to: msg.to!, subject: msg.subject!, text: msg.body, idempotencyKey: key } };
   }
@@ -215,7 +223,7 @@ export async function prepareInvoiceSend(tx: Tx, businessId: string, actor: stri
 /** Phase 2: makes the PDF and calls the provider. Nothing is written here. */
 export async function deliverInvoice(plan: InvoiceSendPlan, emailCfg: EmailConfig, wa: WhatsAppConfig): Promise<{ result: SendResult; message?: OutgoingWhatsApp }> {
   let bytes: Uint8Array;
-  try { bytes = await invoicePdf(plan.pdf); } catch (e) { return { result: { ok: false, uncertain: false, error: `The PDF couldn't be made: ${(e as Error).message.slice(0, 150)}` } }; }
+  try { bytes = plan.originalPdf ?? await invoicePdf(plan.pdf); } catch (e) { return { result: { ok: false, uncertain: false, error: `The PDF couldn't be made: ${(e as Error).message.slice(0, 150)}` } }; }
   const filename = pdfFileName(plan.pdf.number);
   if (plan.channel === "email") {
     return { result: await emailCfg.provider!.send({ ...plan.email!, attachments: [{ filename, contentBase64: toBase64(bytes) }] }) };

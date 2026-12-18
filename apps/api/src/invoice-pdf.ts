@@ -18,6 +18,8 @@ export interface PdfInvoice {
   lines: Array<{ description: string; quantity: string; unit_price_minor: string; line_total_minor: string }>;
   customer: { name: string; address: string | null; contact_name: string | null; contact_email: string | null };
   business: { name: string; address: string | null; tax_number: string | null; email: string | null; phone: string | null };
+  original_pdf?: Uint8Array | null;
+  original_pdf_name?: string | null;
 }
 
 type PdfRow = { currency_exponent: number } & { invoice_number: string | null; lifecycle: string | null; currency: string | null; issue_date: string | null; due_date: string | null; po_number: string | null; notes: string | null; subtotal_minor: string | null; tax_rate: string | null; tax_minor: string | null; total_minor: string | null; paid_minor: string | null; balance_minor: string | null; customer_name: string | null; customer_address: string | null; contact_name: string | null; contact_email: string | null; business_name: string | null; business_address: string | null; tax_number: string | null; business_email: string | null; business_phone: string | null };
@@ -39,6 +41,8 @@ export async function loadPdfInvoice(tx: Tx, businessId: string, invoiceId: stri
       where i.id = $1 and i.business_id = $2`, [invoiceId, businessId]);
   const r = rows[0];
   if (!r) return null;
+  const { rows: document } = await tx.query<{ pdf_bytes: Uint8Array; file_name: string }>(
+    "select pdf_bytes, file_name from public.invoice_documents where invoice_id = $1 and business_id = $2", [invoiceId, businessId]);
   const { rows: lines } = await tx.query<{ description: string; quantity: string; unit_price_minor: string; line_total_minor: string }>(
     `select description, quantity::text, unit_price_minor::text, line_total_minor::text from public.invoice_lines
       where invoice_id = $1 and business_id = $2 order by position`, [invoiceId, businessId]);
@@ -49,7 +53,16 @@ export async function loadPdfInvoice(tx: Tx, businessId: string, invoiceId: stri
     paid_minor: r.paid_minor!, balance_minor: r.balance_minor!, lines,
     customer: { name: r.customer_name!, address: r.customer_address, contact_name: r.contact_name, contact_email: r.contact_email },
     business: { name: r.business_name!, address: r.business_address, tax_number: r.tax_number, email: r.business_email, phone: r.business_phone },
+    original_pdf: document[0]?.pdf_bytes ?? null, original_pdf_name: document[0]?.file_name ?? null,
   };
+}
+
+/** Generated PDFs are offered only when imported invoice detail reconciles to its stored totals. */
+export function hasCompletePdfDetails(d: PdfInvoice): boolean {
+  return d.number.trim().length > 0 && d.customer.name.trim().length > 0 && d.currency.trim().length > 0 &&
+    BigInt(d.total_minor) >= 0n && d.lines.length > 0 && d.subtotal_minor !== null && d.tax_minor !== null &&
+    d.lines.reduce((sum, line) => sum + BigInt(line.line_total_minor), 0n) === BigInt(d.subtotal_minor) &&
+    BigInt(d.subtotal_minor) + BigInt(d.tax_minor) === BigInt(d.total_minor);
 }
 
 /** The file name the client sees: "Invoice NC-1004.pdf" (only safe characters). */

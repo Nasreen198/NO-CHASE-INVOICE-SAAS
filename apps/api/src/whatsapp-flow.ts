@@ -14,6 +14,8 @@
  */
 import { randomUUID } from "node:crypto";
 import { withTransaction, withUser, type Db, type Tx } from "./db.js";
+import type { EmailConfig } from "./email.js";
+import { completeAutomaticInvoiceCopy, parseInvoiceCopyRequest, prepareAutomaticInvoiceCopy, resolveRequestedInvoice, type PreparedInvoiceCopy } from "./invoice-copy.js";
 import { ApiError } from "./errors.js";
 import { writeAudit } from "./audit.js";
 import { businessContext } from "./status.js";
@@ -135,7 +137,7 @@ async function deliverReplies(db: Db, r: Routed, wa: WhatsAppConfig, out: Outgoi
 
 // =================================================================== the webhook: one client message
 /** dailyLimit is read each time (the one limit for email and WhatsApp), never copied at start-up */
-export interface FlowEnv { db: Db; wa: WhatsAppConfig; dailyLimit: () => number }
+export interface FlowEnv { db: Db; wa: WhatsAppConfig; email?: EmailConfig; dailyLimit: () => number }
 
 export async function handleInbound(env: FlowEnv, msg: WaMessage): Promise<{ result: string }> {
   const decoded = msg.type === "tap" ? decodeAction(msg.payload) : null;
@@ -203,14 +205,21 @@ export async function handleSimulated(env: FlowEnv, at: { businessId: string; cu
   return runMessage({ ...env, wa: { ...env.wa, provider: SIMULATED_WHATSAPP } }, routed, msg, m.option ? decodeAction(m.option) : null);
 }
 
+type AutoCopySend = Extract<PreparedInvoiceCopy, { kind: "send" }>;
+
 async function runMessage(env: FlowEnv, routed: Routed, msg: WaMessage, decoded: ReturnType<typeof decodeAction>): Promise<{ result: string }> {
   const out: Outgoing[] = [];
-  const result = await withUser(env.db, { sub: routed.actor, role: "authenticated" }, (tx) => processMessage(tx, env, routed, msg, decoded, out));
+  const autoCopies: AutoCopySend[] = [];
+  const emailCfg: EmailConfig = { ...(env.email ?? { provider: null, allowlist: [], dailyLimit: env.dailyLimit() }), dailyLimit: env.dailyLimit() };
+  const result = await withUser(env.db, { sub: routed.actor, role: "authenticated" }, (tx) => processMessage(tx, env, emailCfg, routed, msg, decoded, out, autoCopies));
   if (out.length) await deliverReplies(env.db, routed, env.wa, out);
+  for (const copy of autoCopies) {
+    await completeAutomaticInvoiceCopy(env.db, routed.actor, copy, emailCfg, env.wa);
+  }
   return { result };
 }
 
-async function processMessage(tx: Tx, env: FlowEnv, r: Routed, msg: WaMessage, decoded: ReturnType<typeof decodeAction>, out: Outgoing[]): Promise<string> {
+async function processMessage(tx: Tx, env: FlowEnv, emailCfg: EmailConfig, r: Routed, msg: WaMessage, decoded: ReturnType<typeof decodeAction>, out: Outgoing[], autoCopies: AutoCopySend[]): Promise<string> {
   const mm: Membership = { businessId: r.business_id, role: "admin" };
   const user = { id: r.actor };
   const ctx = await businessContext(tx, r.business_id);
@@ -286,6 +295,40 @@ async function processMessage(tx: Tx, env: FlowEnv, r: Routed, msg: WaMessage, d
           and (expires_at is null or expires_at > now()) order by created_at desc limit 1 for update`, [r.business_id, msg.phone, sim]);
     const it = col[0];
     if (!it) {
+      const copyReq = parseInvoiceCopyRequest(text);
+      if (copyReq.explicit) {
+        const match = await resolveRequestedInvoice(tx, r.business_id, r.customer_id, r.reminder_id, text, copyReq.invoiceToken);
+        const invoiceIds = match.kind === "matched" ? [match.invoiceId] : match.invoiceIds;
+        const item = await newItem(tx, r, msg, "other", "pending", invoiceIds, text);
+        if (match.kind === "review") {
+          await tx.query("update public.whatsapp_reply_items set detail = left($2::text, 1000), updated_at = now() where id = $1",
+            [item.id, `${text}\n(Invoice copy request flagged for review: ${match.reason})`]);
+          return "manual_review";
+        }
+        const prep = await prepareAutomaticInvoiceCopy(tx, {
+          businessId: r.business_id,
+          actor: r.actor,
+          invoiceId: match.invoiceId,
+          invoiceNumber: match.invoiceNumber,
+          channel: "whatsapp",
+          requestId: msg.id,
+          itemId: item.id,
+          emailCfg,
+          waCfg: env.wa,
+          autoRepliesEnabled: autoOn,
+        });
+        if (prep.kind === "duplicate") return "duplicate";
+        if (prep.kind === "send") {
+          autoCopies.push(prep);
+          return "auto_invoice_copy";
+        }
+        const statusNote = prep.code === "invoice_pdf_incomplete"
+          ? `PDF is unavailable for ${prep.invoiceNumber}: missing line/tax details and no original PDF attached. Attach the original PDF on the invoice page.`
+          : `Automatic send blocked (${prep.code}): ${prep.reason}`;
+        await tx.query("update public.whatsapp_reply_items set detail = left($2::text, 1000), updated_at = now() where id = $1",
+          [item.id, `${text}\n(${statusNote})`]);
+        return "manual_review";
+      }
       // Free words with no open question: the invoice is named only if the client wrote its number; otherwise none.
       const named = await invoicesNamedIn(tx, r, text);
       await newItem(tx, r, msg, "other", "pending", named, text);
@@ -473,6 +516,34 @@ export async function handleStatus(env: FlowEnv, s: WaStatus): Promise<{ result:
     (await q.query<{ r: { applied: boolean; failed?: boolean; code?: number; business_id: string; reminder_id: string; recipient: string } | null }>(
       "select private.whatsapp_delivery_status($1, $2, $3, $4) as r", [s.id, s.status, s.code, s.title])).rows[0]?.r ?? null);
   if (!res) {
+    const invSend = await withTransaction(env.db, null, async (q) =>
+      (await q.query<{ id: string; business_id: string; invoice_id: string; recipient: string }>(
+        "select id, business_id, invoice_id, recipient from public.invoice_sends where provider_message_id = $1 limit 1",
+        [s.id],
+      )).rows[0] ?? null);
+    if (invSend) {
+      const actor = await withTransaction(env.db, null, async (q) =>
+        (await q.query<{ a: string | null }>("select private.daily_job_actor($1) as a", [invSend.business_id])).rows[0]?.a ?? null);
+      if (actor) {
+        await withUser(env.db, { sub: actor, role: "authenticated" }, async (tx) => {
+          if (s.status === "failed") {
+            const err = [s.code, s.title].filter(Boolean).join(": ") || "Delivery failed";
+            await tx.query("update public.invoice_sends set error = left($2, 500) where id = $1 and business_id = $3",
+              [invSend.id, err, invSend.business_id]);
+          }
+          await writeAudit(tx, {
+            businessId: invSend.business_id,
+            actor,
+            entity: "invoice",
+            entityId: invSend.invoice_id,
+            action: "invoice_send_delivery_status",
+            after: { delivery_status: s.status, channel: "whatsapp", recipient: invSend.recipient, provider_message_id: s.id },
+            reason: s.status === "failed" ? ([s.code, s.title].filter(Boolean).join(": ") || undefined) : undefined,
+          });
+        });
+      }
+      return { result: s.status === "failed" ? "failed" : "status" };
+    }
     // V13-04: a report can arrive before we have stored the message's id. Then Meta is asked to repeat it (500), so it isn't lost.
     const phone = normalisePhone(s.recipient ?? "");
     const early = phone ? await withTransaction(env.db, null, async (q) =>

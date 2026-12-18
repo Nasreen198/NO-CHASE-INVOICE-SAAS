@@ -6,11 +6,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
-import { createPool, type Db } from "../src/db.js";
+import { createPool, withUser, type Db } from "../src/db.js";
 import { FakeEmail, type EmailConfig } from "../src/email.js";
 import { FakeWhatsApp, MetaCloudWhatsApp, type WhatsAppConfig } from "../src/whatsapp.js";
 import { FakeBooks } from "../src/accounting.js";
-import { makeAccountingSyncJob } from "../src/accounting-sync.js";
+import { applySnapshot, makeAccountingSyncJob } from "../src/accounting-sync.js";
 import { PDFDocument } from "pdf-lib";
 import { invoicePdf, pdfFileName, pdfSafe, type PdfInvoice } from "../src/invoice-pdf.js";
 import { createUser, localStack, ownerPool } from "./local.js";
@@ -34,7 +34,7 @@ const books = new FakeBooks();
 const tag = Math.random().toString(36).slice(2, 8);
 const phone = `+9190${String(Math.floor(Math.random() * 1e8)).padStart(8, "0")}`;
 
-const call = (u: U, method: "GET" | "POST" | "PATCH", url: string, payload?: unknown) =>
+const call = (u: U, method: "GET" | "POST" | "PATCH" | "PUT", url: string, payload?: unknown) =>
   app.inject({ method, url, headers: { authorization: `Bearer ${u.token}` }, ...(payload === undefined ? {} : { payload: payload as object }) });
 
 async function makeInvoice(name: string, issue = true): Promise<string> {
@@ -201,11 +201,137 @@ describe("M15-T02: send an invoice by email, with the PDF", () => {
     const imp = await call(admin, "POST", "/imports/invoices", { csv: `${h}\nIMP-${tag},Importco ${tag},AP,ap@imp.m15.example.com,INR,100.00,${today},${today},,,` });
     await call(admin, "POST", `/imports/${imp.json().batch_id}/commit`, {});
     const impId = (await owner.query("select id from invoices where business_id = $1 and invoice_number = $2", [biz, `IMP-${tag}`])).rows[0].id;
-    expect((await preview(impId)).problem.code).toBe("not_created_here");
+    const impPrev = await preview(impId);
+    expect(impPrev.can_send).toBe(false);
+    expect(impPrev.problem.code).toBe("invoice_pdf_incomplete");
+    const impBlocked = await send(impId, impPrev.content_hash);
+    expect(impBlocked.statusCode).toBe(422);
+    expect(impBlocked.json().code).toBe("invoice_pdf_incomplete");
+    const upload = await PDFDocument.create();
+    upload.addPage();
+    const original = Buffer.from(await upload.save());
+    expect((await call(member, "GET", `/invoices/${impId}/pdf`)).statusCode).toBe(422);
+    const up = await call(admin, "PUT", `/invoices/${impId}/original-pdf`, {
+      pdf_base64: original.toString("base64"), file_name: "Imported invoice.pdf", confirmed_invoice_match: true,
+    });
+    expect(up.statusCode, up.body).toBe(200);
+    expect((await call(member, "GET", `/invoices/${impId}/pdf`)).rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await preview(impId)).problem.code).toBe("not_test_inbox");
+    const noConfirm = await call(admin, "PUT", `/invoices/${impId}/original-pdf`, { pdf_base64: original.toString("base64"), file_name: "x.pdf" });
+    expect(noConfirm.json().code).toBe("validation_failed");
     const out = await makeInvoice("Stopco");
     const c = (await owner.query("select ct.id from invoices i join contacts ct on ct.customer_id = i.customer_id and ct.is_billing where i.id = $1", [out])).rows[0].id;
     expect((await call(member, "PATCH", `/contacts/${c}`, { opted_out: true, reason: "Asked to stop" })).statusCode).toBe(200);
     expect((await preview(out)).problem.code).toBe("opted_out");
+    expect((await call(admin, "POST", `/invoices/${out}/void`, { reason: "No longer needed" })).statusCode).toBe(200);
+    expect((await preview(out)).problem.code).toBe("void");
+  });
+
+  it("CSV-imported detailed invoices retain exact lines and totals and can use either send channel", async () => {
+    const number = `CSV-${tag}`;
+    const json = JSON.stringify([{ description: "Imported design", quantity: "1", unit_price: "100.00" }]).replace(/"/g, '""');
+    const h = "invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,line_items,subtotal,tax_rate,tax";
+    const csv = `${h}\n${number},Csv Client ${tag},Asha Rao,ap+csv-${tag}@m15.example.com,INR,118.00,${today},${today},"${json}",100.00,18,18.00`;
+    const p = await call(admin, "POST", "/imports/invoices", { csv });
+    expect(p.statusCode, p.body).toBe(200);
+    expect(p.json().can_commit).toBe(true);
+    expect((await call(admin, "POST", `/imports/${p.json().batch_id}/commit`, {})).statusCode).toBe(200);
+    const row = (await owner.query("select id, subtotal_minor::text, tax_minor::text from invoices where business_id=$1 and invoice_number=$2", [biz, number])).rows[0];
+    expect(row).toMatchObject({ subtotal_minor: "10000", tax_minor: "1800" });
+    const lines = (await owner.query("select description, quantity::text, unit_price_minor::text, line_total_minor::text from invoice_lines where invoice_id=$1", [row.id])).rows;
+    expect(lines).toEqual([{ description: "Imported design", quantity: "1.000", unit_price_minor: "10000", line_total_minor: "10000" }]);
+    const pdf = await call(member, "GET", `/invoices/${row.id}/pdf`);
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
+    const recipient = await emailOf(row.id);
+    cfg.allowlist.push(recipient);
+    await settings({ sending_enabled: true });
+    const emailPreview = await preview(row.id, "email");
+    expect(emailPreview.can_send).toBe(true);
+
+    const contact = (await owner.query("select id from contacts where customer_id=(select customer_id from invoices where id=$1) and is_billing", [row.id])).rows[0].id as string;
+    await owner.query("update contacts set phone_e164=$2 where id=$1", [contact, phone]);
+    await call(member, "PATCH", `/contacts/${contact}/whatsapp`, { action: "opt_in", source: "form", wording: "I agree to WhatsApp messages" });
+    wa.allowlist.push(phone);
+    wa.invoiceTemplate = { name: "invoice_ready", language: "en" };
+    const waPreview = await preview(row.id, "whatsapp");
+    expect(waPreview.can_send, JSON.stringify(waPreview.problem)).toBe(true);
+
+    // Direct api_user inserts onto an open CSV-imported invoice outside import scope remain blocked by RLS.
+    await expect(withUser(db, { sub: admin.id, role: "authenticated" }, (tx) =>
+      tx.query("insert into public.invoice_lines (business_id, invoice_id, position, description, quantity, unit_price_minor, line_total_minor) values ($1, $2, 99, 'Bypass', 1, 100, 100)", [biz, row.id])))
+      .rejects.toThrow(/row-level security/i);
+  });
+
+  it("Xero-imported invoices retain book line and tax data for a generated PDF", async () => {
+    const number = `XR-${tag}`;
+    const contactEmail = `xero-${tag}@m15.example.com`;
+    const c = (await owner.query<{ id: string }>("insert into customers (business_id,name) values ($1,$2) returning id", [biz, `Xero Client ${tag}`])).rows[0]!.id;
+    await owner.query("insert into contacts (business_id,customer_id,name,email,is_billing) values ($1,$2,'Xero AP',$3,true)", [biz, c, contactEmail]);
+    const id = (await owner.query<{ id: string }>(
+      `insert into invoices (business_id,customer_id,invoice_number,currency,currency_exponent,total_minor,subtotal_minor,tax_rate,tax_minor,issue_date,due_date,lifecycle,source,external_provider,external_id)
+       values ($1,$2,$3,'INR',2,11800,10000,18,1800,$4,$4,'open','sync','xero',$5) returning id`, [biz, c, number, today, `org:${tag}`])).rows[0]!.id;
+    await owner.query("insert into invoice_lines (business_id,invoice_id,position,description,quantity,unit_price_minor,line_total_minor,tax_minor) values ($1,$2,1,'Book service',1,10000,10000,1800)", [biz, id]);
+    cfg.allowlist.push(contactEmail);
+    await settings({ sending_enabled: true });
+    const p = await preview(id, "email");
+    expect(p.can_send, JSON.stringify(p.problem)).toBe(true);
+    const pdf = await call(member, "GET", `/invoices/${id}/pdf`);
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("accounting sync inserts and replaces imported invoice lines under api_user RLS without weakening direct-write guards", async () => {
+    const number = `XRSYNC-${tag}`;
+    const extId = `inv-sync-${tag}`;
+    const contactEmail = `xero-sync-${tag}@m15.example.com`;
+    await withUser(db, { sub: admin.id, role: "authenticated" }, (tx) =>
+      applySnapshot(tx, biz, admin.id, "xero", `org-${tag}`, {
+        truncated: false,
+        lastPaid: {},
+        deletedIds: [],
+        invoices: [{
+          id: extId, number, customerId: `cust-${tag}`, customerName: `Sync RLS Client ${tag}`, email: contactEmail,
+          currency: "INR", total: "118.00", balance: "118.00", issueDate: today, dueDate: today, voided: false,
+          subtotal: "100.00", taxTotal: "18.00", taxRate: "18",
+          lines: [{ description: "Initial scope", quantity: "1", unitPrice: "100.00", lineTotal: "100.00", taxAmount: "18.00" }],
+        }],
+      }));
+    const invId = (await owner.query<{ id: string }>("select id from invoices where business_id = $1 and invoice_number = $2", [biz, number])).rows[0]!.id;
+    expect((await owner.query("select description, line_total_minor::text from invoice_lines where invoice_id = $1 order by position", [invId])).rows)
+      .toEqual([{ description: "Initial scope", line_total_minor: "10000" }]);
+
+    await withUser(db, { sub: admin.id, role: "authenticated" }, (tx) =>
+      applySnapshot(tx, biz, admin.id, "xero", `org-${tag}`, {
+        truncated: false,
+        lastPaid: {},
+        deletedIds: [],
+        invoices: [{
+          id: extId, number, customerId: `cust-${tag}`, customerName: `Sync RLS Client ${tag}`, email: contactEmail,
+          currency: "INR", total: "236.00", balance: "236.00", issueDate: today, dueDate: today, voided: false,
+          subtotal: "200.00", taxTotal: "36.00", taxRate: "18",
+          lines: [
+            { description: "Updated scope A", quantity: "1", unitPrice: "150.00", lineTotal: "150.00", taxAmount: "27.00" },
+            { description: "Updated scope B", quantity: "1", unitPrice: "50.00", lineTotal: "50.00", taxAmount: "9.00" },
+          ],
+        }],
+      }));
+    expect((await owner.query("select description, line_total_minor::text from invoice_lines where invoice_id = $1 order by position", [invId])).rows)
+      .toEqual([
+        { description: "Updated scope A", line_total_minor: "15000" },
+        { description: "Updated scope B", line_total_minor: "5000" },
+      ]);
+    const pdf = await call(member, "GET", `/invoices/${invId}/pdf`);
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
+
+    // Direct api_user writes to non-draft invoice_lines outside sync/import transaction scope must remain blocked by RLS.
+    await expect(withUser(db, { sub: admin.id, role: "authenticated" }, (tx) =>
+      tx.query("insert into public.invoice_lines (business_id, invoice_id, position, description, quantity, unit_price_minor, line_total_minor) values ($1, $2, 99, 'Bypass', 1, 100, 100)", [biz, invId])))
+      .rejects.toThrow(/row-level security/i);
+    const delCount = await withUser(db, { sub: admin.id, role: "authenticated" }, async (tx) =>
+      (await tx.query("delete from public.invoice_lines where business_id = $1 and invoice_id = $2", [biz, invId])).rowCount);
+    expect(delCount).toBe(0);
   });
 
   it("V15-01: a send stuck part-way is cleared after 10 minutes by anyone on the team, not only by the person who started it", async () => {

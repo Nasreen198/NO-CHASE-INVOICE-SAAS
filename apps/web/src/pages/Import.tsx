@@ -15,7 +15,7 @@ const LIST_CAP = 1000;
 const TEMPLATES: Record<Kind, { href: string; columns: string }> = {
   invoices: {
     href: "/templates/nochase-invoices-template.csv",
-    columns: "invoice_number, customer_name, currency, total, and due_date or issue_date + terms_days. Optional: contact_name, contact_email, po_number, status (open, draft or void).",
+    columns: "invoice_number, customer_name, currency, total, and due_date or issue_date + terms_days. Optional: contact_name, contact_email, po_number, status (open, draft or void), line_items (JSON array with description, quantity, unit_price), subtotal, tax_rate, tax. Complete item and tax details enable an accurate generated PDF; otherwise attach the original PDF on the invoice page.",
   },
   payments: {
     href: "/templates/nochase-payments-template.csv",

@@ -47,11 +47,14 @@ interface DraftRow {
   id: string; customer_id: string; customer_name: string; recipient: string; subject: string; body: string; template_name: string;
   facts_snapshot: FactsSnapshot; status: string; block_reason: string | null; checks: { ok: boolean; problems: string[]; warnings?: string[] } | null;
   created_at: string; updated_at: string; content_hash: string; sent_at: string | null; approval_expires_at: string | null;
+  delivery_status: "sent" | "delivered" | "read" | "failed" | null;
   channel: "email" | "whatsapp";
 }
 const DRAFT_SQL = `
   select r.id, r.customer_id, c.name as customer_name, r.channel::text as channel, r.recipient, r.subject, r.body, r.template_name, r.facts_snapshot,
          r.status::text, r.block_reason, r.checks, r.created_at::text, r.updated_at::text, r.content_hash, r.sent_at::text,
+         (select d.delivery_status from public.deliveries d where d.reminder_id = r.id and d.business_id = r.business_id
+           and d.channel = r.channel order by d.attempted_at desc limit 1) as delivery_status,
          (select a.expires_at::text from public.approvals a where a.reminder_id = r.id and a.invalidated_at is null) as approval_expires_at
     from public.reminders r join public.customers c on c.id = r.customer_id and c.business_id = r.business_id`;
 const draftJson = (d: DraftRow) => ({ ...d, template_label: TEMPLATE_LABEL[d.template_name as keyof typeof TEMPLATE_LABEL] ?? d.template_name });

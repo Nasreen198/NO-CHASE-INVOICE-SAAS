@@ -143,6 +143,8 @@ export function registerM7(app: FastifyInstance, h: M7Helpers) {
       const { rows: owed } = await tx.query(`select currency, exponent, balance_minor, invoices, max_days_late from (${owedSql("and i.customer_id = $2")}) o order by currency`, [mm.businessId, id]);
       const { rows: reminders } = await tx.query(
         `select r.id, r.status::text, r.channel::text, r.subject, r.recipient, r.created_at::text, r.sent_at::text, r.block_reason,
+                (select d.delivery_status from public.deliveries d where d.reminder_id = r.id and d.business_id = r.business_id
+                  and d.channel = r.channel order by d.attempted_at desc limit 1) as delivery_status,
                 (select coalesce(array_agg(i.invoice_number order by i.invoice_number), '{}') from public.reminder_invoices ri
                    join public.invoices i on i.id = ri.invoice_id and i.business_id = ri.business_id where ri.reminder_id = r.id) as invoice_numbers,
                 (select d.result::text from public.deliveries d where d.reminder_id = r.id and d.business_id = r.business_id order by d.attempted_at desc limit 1) as last_result
