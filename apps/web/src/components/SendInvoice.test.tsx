@@ -194,7 +194,9 @@ describe("SendInvoice original PDF upload", () => {
     expect(revokeUrl).toHaveBeenCalledWith("blob:http://localhost/pdf-1");
 
     const onSaved = vi.fn();
-    apiMocks.api.mockResolvedValueOnce({ id: "inv-9" });
+    apiMocks.api.mockImplementation((path: string) =>
+      path === "/services" ? Promise.resolve({ services: [] }) : Promise.resolve({ id: "inv-9" }),
+    );
     render(
       <ImportedInvoiceEditForm
         invoice={{
@@ -248,6 +250,127 @@ describe("SendInvoice original PDF upload", () => {
     await waitFor(() => expect(apiMocks.api).toHaveBeenCalledWith(
       "/invoices/inv-9/details",
       expect.objectContaining({ method: "PUT" }),
+    ));
+    expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps PdfPreviewModal blob URL stable on re-render and allows blob frames in CSP headers", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const headers = fs.readFileSync(path.resolve(process.cwd(), "public/_headers"), "utf8");
+    expect(headers).toContain("frame-src 'self' blob:");
+    expect(headers).toContain("frame-ancestors 'none'");
+    expect(headers).toContain("object-src 'none'");
+
+    const { PdfPreviewModal } = await import("./PdfPreviewModal");
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:http://localhost/pdf-stable");
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    apiMocks.apiFile.mockResolvedValueOnce(new Blob(["%PDF-1.4"], { type: "application/octet-stream" }));
+
+    const view = render(
+      <PdfPreviewModal invoiceId="inv-10" invoiceNumber="NC-1006" pdfKind="generated" onClose={vi.fn()} />,
+    );
+    expect(await screen.findByText("Generated PDF")).toBeInTheDocument();
+    expect(screen.getByTitle("PDF preview for invoice NC-1006")).toHaveAttribute("src", "blob:http://localhost/pdf-stable");
+    expect(screen.getByRole("link", { name: /open tab/i })).toHaveAttribute("href", "blob:http://localhost/pdf-stable");
+    expect(createUrl.mock.calls[0]?.[0]).toBeInstanceOf(Blob);
+    expect((createUrl.mock.calls[0]?.[0] as Blob).type).toBe("application/pdf");
+
+    view.rerender(
+      <PdfPreviewModal invoiceId="inv-10" invoiceNumber="NC-1006" pdfKind="generated" onClose={vi.fn()} />,
+    );
+    expect(apiMocks.apiFile).toHaveBeenCalledTimes(1);
+    expect(revokeUrl).not.toHaveBeenCalled();
+
+    view.unmount();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:http://localhost/pdf-stable");
+  });
+
+  it("supports Items & Services dropdown selection and custom manual items in ImportedInvoiceEditForm", async () => {
+    const { ImportedInvoiceEditForm } = await import("./ImportedInvoiceEditForm");
+    const onSaved = vi.fn();
+    apiMocks.api.mockImplementation((path: string) => {
+      if (path === "/services") {
+        return Promise.resolve({
+          services: [{ id: "svc-1", name: "Advisory retainer", unit_price: "2400.00", unit: "month" }],
+        });
+      }
+      return Promise.resolve({ id: "inv-nc-1006" });
+    });
+
+    render(
+      <ImportedInvoiceEditForm
+        invoice={{
+          id: "inv-nc-1006",
+          customer_id: "c1",
+          customer_name: "Orion",
+          contact_email: "ap@orion.example.com",
+          invoice_number: "NC-1006",
+          currency: "EUR",
+          currency_exponent: 2,
+          total_minor: "980000",
+          balance_minor: "980000",
+          issue_date: "2026-07-15",
+          due_date: "2026-08-14",
+          po_number: null,
+          lifecycle: "open",
+          source: "import",
+          status: { code: "overdue", label: "Overdue", tone: "warn" },
+          reason: "Overdue",
+          next_step: "Send",
+          review_date: null,
+          needs_you_today: false,
+          chase: { allowed: true, reason: "Ready" },
+          paid_minor: "0",
+          credit_minor: "0",
+          reversed_minor: "0",
+          credit_reversed_minor: "0",
+          position: "overdue",
+          days_late: 10,
+          active_holds: [],
+          holds: [],
+          dispute: null,
+          promise: null,
+          contact: null,
+          timeline: [],
+          lines: [],
+        }}
+        onCancel={vi.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByRole("option", { name: "Advisory retainer (month)" })).toBeInTheDocument());
+    expect(screen.getByRole("option", { name: "Website development" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Custom / manual item" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/item 1 catalogue/i), { target: { value: "Advisory retainer" } });
+    expect(screen.getByLabelText(/item 1 catalogue/i)).toHaveValue("Advisory retainer");
+    expect(screen.getByLabelText(/item 1 description/i)).toHaveValue("Advisory retainer (month)");
+    expect(screen.getByLabelText(/unit price/i)).toHaveValue("2400.00");
+
+    fireEvent.change(screen.getByLabelText("Qty"), { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: /add line item/i }));
+
+    fireEvent.change(screen.getByLabelText(/item 2 catalogue/i), { target: { value: "__custom__" } });
+    fireEvent.change(screen.getByLabelText(/item 2 description/i), { target: { value: "Custom onboarding" } });
+    const prices = screen.getAllByLabelText(/unit price/i);
+    fireEvent.change(prices[1]!, { target: { value: "5000.00" } });
+
+    expect(screen.getByText("Reconciles")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /save invoice details/i }));
+
+    await waitFor(() => expect(apiMocks.api).toHaveBeenCalledWith(
+      "/invoices/inv-nc-1006/details",
+      expect.objectContaining({
+        method: "PUT",
+        body: expect.objectContaining({
+          lines: [
+            { description: "Advisory retainer (month)", quantity: "2", unit_price: "2400.00" },
+            { description: "Custom onboarding", quantity: "1", unit_price: "5000.00" },
+          ],
+        }),
+      }),
     ));
     expect(onSaved).toHaveBeenCalledTimes(1);
   });

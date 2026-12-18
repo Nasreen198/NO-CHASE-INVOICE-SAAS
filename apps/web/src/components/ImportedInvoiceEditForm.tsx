@@ -1,15 +1,26 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Button, ErrorNote, Field, Input, Panel, PanelTitle, Pill } from "./ui";
+import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill } from "./ui";
 import { api, ApiError, type InvoiceDetail } from "../lib/api";
 import { lineTotal, minorToInput, priceMinor, quantityMilli, rateHundredths, taxOf, trimQty } from "../lib/invoiceMath";
 import { formatMoney } from "../lib/money";
+import { SERVICE_GROUPS } from "../lib/serviceCatalog";
 
 interface DraftLine {
   description: string;
   quantity: string;
   unit_price: string;
+  customMode?: boolean;
 }
+
+interface CatalogueService {
+  id: string;
+  name: string;
+  unit_price?: string | number | null;
+  unit?: string | null;
+}
+
+const CUSTOM_OPTION = "__custom__";
 
 export function ImportedInvoiceEditForm({
   invoice,
@@ -32,8 +43,42 @@ export function ImportedInvoiceEditForm({
   );
   const [taxRate, setTaxRate] = useState(() => (invoice.tax_rate ? trimQty(invoice.tax_rate) : "0"));
   const [taxOverride, setTaxOverride] = useState(() => (invoice.tax_minor != null ? minorToInput(invoice.tax_minor, exp) : ""));
+  const [services, setServices] = useState<CatalogueService[]>([]);
+  const descRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api<{ services: CatalogueService[] }>("/services")
+      .then((r) => {
+        if (active && Array.isArray(r?.services)) setServices(r.services);
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  const catalogueMap = useMemo(() => {
+    const map = new Map<string, CatalogueService>();
+    for (const s of services) {
+      if (!s?.name) continue;
+      map.set(s.name.toLowerCase(), s);
+      if (s.unit) map.set(`${s.name} (${s.unit})`.toLowerCase(), s);
+    }
+    for (const g of SERVICE_GROUPS) {
+      for (const item of g.items) {
+        if (!map.has(item.toLowerCase())) map.set(item.toLowerCase(), { id: item, name: item });
+      }
+    }
+    return map;
+  }, [services]);
+
+  const serviceGroups = useMemo(() => {
+    const ownNames = new Set(services.map((s) => s.name.toLowerCase()));
+    return SERVICE_GROUPS
+      .map((g) => ({ group: g.group, items: g.items.filter((x) => !ownNames.has(x.toLowerCase())) }))
+      .filter((g) => g.items.length > 0);
+  }, [services]);
 
   const m = (v: bigint | string) => formatMoney(v.toString(), invoice.currency, exp);
   const existingTotal = BigInt(invoice.total_minor);
@@ -56,6 +101,27 @@ export function ImportedInvoiceEditForm({
 
   function updateLine(idx: number, patch: Partial<DraftLine>) {
     setLines((prev) => prev.map((row, i) => (i === idx ? { ...row, ...patch } : row)));
+  }
+
+  function selectCatalogueItem(idx: number, value: string) {
+    if (value === CUSTOM_OPTION) {
+      updateLine(idx, { customMode: true });
+      setTimeout(() => descRefs.current[idx]?.focus(), 0);
+      return;
+    }
+    if (!value) {
+      updateLine(idx, { customMode: false });
+      return;
+    }
+    const entry = catalogueMap.get(value.toLowerCase());
+    const patch: Partial<DraftLine> = {
+      description: entry ? (entry.unit ? `${entry.name} (${entry.unit})` : entry.name) : value,
+      customMode: false,
+    };
+    if (entry?.unit_price != null && String(entry.unit_price).trim() !== "") {
+      patch.unit_price = String(entry.unit_price);
+    }
+    updateLine(idx, patch);
   }
 
   async function submit(e: FormEvent) {
@@ -97,52 +163,93 @@ export function ImportedInvoiceEditForm({
         <div className="flex flex-col gap-3">
           {lines.map((line, i) => {
             const rowTotal = parsedLines[i]?.total;
+            const trimmed = line.description.trim();
+            const matchedEntry = trimmed ? catalogueMap.get(trimmed.toLowerCase()) : undefined;
+            const selectValue = line.customMode
+              ? CUSTOM_OPTION
+              : matchedEntry
+                ? matchedEntry.name
+                : trimmed
+                  ? CUSTOM_OPTION
+                  : "";
             return (
-              <div key={i} className="grid gap-2.5 rounded-xl border border-edge bg-raised p-3 sm:grid-cols-[minmax(0,2fr)_90px_130px_auto] sm:items-end">
-                <Field label={`Item ${i + 1} description`} htmlFor={`imp-desc-${i}`} need="required">
-                  <Input
-                    id={`imp-desc-${i}`}
-                    required
-                    maxLength={500}
-                    value={line.description}
-                    onChange={(e) => updateLine(i, { description: e.target.value })}
-                    placeholder="Service or item description"
-                  />
-                </Field>
-                <Field label="Qty" htmlFor={`imp-qty-${i}`} need="required">
-                  <Input
-                    id={`imp-qty-${i}`}
-                    required
-                    inputMode="decimal"
-                    value={line.quantity}
-                    onChange={(e) => updateLine(i, { quantity: e.target.value })}
-                  />
-                </Field>
-                <Field label={`Unit price (${invoice.currency})`} htmlFor={`imp-price-${i}`} need="required">
-                  <Input
-                    id={`imp-price-${i}`}
-                    required
-                    inputMode="decimal"
-                    value={line.unit_price}
-                    onChange={(e) => updateLine(i, { unit_price: e.target.value })}
-                    placeholder="0.00"
-                  />
-                </Field>
-                <div className="flex items-center justify-between gap-2 sm:justify-end sm:pb-1">
-                  <span className="text-[12.5px] font-semibold tabular-nums text-ink">
-                    {rowTotal != null ? m(rowTotal) : "–"}
-                  </span>
-                  {lines.length > 1 ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="px-2 py-2 text-xs"
-                      aria-label={`Remove item ${i + 1}`}
-                      onClick={() => setLines((prev) => prev.filter((_, idx) => idx !== i))}
+              <div key={i} className="flex flex-col gap-2.5 rounded-xl border border-edge bg-raised p-3">
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <Field label={`Item ${i + 1} catalogue`} htmlFor={`imp-svc-${i}`} need="optional">
+                    <select
+                      id={`imp-svc-${i}`}
+                      className={fieldClass}
+                      value={selectValue}
+                      onChange={(e) => selectCatalogueItem(i, e.target.value)}
                     >
-                      <Trash2 size={14} aria-hidden />
-                    </Button>
-                  ) : null}
+                      <option value="">Choose from Items &amp; Services (optional)</option>
+                      {services.length > 0 ? (
+                        <optgroup label="Your services">
+                          {services.map((s) => (
+                            <option key={s.id} value={s.name}>
+                              {s.unit ? `${s.name} (${s.unit})` : s.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null}
+                      {serviceGroups.map((g) => (
+                        <optgroup key={g.group} label={g.group}>
+                          {g.items.map((item) => (
+                            <option key={item} value={item}>{item}</option>
+                          ))}
+                        </optgroup>
+                      ))}
+                      <option value={CUSTOM_OPTION}>Custom / manual item</option>
+                    </select>
+                  </Field>
+                  <Field label={`Item ${i + 1} description`} htmlFor={`imp-desc-${i}`} need="required">
+                    <Input
+                      ref={(el) => { descRefs.current[i] = el; }}
+                      id={`imp-desc-${i}`}
+                      required
+                      maxLength={500}
+                      value={line.description}
+                      onChange={(e) => updateLine(i, { description: e.target.value, customMode: false })}
+                      placeholder="Service or item description"
+                    />
+                  </Field>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-[120px_160px_1fr] sm:items-end">
+                  <Field label="Qty" htmlFor={`imp-qty-${i}`} need="required">
+                    <Input
+                      id={`imp-qty-${i}`}
+                      required
+                      inputMode="decimal"
+                      value={line.quantity}
+                      onChange={(e) => updateLine(i, { quantity: e.target.value })}
+                    />
+                  </Field>
+                  <Field label={`Unit price (${invoice.currency})`} htmlFor={`imp-price-${i}`} need="required">
+                    <Input
+                      id={`imp-price-${i}`}
+                      required
+                      inputMode="decimal"
+                      value={line.unit_price}
+                      onChange={(e) => updateLine(i, { unit_price: e.target.value })}
+                      placeholder="0.00"
+                    />
+                  </Field>
+                  <div className="flex items-center justify-between gap-2 sm:justify-end sm:pb-1">
+                    <span className="text-[12.5px] font-semibold tabular-nums text-ink">
+                      {rowTotal != null ? m(rowTotal) : "–"}
+                    </span>
+                    {lines.length > 1 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="px-2 py-2 text-xs"
+                        aria-label={`Remove item ${i + 1}`}
+                        onClick={() => setLines((prev) => prev.filter((_, idx) => idx !== i))}
+                      >
+                        <Trash2 size={14} aria-hidden />
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             );

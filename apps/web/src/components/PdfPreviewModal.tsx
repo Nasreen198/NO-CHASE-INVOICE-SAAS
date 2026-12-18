@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, ExternalLink, FileText, X } from "lucide-react";
 import { Button, ErrorNote, Pill, SkeletonRows } from "./ui";
 import { apiFile, ApiError } from "../lib/api";
@@ -18,27 +18,30 @@ export function PdfPreviewModal({
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
     apiFile(`/invoices/${invoiceId}/pdf`)
-      .then((blob) => {
-        objectUrl = URL.createObjectURL(blob);
+      .then((raw) => {
+        const pdfBlob = raw.type === "application/pdf" ? raw : new Blob([raw], { type: "application/pdf" });
+        objectUrl = URL.createObjectURL(pdfBlob);
         if (active) setUrl(objectUrl);
         else URL.revokeObjectURL(objectUrl);
       })
       .catch((e) => {
         if (active) setError(e instanceof ApiError ? e.message : "Could not load the PDF preview.");
       });
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCloseRef.current(); };
     window.addEventListener("keydown", onKey);
     return () => {
       active = false;
       window.removeEventListener("keydown", onKey);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [invoiceId, onClose]);
+  }, [invoiceId]);
 
   const downloadName = pdfFileName || `Invoice ${invoiceNumber.replace(/[^A-Za-z0-9._-]+/g, "-")}.pdf`;
 
