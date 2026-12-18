@@ -4,6 +4,9 @@ import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { AppShell } from "./components/AppShell";
 import { ErrorNote, PageSkeleton, Panel, ShellSkeleton } from "./components/ui";
 import { Login } from "./pages/Login";
+import { Signup } from "./pages/Signup";
+import { ForgotPassword } from "./pages/ForgotPassword";
+import { ResetPassword } from "./pages/ResetPassword";
 
 /** Each page is its own file, so the first visit downloads only the page being opened. */
 const pages = {
@@ -56,10 +59,21 @@ function usePreloadPages(on: boolean) {
 }
 
 function Gate() {
-  const { session, me, loading, error, refreshMe, signOut } = useAuth();
+  const { session, me, loading, error, passwordRecovery, refreshMe, signOut } = useAuth();
+  const location = useLocation();
   usePreloadPages(Boolean(me?.membership));
+  // Password reset URLs must remain public so an expired link can show recovery guidance,
+  // while a valid recovery session is checked by ResetPassword before allowing an update.
+  if (location.pathname === "/reset-password") return loading ? <ShellSkeleton /> : <ResetPassword />;
+  if (passwordRecovery) return <Navigate to="/reset-password" replace />;
+  if (location.pathname === "/forgot-password") return <ForgotPassword />;
   if (loading || (session && !me && !error)) return <ShellSkeleton />;
-  if (!session) return <Login />;
+  if (!session) return (
+    <Routes>
+      <Route path="signup" element={<Signup />} />
+      <Route path="*" element={<Login />} />
+    </Routes>
+  );
   if (!me) {
     return (
       <main className="grid min-h-full place-items-center p-4">

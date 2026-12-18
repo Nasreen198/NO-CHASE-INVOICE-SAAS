@@ -146,7 +146,7 @@ const salesOptions = { accounts: [{ code: "200", name: "Sales" }], tax_rates: [{
 const imported = { invoices: [{ id: "i1", invoice_number: "INV-0027", customer_name: "Ridgeway University", currency: "USD", total: "1250.50", balance: "250.50", issue_date: "2026-11-01", due_date: "2026-12-09", status: "open", provider: "xero" }] };
 const importedContacts = { contacts: [{ id: "c1", name: "Ridgeway University", provider: "xero", billing_email: "ap@ridgeway.example.com", invoices: 1 }] };
 vi.mock("../auth/AuthProvider", () => ({
-  useAuth: () => ({ session: {}, me, loading: false, error: null, refreshMe: vi.fn(), signOut: vi.fn() }),
+  useAuth: () => ({ session: {}, me, loading: false, error: null, authError: null, clearAuthError: vi.fn(), refreshMe: vi.fn(), signOut: vi.fn() }),
 }));
 const simulator = { simulation: true, phones: [{ contact_id: "ct1", contact_name: "Asha", customer_id: "c1", customer_name: "Nova Studios", phone: "+919000000001", opted_out: false, messages: [
   { id: "m1", direction: "to_client", body: "Reminder: INV-1 is overdue.", options: [{ id: "nc1.pay.r1", title: "I will pay" }, { id: "nc1.more.r1", title: "More options" }], at: "2026-12-16T10:00:00Z" },
@@ -163,6 +163,7 @@ vi.mock("../lib/api", async (orig) => ({
 }));
 
 const { Login } = await import("./Login");
+const { Signup } = await import("./Signup");
 const { Onboarding } = await import("./Onboarding");
 const { Dashboard } = await import("./Dashboard");
 const { SettingsArea } = await import("./Settings");
@@ -204,7 +205,14 @@ describe("M1-T13 accessibility (axe-core)", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("login page has no violations", async () => {
-    const { container } = render(<Login />);
+    const { container } = render(<MemoryRouter><Login /></MemoryRouter>);
+    expect(within(container).getByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(await violations(container)).toEqual([]);
+  });
+
+  it("signup page has no violations", async () => {
+    const { container } = render(<MemoryRouter><Signup /></MemoryRouter>);
+    expect(within(container).getByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
     expect(await violations(container)).toEqual([]);
   });
 
