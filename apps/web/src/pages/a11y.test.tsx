@@ -358,8 +358,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
     expect(await violations(container)).toEqual([]);
   }, 30_000);
 
-  it("settings: reminder rules, sending, appearance and integrations have no violations", async () => {
-    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Theme"], ["integrations", "Business mailbox: Gmail"], ["business", "Business profile"]] as const) {
+  it("settings: reminder rules, sending, appearance, security and integrations have no violations", async () => {
+    for (const [section, text] of [["rules", "Promise grace (days)"], ["sending", "Sending (kill switch)"], ["appearance", "Theme"], ["security", "Change password"], ["integrations", "Business mailbox: Gmail"], ["business", "Business profile"]] as const) {
       const { container, findAllByText, unmount } = render(atSettings(section));
       await findAllByText(text);
       expect(await violations(container), section).toEqual([]);

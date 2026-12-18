@@ -4,7 +4,7 @@
  *   run through exactly the functions the reword route uses (lockLines → parseReword → unlockLines → runChecks), plus
  *   prompt-injection tests for adversarial client names and client replies.
  *   Part 2 (TEST project, apps/api/.env.test): draft, snapshot, AI reword with a stand-in AI (FakeAi: nothing reaches a
- *   real AI service), approve / edit / reject, approval history, stale drafts, blocked invoices, default no send.
+ *   real AI service), approve / edit / reject, approval history, stale drafts, blocked invoices, manual send safeguards.
  * Synthetic data only. Run: npx vitest run test/task07.test.ts --reporter=verbose
  */
 import { readFileSync } from "node:fs";
@@ -236,12 +236,15 @@ describe("Task 7 / approval controls and history", () => {
     const rows = (await owner.query("select invalidated_reason from approvals where reminder_id = $1", [id])).rows;
     expect(rows).toEqual([{ invalidated_reason: "Edited after approval" }]);
   });
-  it("T7-A09 default no send: the kill switch is off for a new business, so an approved reminder sends nothing", async () => {
+  it("T7-A09 new businesses default on, but the emergency kill switch still stops an approved reminder", async () => {
+    expect((await call("GET", "/settings")).json().sending_enabled).toBe(true);
+    expect((await call("PATCH", "/settings", { sending_enabled: false })).statusCode).toBe(200);
     expect((await call("POST", `/reminders/${id}/approve`, {})).statusCode).toBe(200);
     const s = await call("POST", `/reminders/${id}/send`, {});
     expect(email.sent.length).toBe(0);
     expect(JSON.stringify(s.json())).toMatch(/sending|switched off|kill|not enabled|queued/i);
     expect((await owner.query("select sending_enabled from businesses where id = $1", [biz])).rows[0].sending_enabled).toBe(false);
+    expect((await call("PATCH", "/settings", { sending_enabled: true })).statusCode).toBe(200);
   });
   it("T7-A10 reject: 'Not now' holds the invoice with a reason; discarding closes the draft; both are audited", async () => {
     const nn = (await generate("Partial")).json().id as string;

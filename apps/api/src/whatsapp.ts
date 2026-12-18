@@ -2,7 +2,7 @@
  * WhatsApp through Meta's Cloud API (M13, decisions D79/D81/D82).
  *
  * Safety, in this order, all enforced by the backend (never by the browser), mirroring email:
- *   1. the business's kill switch (sending_enabled, default off),
+ *   1. the business's emergency kill switch (sending_enabled; on by default for new businesses),
  *   2. an allowlist of test phones (WHATSAPP_ALLOWLIST); with no allowlist nothing is sent at all,
  *   3. ONE daily limit for the account, across email and WhatsApp,
  *   4. a delivery row BEFORE the provider is called (Meta has no idempotency key, so our row is the only guard).

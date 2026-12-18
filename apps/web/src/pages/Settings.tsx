@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, NavLink, useLocation, useParams } from "react-router-dom";
-import { Activity, Briefcase, Building2, CircleUser, ClipboardList, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
+import { Activity, Briefcase, Building2, CircleUser, ClipboardList, KeyRound, Palette, PlugZap, Send, SlidersHorizontal, UserCog } from "lucide-react";
 import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, FormSkeleton } from "../components/ui";
 import { WhatsAppTile } from "../components/WhatsApp";
 import { personName, ThemeSwitch } from "../components/AppShell";
@@ -17,6 +17,7 @@ import { MailboxCard } from "../components/Mailbox";
 import { BooksLinkCard } from "../components/Accounting";
 import { ServicesSettings } from "../components/Services";
 import { DIAL_CODES, splitPhone, toE164 } from "../lib/dialCodes";
+import { ChangePassword } from "../components/ChangePassword";
 
 const selectClass = fieldClass;
 
@@ -28,7 +29,7 @@ const NUMBERS: Array<{ key: keyof S; label: string; min: number; max: number; hi
   { key: "escalation_after", label: "Escalate after (reminders)", min: 1, max: 10, hint: "Then a person takes over." },
 ];
 
-type SectionKey = "business" | "rules" | "sending" | "appearance" | "team" | "activity" | "integrations" | "health";
+type SectionKey = "business" | "rules" | "sending" | "appearance" | "security" | "team" | "activity" | "integrations" | "health";
 interface Section { key: SectionKey; label: string; hint: string; icon: typeof Building2; staffOnly?: boolean }
 const SECTIONS: Section[] = [
   // You, your company's details and what it sells, in one place (Nasreen, 2026-11-30)
@@ -36,6 +37,7 @@ const SECTIONS: Section[] = [
   { key: "rules", label: "Reminder rules", hint: "When NoChase may chase", icon: SlidersHorizontal },
   { key: "sending", label: "Sending", hint: "Kill switch", icon: Send },
   { key: "appearance", label: "Appearance", hint: "Theme, menu and sound", icon: Palette },
+  { key: "security", label: "Security", hint: "Account password", icon: KeyRound },
   { key: "team", label: "Team", hint: "People and roles", icon: UserCog },
   // 2026-12-08: the Audit log is now the Activity log (Nasreen); /settings/audit still works
   { key: "activity", label: "Activity log", hint: "Who did what, and when", icon: ClipboardList },
@@ -84,6 +86,7 @@ export function SettingsArea() {
       </Panel>
       <div className="min-w-0">
         {current.key === "team" ? <Team /> : current.key === "activity" ? <Audit /> : current.key === "health" ? <Ops />
+          : current.key === "security" ? <ChangePassword />
           : current.key === "appearance" ? <Appearance /> : current.key === "integrations" ? <Integrations />
           : <BusinessSettings key={current.key} section={current.key} />}
       </div>
@@ -265,7 +268,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
     );
   }
 
-  const autoReplies = s.whatsapp_auto_replies === true; // off until an Admin switches it on
+  const autoReplies = s.whatsapp_auto_replies === true;
   return (
     <Panel>
       <PanelTitle>Sending (kill switch)</PanelTitle>
@@ -299,7 +302,7 @@ function BusinessSettings({ section }: { section: "business" | "rules" | "sendin
           {autoReplies ? <Pill tone="ok">On</Pill> : <Pill tone="warn">Off</Pill>}
         </div>
         <p className="mb-3 max-w-2xl text-[12px] text-muted">
-          Off until an Admin turns it on. When on and a client taps a button on a WhatsApp reminder, NoChase sends one fixed reply at once (for example "On what date will you pay?").
+          On by default for new businesses. When on and a client taps a button on a WhatsApp reminder, NoChase sends one fixed reply at once (for example "On what date will you pay?").
           Reminders themselves are never automatic. When this is off, no such reply is sent: the client's tap appears in Replies as a note and you
           contact them yourself. The confirmation of a STOP is always sent.
         </p>

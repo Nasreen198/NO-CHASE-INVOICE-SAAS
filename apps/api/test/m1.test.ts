@@ -48,6 +48,8 @@ describe("M1-T01 / FR-01: a new user creates a business and becomes Admin", () =
       expect(res.statusCode).toBe(201);
       const id = res.json().business.id as string;
       if (u === adminA) bizA = id; else bizB = id;
+      const settings = await app.inject({ method: "GET", url: "/settings", headers: auth(u) });
+      expect(settings.json()).toMatchObject({ sending_enabled: true, whatsapp_auto_replies: true });
       const m = await owner.query("select role from memberships where user_id = $1", [u.id]);
       expect(m.rows[0]?.role).toBe("admin");
       const a = await owner.query("select action from audit_events where business_id = $1 and entity = 'business'", [id]);
@@ -174,9 +176,14 @@ describe("M1-T05: a foreign ID returns 404 and is logged as a security event", (
 });
 
 describe("M1-T06..T08 / FR-22: settings and kill switch", () => {
-  it("T08: kill switch defaults to off", async () => {
+  it("T08: an Admin can use the emergency kill switch for a new business", async () => {
+    const before = await app.inject({ method: "GET", url: "/settings", headers: auth(adminA) });
+    expect(before.json().sending_enabled).toBe(true);
+    const switchedOff = await app.inject({ method: "PATCH", url: "/settings", headers: auth(adminA), payload: { sending_enabled: false } });
+    expect(switchedOff.statusCode).toBe(200);
     const res = await app.inject({ method: "GET", url: "/settings", headers: auth(adminA) });
     expect(res.json().sending_enabled).toBe(false);
+    await app.inject({ method: "PATCH", url: "/settings", headers: auth(adminA), payload: { sending_enabled: true } });
   });
   it("T06: out-of-range values are rejected and nothing is saved", async () => {
     const res = await app.inject({ method: "PATCH", url: "/settings", headers: auth(adminA),

@@ -3,7 +3,7 @@
  * and Resend only delivers to the account's own address).
  *
  * Safety, in this order, all enforced by the backend (never by the browser):
- *   1. the business's kill switch (sending_enabled, default off),
+ *   1. the business's emergency kill switch (sending_enabled; on by default for new businesses),
  *   2. an allowlist of test recipients (EMAIL_ALLOWLIST); with no allowlist nothing is sent at all,
  *   3. an account-wide daily limit (Resend free plan: 100/day),
  *   4. an idempotency key per reminder + content, also passed to Resend, so a retry never sends twice.

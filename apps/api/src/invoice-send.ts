@@ -7,7 +7,7 @@
  *      saved as "pending" under a unique key BEFORE anything leaves NoChase;
  *   3. the provider is called outside the transaction, then the outcome is recorded (sent / failed / unknown).
  * Gates: Admin or Member; an issued invoice made in NoChase; the billing contact (not opted out); test inboxes or test
- * phones only (allowlists); the kill switch (off by default); the accounts email for replies; ONE daily limit shared
+ * phones only (allowlists); the emergency kill switch (on by default for new businesses); the accounts email for replies; ONE daily limit shared
  * with reminders; a send in progress or of unknown outcome blocks another; sending again needs a second, explicit yes.
  * Sending an invoice is not a reminder: it does not start or reset the 7-day gap between reminders (D89).
  */

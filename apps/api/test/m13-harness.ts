@@ -54,8 +54,8 @@ export async function createHarness(label: string, clients: string[]) {
   await commit("/imports/payments", `invoice_number,amount,currency,paid_on,reference\n${clients[0]!.toUpperCase()}-1,1.00,USD,${today},FRESH`); // fresh payment data (rule G9)
   cfg.allowlist = clients.map(mail);
   wa.allowlist = clients.map(phoneOf);
-  const sw = await call(admin, "PATCH", "/settings", { sending_enabled: true, whatsapp_auto_replies: true }); // automatic replies are off by default
-  expect(sw.statusCode, sw.body).toBe(200);
+  expect((await call(admin, "GET", "/settings")).json()).toMatchObject({ sending_enabled: true, whatsapp_auto_replies: true });
+  expect((await call(outsider, "GET", "/settings")).json()).toMatchObject({ sending_enabled: true, whatsapp_auto_replies: true });
 
   const cid = async (name: string) => (await owner.query("select id from customers where business_id = $1 and name = $2", [biz, name])).rows[0].id as string;
   const iid = async (n: string) => (await owner.query("select id from invoices where business_id = $1 and invoice_number = $2", [biz, n])).rows[0].id as string;

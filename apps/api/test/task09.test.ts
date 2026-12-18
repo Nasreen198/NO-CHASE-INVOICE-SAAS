@@ -305,7 +305,7 @@ describe("Task 9 / M01–M15: the matrix", () => {
     expect(email.sent.length).toBe(0);
   });
 
-  it("M07 no-send holds: a manual hold cancels the draft and blocks a new one; sending is off by default", async () => {
+  it("M07 no-send holds: a manual hold cancels the draft and blocks a new one; an empty recipient allowlist blocks delivery", async () => {
     const r = await as("POST", `/invoices/${inv("NC-1006").id}/holds`, { type: "manual", reason: "T9: client asked for a week", until: shiftDate(today, 7) });
     expect(r.statusCode, r.body).toBe(201);
     await refresh();
@@ -314,11 +314,12 @@ describe("Task 9 / M01–M15: the matrix", () => {
     expect(d.json().status).toBe("cancelled");
     const g = await as("POST", "/reminders/generate", { customer_id: inv("NC-1006").customer_id });
     expect(g.statusCode).not.toBe(201);
-    // the kill switch: an approved draft is not sent while sending is off
+    // Even with the new-business default on, no configured test inbox means no delivery is possible.
+    expect((await as("GET", "/settings")).json().sending_enabled).toBe(true);
     const acme = drafts["Acme Studio Ltd"];
     expect((await as("POST", `/reminders/${acme.id}/approve`, {})).statusCode).toBe(200);
     const s = await as("POST", `/reminders/${acme.id}/send`, {});
-    console.log(`[task09] send with sending off and no test-inbox list: ${s.statusCode} ${JSON.stringify({ status: s.json().status, message: s.json().message })}`);
+    console.log(`[task09] send with no test-inbox list: ${s.statusCode} ${JSON.stringify({ status: s.json().status, message: s.json().message })}`);
     expect(s.statusCode, s.body).toBe(200);
     expect(["blocked", "queued"]).toContain(s.json().status);
     expect(s.json().message).toMatch(/test inboxes|switched off/i);

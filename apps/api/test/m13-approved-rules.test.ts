@@ -1,6 +1,6 @@
 /**
  * M13: the rules Razeen approved on 2026-12-16 (D83 shared phones, D84 taps that get no question, D86 fair use) and
- * automatic replies OFF by default. TEST project only, synthetic data, FakeWhatsApp: nothing reaches Meta.
+ * automatic replies ON by default for new businesses. TEST project only, synthetic data, FakeWhatsApp: nothing reaches Meta.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createHarness, plus, type Harness, type J } from "./m13-harness.js";
@@ -50,9 +50,9 @@ afterAll(async () => {
   await h?.close();
 });
 
-describe("automatic replies are off until an Admin switches them on", () => {
-  it("a new business starts with the switch off", async () => {
-    expect((await h.call(h.outsider, "GET", "/settings")).json().whatsapp_auto_replies).toBe(false);
+describe("automatic replies are on by default for a new business", () => {
+  it("the new business starts with the switch on", async () => {
+    expect((await h.call(h.outsider, "GET", "/settings")).json().whatsapp_auto_replies).toBe(true);
   });
 });
 

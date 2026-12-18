@@ -132,7 +132,9 @@ describe("M15-T02: send an invoice by email, with the PDF", () => {
     expect(p.body).toMatch(/^Hello Asha Rao,\n\nPlease find attached invoice .+ for INR 53,100\.00, due on /);
     expect(p.problem.code).toBe("not_test_inbox");
     cfg.allowlist.push(await emailOf(id));
-    expect((await preview(id)).problem.code).toBe("sending_off"); // the kill switch is off by default
+    expect((await call(admin, "GET", "/settings")).json().sending_enabled).toBe(true);
+    expect((await settings({ sending_enabled: false })).statusCode).toBe(200);
+    expect((await preview(id)).problem.code).toBe("sending_off"); // the emergency switch remains available
     const r = await send(id, (await preview(id)).content_hash);
     expect(r.statusCode).toBe(409);
     expect(r.json().code).toBe("sending_off");

@@ -179,7 +179,8 @@ beforeAll(async () => {
   await commit("/imports/payments", `invoice_number,amount,currency,paid_on,reference\nWAPAY-1,1.00,USD,${today},FRESH`); // fresh payment data (rule G9)
   cfg.allowlist = CLIENTS.map(mail);
   wa.allowlist = CLIENTS.map(phoneOf);
-  const sw = await call(admin, "PATCH", "/settings", { sending_enabled: true, whatsapp_auto_replies: true }); // automatic replies are off by default (D87)
+  expect((await call(admin, "GET", "/settings")).json()).toMatchObject({ sending_enabled: true, whatsapp_auto_replies: true });
+  const sw = await call(admin, "PATCH", "/settings", { sending_enabled: true, whatsapp_auto_replies: true });
   expect(sw.statusCode, sw.body).toBe(200);
 });
 afterAll(async () => {

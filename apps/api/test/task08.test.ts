@@ -71,6 +71,7 @@ afterAll(async () => { await app?.close(); await db?.end(); await owner?.end(); 
 
 describe("Task 8 / daily check prepares drafts only; retries add nothing", () => {
   it("T8-01 the daily check prepares one draft per ready client, approves nothing and sends nothing", async () => {
+    expect((await call("GET", "/settings")).json()).toMatchObject({ sending_enabled: true, whatsapp_auto_replies: true });
     const r = await call("POST", "/jobs/daily/run", {});
     expect(r.statusCode, r.body).toBe(200);
     console.log(`[task08] first daily run: ${JSON.stringify({ ready: r.json().ready_clients, drafted: r.json().drafted, failed: r.json().failed })}`);
@@ -233,13 +234,16 @@ describe("Task 8 / manual approval for every message; no real sending or payment
     expect(s.json().code).toBe("not_approved");
     expect(email.sent.length).toBe(0);
   });
-  it("T8-18 approved, but sending is off by default: nothing goes out", async () => {
+  it("T8-18 the emergency switch prevents sending even when enabled by default", async () => {
+    expect((await call("GET", "/settings")).json().sending_enabled).toBe(true);
+    expect((await call("PATCH", "/settings", { sending_enabled: false })).statusCode).toBe(200);
     const d = (await openDraft("Alpha"))[0];
     expect((await call("POST", `/reminders/${d.id}/approve`, {})).statusCode).toBe(200);
     const s = await call("POST", `/reminders/${d.id}/send`, {});
     console.log(`[task08] send with the kill switch off: ${s.statusCode} ${JSON.stringify(s.json()).slice(0, 160)}`);
     expect(email.sent.length).toBe(0);
     expect((await one<{ s: boolean }>("select sending_enabled s from businesses where id = $1", [biz])).s).toBe(false);
+    expect((await call("PATCH", "/settings", { sending_enabled: true })).statusCode).toBe(200);
   });
   it("T8-19 the daily check never approved or sent anything by itself", async () => {
     const a = await one<{ n: number }>("select count(*)::int n from approvals where business_id = $1 and approved_by <> $2", [biz, admin.id]);
