@@ -19,16 +19,10 @@ describe("secretKey", () => {
 });
 
 describe("Cloudflare Pages routing", () => {
-  it("returns 404 for missing /assets/* before the SPA fallback", () => {
+  it("returns 404 for missing /assets/* via assets/404.html while preserving root SPA fallback", () => {
     const pub = path.resolve(process.cwd(), "public");
-    expect(fs.existsSync(path.join(pub, "404.html"))).toBe(true);
-    const redirects = fs.readFileSync(path.join(pub, "_redirects"), "utf8")
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith("#"));
-    const assetRuleIdx = redirects.findIndex((l) => /^\/assets\/\*\s+\/404\.html\s+404$/.test(l));
-    const spaRuleIdx = redirects.findIndex((l) => /^\/\*\s+\/index\.html\s+200$/.test(l));
-    expect(assetRuleIdx).toBeGreaterThanOrEqual(0);
-    expect(spaRuleIdx).toBeGreaterThan(assetRuleIdx);
+    expect(fs.existsSync(path.join(pub, "404.html"))).toBe(false);
+    expect(fs.existsSync(path.join(pub, "_redirects"))).toBe(false);
+    expect(fs.existsSync(path.join(pub, "assets", "404.html"))).toBe(true);
   });
 });
