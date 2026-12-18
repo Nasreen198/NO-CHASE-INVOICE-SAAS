@@ -2,64 +2,107 @@
 
 *Zero Chasing. Faster Payments.*
 
-NoChase is an invoice follow-up assistant for small B2B service businesses. It brings in invoices and payments and works out each exact balance. It decides whether a reminder is appropriate today, prepares one fact-checked reminder per client, and waits for a person to approve it. Just before sending it checks everything again, then tracks the reply or payment until the invoice is settled. Rules decide; AI only suggests.
+NoChase is an invoice follow-up assistant for small B2B service businesses. It brings invoice and payment information together, calculates outstanding balances, identifies appropriate follow-ups, and prepares fact-checked reminders for human review. Before a reminder is sent, the system checks the invoice and recipient again. It then helps the business track replies, promises, disputes, and payment progress.
 
-- **Project:** supervised internship at Webverse Arena OPC Private Limited. Developer: Nasreen Banu A. Reviewer and approver: Razeen Shaheed.
-- **Data:** synthetic only. No real customer data, and no real sending: emails go only to the account's own test inbox, and the kill switch is off by default.
-- **Status (2026-12-04):** Milestones 1–11 (plus 4b and 10b) are built, audited and live on the demo. The UI redesign, Zoho Books and a security review are in progress. Details: [`docs/implementation/implementation.md`](docs/implementation/implementation.md).
+**Rules decide whether a follow-up is appropriate. AI assists with drafting; it does not replace business rules or human approval.**
 
-## What it does now
-- **Invoices in:** CSV import (invoices, customers, payments); invoices created in NoChase (draft → issue → void, PDF through the browser's Save as PDF); read-only sync from QuickBooks or Xero through Composio (Zoho Books in progress).
-- **Rules:** exact balances with partial payments and credit notes in every ISO currency's own decimals; explained statuses; dated holds, promises, disputes and opt-outs; a priority list with reasons.
-- **Reminders:** one fact-checked draft per client, a recipient check, a person's approval, a final re-check, then sending by email through Resend. A daily check prepares drafts (it never sends) and hands clients to a person after three unanswered reminders.
-- **Replies:** record a reply by hand, or with an AI suggestion (redacted text, a person confirms). The business mailbox (Gmail or Outlook, read only, through Composio) shows each client's emails live and lists new ones to record.
-- **Dashboard:** money owed (converted into the home currency for display only, with the rates' date), To do today, Who to remind next, cash in, the audit log, Team roles (Admin, Accounts team, Viewer) and Settings.
-- **Not built:** WhatsApp (on hold, D55).
+- **Project:** Supervised internship project at Webverse Arena OPC Private Limited.
+- **Developer:** Nasreen Banu A.
+- **Reviewer:** Razeen Shaheed.
+- **Demo:** [nochase.pages.dev](https://nochase.pages.dev)
+- **Repository:** [Nasreen198/NO-CHASE-INVOICE-SAAS](https://github.com/Nasreen198/NO-CHASE-INVOICE-SAAS)
+- **Data and delivery:** The demo uses synthetic customer and invoice data. Production verification did not send real email or WhatsApp messages. Delivery protections, recipient allowlists, consent/STOP checks, holds, and kill switches are part of the safety design.
 
-## Stack
-- **Web:** React + Vite + TypeScript and Tailwind, on Cloudflare Pages (`https://nochase.pages.dev`).
-- **API:** Fastify, running as a Supabase Edge Function.
-- **Database:** Supabase Postgres + Auth with row-level security; jobs on pg_cron + pgmq.
-- **Services:** Resend (email), Composio (mailbox and accounting tools, read only), ExchangeRate-API (rates), OpenRouter (AI, optional).
+## Current production status
 
-## Where things are
-| Folder | Contents |
+**Last audited: 19 December 2026**
+
+- **Frontend:** Deployed to Cloudflare Pages at [nochase.pages.dev](https://nochase.pages.dev), from commit `d0ccfba`.
+- **API:** Supabase Edge Function `api` version 45 is active in the demo project.
+- **Database:** Demo migrations `001–010` have been applied.
+- **GitHub CI:** The workflow for the production `main` commit completed successfully.
+- **Browser checks:** Authenticated read-only smoke checks passed in Chrome 159 and Microsoft Edge 159. Firefox and Safari were not tested in this audit.
+- **Test/build checks:** API unit tests 165/165 passed; web tests 156/156 passed; API and web typechecks and production builds passed.
+
+This status describes the audited demo deployment. It does not mean every write, delivery, or third-party integration flow has been exercised in production.
+
+## Main capabilities
+
+- **Invoice and customer records:** Invoice entry and CSV import, customer records, invoice status tracking, and payment/partial-payment information.
+- **Balances and follow-up rules:** Outstanding balance calculations, overdue status, payment promises, disputes, opt-outs, holds, and follow-up eligibility checks.
+- **AI-assisted reminders:** Drafts grounded in invoice records, with approval and final pre-send validation safeguards.
+- **Approval and activity tracking:** Review workflow, audit history, follow-up summaries, and dashboard priorities.
+- **Invoice details and PDFs:** Invoice detail editing with validation safeguards, PDF preview, and original-PDF handling where an original is available. Generated PDFs are subject to completeness and reconciliation checks; incomplete imported invoice details must not be silently presented as a complete invoice.
+- **Email and WhatsApp safeguards:** Consent and recipient restrictions, opt-out/STOP handling, holds, rate limits, duplicate prevention, and delivery kill switches. Real delivery is restricted to approved test recipients; synthetic demo contacts must not receive real messages.
+- **Xero:** Read-only connection and sync status are available in the demo. Invoice/payment push functionality is gated by administrative approval and configuration switches. No Xero sync or push was triggered during the final read-only production audit.
+
+## What was verified — and what was not
+
+The final production smoke checks verified sign-in, dashboard summaries, invoice and client lists, Xero connection status, and the in-app PDF preview in Chrome and Edge. The checks were read-only.
+
+The following flows were **not tested in the final production audit**: saving invoice edits, uploading original PDFs, sending email or WhatsApp messages, approving or rejecting queued items, inbound WhatsApp auto-replies, Xero sync/push operations, and changing settings. The API database-backed integration test suite was also not run in that audit. Do not interpret these items as independently production-verified.
+
+## Technology stack
+
+- **Frontend:** React, Vite, TypeScript, Tailwind CSS.
+- **Hosting:** Cloudflare Pages.
+- **API:** Fastify deployed as a Supabase Edge Function.
+- **Database and authentication:** Supabase Postgres and Supabase Auth, with row-level security.
+- **Background work:** PostgreSQL scheduling and queue components.
+- **Integrations and services:** Xero through the accounting integration layer, email/WhatsApp delivery providers, exchange-rate data, and an optional AI model provider.
+
+## Repository layout
+
+| Path | Contents |
 |---|---|
-| `apps/api/` | API (`src/`), API tests (`test/`), Edge smoke and load scripts (`test-edge/`) |
-| `apps/web/` | Web app (`src/`), unit and accessibility tests, Playwright browser tests (`e2e/`) |
-| `supabase/migrations/` | Database migrations (new changes always go in a new file) |
-| `docs/implementation/` | Roadmap, decisions, change log, requirements map, testing strategy, one folder per milestone |
-| `docs/prd/`, `docs/design/`, `docs/architecture/`, `docs/research/` | PRD, wireframes, early architecture, research |
-| `fixtures/` | 20 synthetic golden invoices and demo sample files |
-| `scripts/` | Reference rules, Python checks, edge set-up, backup and test-data clean-up |
+| `apps/api/` | API source, unit tests, and Edge Function test utilities |
+| `apps/web/` | React application, component tests, and browser tests |
+| `supabase/migrations/` | Database schema and policy migrations |
+| `docs/implementation/` | Implementation notes, decisions, milestone records, and troubleshooting |
+| `docs/prd/`, `docs/design/`, `docs/architecture/`, `docs/research/` | Product requirements, design, architecture, and research |
+| `fixtures/` | Synthetic invoice fixtures and demo sample files |
+| `scripts/` | Development, validation, and test-support scripts |
 
-## Run it locally
-You need Node 22 or later, and a Supabase project used **only for tests**. Never point local runs or tests at the demo project.
+## Run locally
 
-1. `npm install`
-2. Copy `apps/api/env.test.example` to `apps/api/.env.test` and fill it in from the test project. Then apply the migrations to it: `npx supabase db push --db-url "<test project session pooler URL>"`.
-3. Create `apps/api/.env` (`SUPABASE_URL`, `DATABASE_URL`, `CORS_ORIGINS`, `PORT=8787`) and `apps/web/.env.local` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` = the publishable key, `VITE_API_URL=http://127.0.0.1:8787`). Both point at the test project.
-4. `npm run dev:api` and `npm run dev:web`, then open http://localhost:5173.
+You need Node.js 22 or later and a Supabase project used **only for development and tests**. Never point local runs or tests at the production demo project.
 
-Every `.env*` file is git-ignored. Never commit one or paste its contents anywhere.
+1. Install dependencies:
 
-## Run the tests
-API tests run against the test project and refuse to run against the demo project. The shared remote test database is slow, so run API files one at a time (each file sets its own timeouts and creates its own users and businesses):
+   ```bash
+   npm install
+   ```
 
-```powershell
-cd apps/api; npx vitest run test/m5.test.ts
-```
+2. Copy `apps/api/env.test.example` to `apps/api/.env.test` and fill it with credentials for your dedicated test project. Apply migrations to that test project using the instructions in the Supabase project setup documentation.
 
-- Whole API suite: `npm run test -w @nochase/api`. Files run one after another; expect several minutes.
-- Web unit and accessibility tests: `npm run test -w @nochase/web`.
-- Browser tests (Playwright, Microsoft Edge, 1440 and 375 px): `npm run e2e -w @nochase/web`. They need `apps/api/.env` and `apps/web/.env.local` pointing at the test project.
-- Python reference checks: `npm run checks`.
-- Edge function smoke run: `node scripts/prepare-edge.mjs`, then `deno run -A --unstable-sloppy-imports apps/api/test-edge/smoke.ts`.
-- Test runs leave synthetic users and businesses behind. Clean them up with `node scripts/cleanup-test-data.mjs`: a dry run by default, `--apply` to delete.
+3. Create local environment files for the API and web app using the example templates and the test project's URL and publishable/anon key. Set the local API URL to `http://127.0.0.1:8787`.
 
-CI (`.github/workflows/ci.yml`) builds the web app and the Edge Function bundle on every push, and runs the tests that need no database secrets.
+4. Start the API and web development servers:
 
-Docker is optional: without `apps/api/.env.test`, the API tests use a local Supabase started with `npx supabase start`.
+   ```bash
+   npm run dev:api
+   npm run dev:web
+   ```
 
-## Deploying
-Only Nasreen deploys, after a milestone's Green Gate: test project first, then demo. Steps: `docs/implementation/milestone-04b-supabase-edge-api/deploy-guide.md` and `docs/implementation/hosting-cloudflare.md`.
+5. Open [http://localhost:5173](http://localhost:5173).
+
+Keep all real credentials in local environment files. Do not commit `.env` files or paste secret values into issues, logs, or documentation.
+
+## Tests and validation
+
+Run commands from the repository root unless otherwise stated.
+
+- API tests: `npm run test -w @nochase/api`
+- Web tests: `npm run test -w @nochase/web`
+- API typecheck/build: use the scripts defined in `apps/api/package.json`.
+- Web typecheck/build: use the scripts defined in `apps/web/package.json`.
+- Python/reference checks: `npm run checks`
+- Browser tests: `npm run e2e -w @nochase/web` (requires local test-project configuration).
+
+The final audit recorded **165/165 API unit tests** and **156/156 web tests** passing, with API/web typechecks and production builds passing. Those are results from the recorded audit run, not a guarantee that tests will pass in every local environment. Database-backed integration tests were not run in that final audit.
+
+## Deployment and safety
+
+The live demo is hosted at [https://nochase.pages.dev](https://nochase.pages.dev). Deployments and database changes must follow the project's documented review and verification process. Do not run migrations, trigger real message delivery, or perform Xero write operations against the demo without explicit authorization and the required safeguards.
+
+For implementation details, decisions, and operational notes, see the `docs/` directory.
