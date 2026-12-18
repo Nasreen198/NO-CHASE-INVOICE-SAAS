@@ -112,7 +112,7 @@ describe("SendInvoice original PDF upload", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("Original PDF attached");
     expect(status).toHaveTextContent("Vendor-INV-42.pdf");
-    expect(screen.getByRole("button", { name: /view the pdf/i })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: /preview pdf/i })).not.toBeDisabled();
   });
 
   it("shows PDF generation readiness when complete invoice line details exist", () => {
@@ -131,7 +131,7 @@ describe("SendInvoice original PDF upload", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("PDF ready");
     expect(status).toHaveTextContent(/complete invoice line details are available for pdf generation/i);
-    expect(screen.getByRole("button", { name: /view the pdf/i })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: /preview pdf/i })).not.toBeDisabled();
   });
 
   it("shows sending is unavailable when neither original PDF nor complete details exist", () => {
@@ -150,6 +150,105 @@ describe("SendInvoice original PDF upload", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("PDF required");
     expect(status).toHaveTextContent(/sending is unavailable/i);
-    expect(screen.getByRole("button", { name: /view the pdf/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /preview pdf/i })).toBeDisabled();
+  });
+
+  it("shows None (PDF required) in send preview when no valid PDF exists and identifies original vs generated PDF", async () => {
+    apiMocks.api.mockResolvedValueOnce({
+      channel: "whatsapp",
+      to: "+917871114570",
+      subject: null,
+      body: "Hello",
+      attachment: null,
+      pdf_kind: null,
+      content_hash: "0123456789abcdef0123456789abcdef",
+      simulated: false,
+      can_send: false,
+      problem: { code: "invoice_pdf_incomplete", message: "Missing line details" },
+      sent_before: [],
+    });
+
+    render(<SendInvoice invoiceId="inv-8" onSent={vi.fn()} canUploadOriginalPdf />);
+    fireEvent.click(screen.getByRole("button", { name: /on whatsapp/i }));
+    expect(await screen.findByText("None (PDF required)")).toBeInTheDocument();
+    expect(screen.queryByText(/Invoice .*\.pdf/)).toBeNull();
+  });
+
+  it("renders PdfPreviewModal with original/generated badge and ImportedInvoiceEditForm reconciliation", async () => {
+    const { PdfPreviewModal } = await import("./PdfPreviewModal");
+    const { ImportedInvoiceEditForm } = await import("./ImportedInvoiceEditForm");
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:http://localhost/pdf-1");
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    apiMocks.apiFile.mockResolvedValueOnce(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
+    const onClose = vi.fn();
+
+    const modal = render(
+      <PdfPreviewModal invoiceId="inv-9" invoiceNumber="NC-1006" pdfKind="original" pdfFileName="NC-1006.pdf" onClose={onClose} />,
+    );
+    expect(await screen.findByText("Original uploaded PDF")).toBeInTheDocument();
+    expect(screen.getByTitle("PDF preview for invoice NC-1006")).toHaveAttribute("src", "blob:http://localhost/pdf-1");
+    fireEvent.click(screen.getByRole("button", { name: /close pdf preview/i }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    modal.unmount();
+    expect(createUrl).toHaveBeenCalled();
+    expect(revokeUrl).toHaveBeenCalledWith("blob:http://localhost/pdf-1");
+
+    const onSaved = vi.fn();
+    apiMocks.api.mockResolvedValueOnce({ id: "inv-9" });
+    render(
+      <ImportedInvoiceEditForm
+        invoice={{
+          id: "inv-9",
+          customer_id: "c1",
+          customer_name: "Orion",
+          contact_email: "ap@orion.example.com",
+          invoice_number: "NC-1006",
+          currency: "EUR",
+          currency_exponent: 2,
+          total_minor: "980000",
+          balance_minor: "980000",
+          issue_date: "2026-07-15",
+          due_date: "2026-08-14",
+          po_number: null,
+          lifecycle: "open",
+          source: "import",
+          status: { code: "overdue", label: "Overdue", tone: "warn" },
+          reason: "Overdue",
+          next_step: "Send",
+          review_date: null,
+          needs_you_today: false,
+          chase: { allowed: true, reason: "Ready" },
+          paid_minor: "0",
+          credit_minor: "0",
+          reversed_minor: "0",
+          credit_reversed_minor: "0",
+          position: "overdue",
+          days_late: 10,
+          active_holds: [],
+          holds: [],
+          dispute: null,
+          promise: null,
+          contact: null,
+          timeline: [],
+          lines: [],
+        }}
+        onCancel={vi.fn()}
+        onSaved={onSaved}
+      />,
+    );
+
+    const saveBtn = screen.getByRole("button", { name: /save invoice details/i });
+    expect(saveBtn).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/item 1 description/i), { target: { value: "Consulting" } });
+    fireEvent.change(screen.getByLabelText(/unit price/i), { target: { value: "9800.00" } });
+    expect(screen.getByText("Reconciles")).toBeInTheDocument();
+    expect(saveBtn).not.toBeDisabled();
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => expect(apiMocks.api).toHaveBeenCalledWith(
+      "/invoices/inv-9/details",
+      expect.objectContaining({ method: "PUT" }),
+    ));
+    expect(onSaved).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ReadEmails } from "../components/Mailbox";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Calendar, CheckCircle2, Clock, FileText, Mail, MessageSquare, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Calendar, CheckCircle2, Clock, FileText, Mail, MessageSquare, Pencil, ShieldAlert } from "lucide-react";
 import { Button, ErrorNote, Field, fieldClass, Input, Panel, PanelTitle, Pill, useMedia, PageSkeleton } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, pgTime, type InvoiceDetail as Detail, type ReplyAction } from "../lib/api";
@@ -17,6 +17,8 @@ import { phoneText, splitPhone, toE164 } from "../lib/dialCodes";
 import { pushLive } from "../components/XeroPush";
 import { SendToXero } from "../components/XeroInvoicePush";
 import { hasCompleteImportedPdfDetails, SendInvoice } from "../components/SendInvoice";
+import { ImportedInvoiceEditForm } from "../components/ImportedInvoiceEditForm";
+import { PdfPreviewModal } from "../components/PdfPreviewModal";
 import type { Info as BooksInfo } from "../components/Accounting";
 
 const selectClass = fieldClass;
@@ -154,58 +156,92 @@ function CreatedInvoice({ d, mayBeInXero, canWrite, action, open, onCancel, relo
 }
 
 /**
- * Read-only line-items table for imported or synced invoices when line detail is available.
+ * Read-only line-items table for imported or synced invoices, with an action to edit details or preview the PDF.
  */
-function ImportedInvoiceLines({ d }: { d: Detail }) {
+function ImportedInvoiceLines({
+  d,
+  canEdit,
+  pdfReady,
+  onEdit,
+  onPreviewPdf,
+}: {
+  d: Detail;
+  canEdit: boolean;
+  pdfReady: boolean;
+  onEdit: () => void;
+  onPreviewPdf: () => void;
+}) {
   const lines = d.lines ?? [];
-  if (!lines.length) return null;
   const m = (v: string) => formatMoney(v, d.currency, d.currency_exponent);
   const wideLines = useMedia("(min-width: 640px)");
   return (
     <Panel className="p-5">
-      <PanelTitle aside={`${lines.length} item${lines.length === 1 ? "" : "s"}`}>Imported line items</PanelTitle>
-      {!wideLines ? (
-        <ul className="num flex flex-col text-[13px]" aria-label={`Lines of invoice ${d.invoice_number}`}>
-          {lines.map((l) => (
-            <li key={l.position} className="flex items-start justify-between gap-3 border-t border-line py-2.5 first:border-t-0">
-              <span className="min-w-0">
-                <span className="block break-words font-medium text-ink">{l.description}</span>
-                <span className="block text-[11.5px] text-muted">{trimQty(l.quantity)} × {m(l.unit_price_minor)}</span>
-              </span>
-              <span className="shrink-0 font-semibold tabular-nums">{m(l.line_total_minor)}</span>
-            </li>
-          ))}
-        </ul>
+      <PanelTitle aside={lines.length ? `${lines.length} item${lines.length === 1 ? "" : "s"}` : "No line items"}>Imported line items</PanelTitle>
+      {!lines.length ? (
+        <p className="text-[13px] text-muted">
+          No line items or tax breakdown were included when this invoice was imported.{" "}
+          {canEdit ? "Add the line items and tax details to generate an accurate PDF, or attach the original PDF below." : ""}
+        </p>
       ) : (
-        <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Lines of ${d.invoice_number} (scrolls sideways on small screens)`}>
-          <table className="w-full min-w-[480px] text-left text-[13px] tabular-nums">
-            <caption className="sr-only">Lines of invoice {d.invoice_number}</caption>
-            <thead>
-              <tr className="border-b border-line text-[11px] uppercase tracking-wider text-dim">
-                <th scope="col" className="py-2 font-semibold">Description</th>
-                <th scope="col" className="py-2 text-right font-semibold">Qty</th>
-                <th scope="col" className="py-2 text-right font-semibold">Unit price</th>
-                <th scope="col" className="py-2 text-right font-semibold">Amount</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
+        <>
+          {!wideLines ? (
+            <ul className="num flex flex-col text-[13px]" aria-label={`Lines of invoice ${d.invoice_number}`}>
               {lines.map((l) => (
-                <tr key={l.position} className="hover:bg-raised/60">
-                  <td className="py-2.5 pr-3 font-medium text-ink">{l.description}</td>
-                  <td className="py-2.5 text-right text-muted">{trimQty(l.quantity)}</td>
-                  <td className="py-2.5 text-right text-muted">{m(l.unit_price_minor)}</td>
-                  <td className="py-2.5 text-right font-semibold text-ink">{m(l.line_total_minor)}</td>
-                </tr>
+                <li key={l.position} className="flex items-start justify-between gap-3 border-t border-line py-2.5 first:border-t-0">
+                  <span className="min-w-0">
+                    <span className="block break-words font-medium text-ink">{l.description}</span>
+                    <span className="block text-[11.5px] text-muted">{trimQty(l.quantity)} × {m(l.unit_price_minor)}</span>
+                  </span>
+                  <span className="shrink-0 font-semibold tabular-nums">{m(l.line_total_minor)}</span>
+                </li>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </ul>
+          ) : (
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Lines of ${d.invoice_number} (scrolls sideways on small screens)`}>
+              <table className="w-full min-w-[480px] text-left text-[13px] tabular-nums">
+                <caption className="sr-only">Lines of invoice {d.invoice_number}</caption>
+                <thead>
+                  <tr className="border-b border-line text-[11px] uppercase tracking-wider text-dim">
+                    <th scope="col" className="py-2 font-semibold">Description</th>
+                    <th scope="col" className="py-2 text-right font-semibold">Qty</th>
+                    <th scope="col" className="py-2 text-right font-semibold">Unit price</th>
+                    <th scope="col" className="py-2 text-right font-semibold">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {lines.map((l) => (
+                    <tr key={l.position} className="hover:bg-raised/60">
+                      <td className="py-2.5 pr-3 font-medium text-ink">{l.description}</td>
+                      <td className="py-2.5 text-right text-muted">{trimQty(l.quantity)}</td>
+                      <td className="py-2.5 text-right text-muted">{m(l.unit_price_minor)}</td>
+                      <td className="py-2.5 text-right font-semibold text-ink">{m(l.line_total_minor)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <dl className="ml-auto mt-4 grid max-w-xs grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1.5 rounded-xl bg-raised px-4 py-3 text-[13px] tabular-nums">
+            <dt className="text-muted">Subtotal</dt><dd className="text-right font-medium">{d.subtotal_minor ? m(d.subtotal_minor) : "–"}</dd>
+            <dt className="text-muted">Tax {d.tax_rate ? `${trimQty(d.tax_rate)}%` : ""}</dt><dd className="text-right font-medium">{d.tax_minor ? m(d.tax_minor) : "–"}</dd>
+            <dt className="border-t border-line pt-1.5 font-semibold text-ink">Total</dt><dd className="border-t border-line pt-1.5 text-right font-semibold text-ink">{m(d.total_minor)}</dd>
+          </dl>
+        </>
       )}
-      <dl className="ml-auto mt-4 grid max-w-xs grid-cols-[minmax(0,1fr)_auto] gap-x-6 gap-y-1.5 rounded-xl bg-raised px-4 py-3 text-[13px] tabular-nums">
-        <dt className="text-muted">Subtotal</dt><dd className="text-right font-medium">{d.subtotal_minor ? m(d.subtotal_minor) : "–"}</dd>
-        <dt className="text-muted">Tax {d.tax_rate ? `${trimQty(d.tax_rate)}%` : ""}</dt><dd className="text-right font-medium">{d.tax_minor ? m(d.tax_minor) : "–"}</dd>
-        <dt className="border-t border-line pt-1.5 font-semibold text-ink">Total</dt><dd className="border-t border-line pt-1.5 text-right font-semibold text-ink">{m(d.total_minor)}</dd>
-      </dl>
+      {canEdit || pdfReady ? (
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+          {canEdit ? (
+            <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={onEdit}>
+              <Pencil size={13} aria-hidden /> Edit invoice details
+            </Button>
+          ) : null}
+          {pdfReady ? (
+            <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={onPreviewPdf}>
+              <FileText size={13} aria-hidden /> Preview PDF
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </Panel>
   );
 }
@@ -229,6 +265,8 @@ export function InvoiceDetail() {
   const [draftError, setDraftError] = useState<string | null>(null);
   const [replying, setReplying] = useState(false);
   const [replied, setReplied] = useState<ReplyAction[] | null>(null);
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [previewingPdf, setPreviewingPdf] = useState(false);
   async function prepareReminder() {
     if (!d) return;
     setDrafting(true); setDraftError(null);
@@ -280,8 +318,21 @@ export function InvoiceDetail() {
     ? { quickbooks: "QuickBooks", xero: "Xero", zoho_books: "Zoho Books" }[d.external_provider]
     : d.source === "import" ? "CSV import" : "Created in NoChase";
 
+  const hasCompleteDetails = d.source !== "created" && hasCompleteImportedPdfDetails(d);
+  const importedPdfReady = Boolean(d.original_pdf_name) || hasCompleteDetails;
+  const canEditImportedDetails = canWrite && d.source !== "created" && d.lifecycle === "open" && !d.dispute;
+
   return (
     <div className="flex flex-col gap-4">
+      {previewingPdf ? (
+        <PdfPreviewModal
+          invoiceId={d.id}
+          invoiceNumber={d.invoice_number}
+          pdfKind={d.original_pdf_name ? "original" : "generated"}
+          pdfFileName={d.original_pdf_name}
+          onClose={() => setPreviewingPdf(false)}
+        />
+      ) : null}
       <Panel className="p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <Link to="/invoices" className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-muted transition-colors hover:text-ink">
@@ -377,8 +428,20 @@ export function InvoiceDetail() {
           {d.source === "created" ? (
             <CreatedInvoice d={d} mayBeInXero={mayBeInXero} canWrite={canWrite} action={action} open={open} onCancel={() => setAction(null)} reload={load} onNotice={setNotice}
               onDiscarded={() => nav("/invoices")} />
+          ) : editingDetails ? (
+            <ImportedInvoiceEditForm
+              invoice={d}
+              onCancel={() => setEditingDetails(false)}
+              onSaved={() => { setEditingDetails(false); setNotice("Invoice line and tax details saved."); void load(); }}
+            />
           ) : (
-            <ImportedInvoiceLines d={d} />
+            <ImportedInvoiceLines
+              d={d}
+              canEdit={canEditImportedDetails}
+              pdfReady={importedPdfReady}
+              onEdit={() => setEditingDetails(true)}
+              onPreviewPdf={() => setPreviewingPdf(true)}
+            />
           )}
           {canWrite && d.lifecycle !== "draft" && d.lifecycle !== "void" ? (
             <SendInvoice
@@ -386,7 +449,8 @@ export function InvoiceDetail() {
               onSent={() => void load()}
               canUploadOriginalPdf={d.source !== "created"}
               originalPdfName={d.original_pdf_name ?? null}
-              hasCompleteDetails={hasCompleteImportedPdfDetails(d)}
+              hasCompleteDetails={hasCompleteDetails}
+              onPreviewPdf={() => setPreviewingPdf(true)}
             />
           ) : null}
           {d.source === "created" && d.lifecycle !== "draft" ? <SendToXero invoiceId={d.id} number={d.invoice_number} lifecycle={d.lifecycle} linked={Boolean(d.external_provider)} onChanged={() => void load()} onMayBeInXero={setMayBeInXero} /> : null}

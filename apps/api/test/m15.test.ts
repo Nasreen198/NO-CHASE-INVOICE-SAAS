@@ -203,6 +203,8 @@ describe("M15-T02: send an invoice by email, with the PDF", () => {
     const impId = (await owner.query("select id from invoices where business_id = $1 and invoice_number = $2", [biz, `IMP-${tag}`])).rows[0].id;
     const impPrev = await preview(impId);
     expect(impPrev.can_send).toBe(false);
+    expect(impPrev.attachment).toBeNull();
+    expect(impPrev.pdf_kind).toBeNull();
     expect(impPrev.problem.code).toBe("invoice_pdf_incomplete");
     const impBlocked = await send(impId, impPrev.content_hash);
     expect(impBlocked.statusCode).toBe(422);
@@ -332,6 +334,44 @@ describe("M15-T02: send an invoice by email, with the PDF", () => {
     const delCount = await withUser(db, { sub: admin.id, role: "authenticated" }, async (tx) =>
       (await tx.query("delete from public.invoice_lines where business_id = $1 and invoice_id = $2", [biz, invId])).rowCount);
     expect(delCount).toBe(0);
+  });
+
+  it("allows editing details on eligible open imported invoices while preserving total, payments, and RLS", async () => {
+    const num = `EDIT-${tag}`;
+    const h = "invoice_number,customer_name,contact_name,contact_email,currency,total,issue_date,due_date,terms_days,po_number,status";
+    const imp = await call(admin, "POST", "/imports/invoices", { csv: `${h}\n${num},Edit Client ${tag},AP,ap+edit-${tag}@m15.example.com,EUR,9800.00,${today},${today},,,open` });
+    await call(admin, "POST", `/imports/${imp.json().batch_id}/commit`, {});
+    const invId = (await owner.query<{ id: string }>("select id from invoices where business_id = $1 and invoice_number = $2", [biz, num])).rows[0]!.id;
+
+    // Mismatched total rejected without modifying stored invoice
+    const bad = await call(member, "PUT", `/invoices/${invId}/details`, {
+      lines: [{ description: "Setup", quantity: "1", unit_price: "5000.00" }],
+      tax_rate: "0",
+    });
+    expect(bad.statusCode).toBe(400);
+
+    // Valid reconciled edit succeeds and makes generated PDF ready
+    const ok = await call(member, "PUT", `/invoices/${invId}/details`, {
+      lines: [
+        { description: "Platform license", quantity: "1", unit_price: "8000.00" },
+        { description: "Onboarding", quantity: "2", unit_price: "500.00" },
+      ],
+      tax_rate: "0",
+      tax: "800.00",
+    });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json()).toMatchObject({ subtotal_minor: "900000", tax_minor: "80000", total_minor: "980000" });
+
+    const pdf = await call(member, "GET", `/invoices/${invId}/pdf`);
+    expect(pdf.statusCode).toBe(200);
+    expect(pdf.rawPayload.subarray(0, 5).toString()).toBe("%PDF-");
+
+    cfg.allowlist.push(`ap+edit-${tag}@m15.example.com`);
+    await settings({ sending_enabled: true });
+    const prev = await preview(invId, "email");
+    expect(prev.can_send).toBe(true);
+    expect(prev.pdf_kind).toBe("generated");
+    expect(prev.attachment).toBe(`Invoice ${num}.pdf`);
   });
 
   it("V15-01: a send stuck part-way is cleared after 10 minutes by anyone on the team, not only by the person who started it", async () => {

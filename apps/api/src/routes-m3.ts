@@ -112,6 +112,7 @@ async function timeline(tx: Tx, invoiceId: string, businessId: string) {
       case "invoice:invoice_copy_auto_blocked": text = `Automatic invoice-copy send blocked (${a.code})`; break;
       case "invoice:invoice_copy_auto_failed": text = `Automatic invoice-copy send failed`; break;
       case "invoice:invoice_send_delivery_status": text = `WhatsApp delivery status: ${a.delivery_status}`; break;
+      case "invoice:imported_invoice_details_updated": text = "Invoice line and tax details updated"; break;
       case "invoice:synced_in": text = "Added by an accounting sync"; break;
       case "invoice:updated_by_sync": text = "Changed by an accounting sync"; break;
       case "invoice:settled": text = "Marked paid (balance reached zero)"; break;

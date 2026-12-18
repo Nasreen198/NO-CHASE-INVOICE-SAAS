@@ -16,6 +16,7 @@ import { invoicePdf, loadPdfInvoice, pdfFileName } from "./invoice-pdf.js";
 import { hasCompletePdfDetails } from "./invoice-pdf.js";
 import { PDFDocument } from "pdf-lib";
 import { writeAudit } from "./audit.js";
+import { parseAmount, type Exponent } from "./money.js";
 
 type Role = "admin" | "member" | "viewer";
 interface Membership { businessId: string; role: Role }
@@ -96,6 +97,135 @@ export function registerM15(app: FastifyInstance, h: M15Helpers) {
            uploaded_at = now(), uploaded_by = excluded.uploaded_by`, [mm.businessId, id, bytes, name, user.id]);
       await writeAudit(tx, { businessId: mm.businessId, actor: user.id, entity: "invoice", entityId: id, action: "original_invoice_pdf_uploaded", after: { file_name: name, bytes: bytes.length, confirmed_invoice_match: true } });
       return { uploaded: true, file_name: name };
+    });
+  });
+
+  app.put("/invoices/:id/details", { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } }, async (req) => {
+    const body = req.body as Record<string, unknown> | null;
+    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((k) => !["lines", "tax_rate", "tax"].includes(k))) {
+      throw bad("Send lines and optional tax_rate or tax.", "body");
+    }
+    if (!Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 200) {
+      throw bad("Add between 1 and 200 line items.", "lines");
+    }
+    const rawTaxRate = body.tax_rate === undefined || body.tax_rate === null || body.tax_rate === "" ? null : String(body.tax_rate).trim();
+    if (rawTaxRate !== null && !/^(?:100|\d{1,2})(?:\.\d{1,2})?$/.test(rawTaxRate)) {
+      throw bad("Tax rate must be between 0 and 100 with up to 2 decimal places.", "tax_rate");
+    }
+    const taxRateText = rawTaxRate !== null ? Number(rawTaxRate).toFixed(2) : null;
+    const rawTax = body.tax === undefined || body.tax === null || body.tax === "" ? null : String(body.tax).trim();
+
+    return asUser(req, async (tx, user, m) => {
+      const mm = requireRole(m, ["admin", "member"]);
+      const id = idParam(req);
+      const { rows } = await tx.query<{
+        source: string; lifecycle: string; currency: string; currency_exponent: Exponent;
+        total_minor: string; subtotal_minor: string | null; tax_rate: string | null; tax_minor: string | null;
+      }>(
+        `select source::text, lifecycle::text, currency::text, currency_exponent,
+                total_minor::text, subtotal_minor::text, tax_rate::text, tax_minor::text
+           from public.invoices where id = $1 and business_id = $2 for update`,
+        [id, mm.businessId],
+      );
+      const inv = rows[0];
+      if (!inv) await notFoundLogged(tx, "invoice_business", id, mm.businessId, user.id);
+      if (inv!.source === "created") throw new ApiError(409, "not_imported", "Edit details here only for imported or synced invoices.");
+      if (inv!.lifecycle !== "open") throw new ApiError(409, inv!.lifecycle, "Only open imported invoices can have their line details edited.");
+      const { rows: disp } = await tx.query("select 1 from public.disputes where business_id = $1 and invoice_id = $2 and status = 'open' limit 1", [mm.businessId, id]);
+      if (disp.length) throw new ApiError(409, "disputed", "Resolve the open dispute before editing invoice details.");
+
+      const parsedLines = (body.lines as unknown[]).map((entry, idx) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw bad(`Line ${idx + 1} is invalid.`, "lines");
+        const l = entry as Record<string, unknown>;
+        if (Object.keys(l).some((k) => !["description", "quantity", "unit_price"].includes(k))) {
+          throw bad(`Line ${idx + 1} has an unexpected field.`, "lines");
+        }
+        const description = typeof l.description === "string" ? l.description.trim() : "";
+        if (!description || description.length > 500) throw bad(`Line ${idx + 1}: description must be 1 to 500 characters.`, "lines");
+        const qtyText = typeof l.quantity === "string" || typeof l.quantity === "number" ? String(l.quantity).trim() : "";
+        const qMilli = /^(?:0|[1-9]\d{0,5})(?:\.\d{1,3})?$/.test(qtyText) ? Math.round(Number(qtyText) * 1000) : 0;
+        if (!qMilli) throw bad(`Line ${idx + 1}: quantity must be greater than 0 (up to 3 decimals).`, "lines");
+        const priceText = typeof l.unit_price === "string" || typeof l.unit_price === "number" ? String(l.unit_price).trim() : "";
+        const price = parseAmount(priceText, inv!.currency, inv!.currency_exponent);
+        if ("error" in price) throw bad(`Line ${idx + 1}: ${price.error}`, "lines");
+        const lineTotal = (BigInt(qMilli) * price.minor + 500n) / 1000n;
+        return {
+          position: idx + 1,
+          description,
+          quantity: (qMilli / 1000).toFixed(3),
+          unit_price_minor: price.minor,
+          line_total_minor: lineTotal,
+        };
+      });
+
+      const subtotal = parsedLines.reduce((sum, l) => sum + l.line_total_minor, 0n);
+      let taxMinor: bigint;
+      if (rawTax !== null) {
+        const t = parseAmount(rawTax, inv!.currency, inv!.currency_exponent);
+        if ("error" in t) throw bad(t.error, "tax");
+        taxMinor = t.minor;
+      } else if (taxRateText !== null) {
+        taxMinor = (subtotal * BigInt(Math.round(Number(taxRateText) * 100)) + 5000n) / 10000n;
+      } else {
+        taxMinor = 0n;
+      }
+      const existingTotal = BigInt(inv!.total_minor);
+      if (subtotal + taxMinor !== existingTotal) {
+        throw bad("Subtotal plus tax must equal the existing invoice total.", "lines");
+      }
+
+      const { rows: prevLines } = await tx.query<{ position: number; description: string; quantity: string; unit_price_minor: string; line_total_minor: string }>(
+        "select position, description, quantity::text, unit_price_minor::text, line_total_minor::text from public.invoice_lines where invoice_id = $1 and business_id = $2 order by position",
+        [id, mm.businessId],
+      );
+
+      await tx.query("select set_config('nochase.imported_detail_edit', 'on', true)");
+      await tx.query("delete from public.invoice_lines where invoice_id = $1 and business_id = $2", [id, mm.businessId]);
+      await tx.query(
+        `update public.invoices set subtotal_minor = $3, tax_rate = $4, tax_minor = $5, details_edited_manually = true
+          where id = $1 and business_id = $2`,
+        [id, mm.businessId, subtotal.toString(), taxRateText, taxMinor.toString()],
+      );
+      await tx.query(
+        `insert into public.invoice_lines (business_id, invoice_id, position, description, quantity, unit_price_minor, line_total_minor, tax_minor)
+         select $1, $2, x.position, x.description, x.quantity::numeric, x.unit_price, x.total, null
+           from unnest($3::int[], $4::text[], $5::text[], $6::bigint[], $7::bigint[])
+                as x(position, description, quantity, unit_price, total)`,
+        [
+          mm.businessId, id,
+          parsedLines.map((l) => l.position),
+          parsedLines.map((l) => l.description),
+          parsedLines.map((l) => l.quantity),
+          parsedLines.map((l) => l.unit_price_minor.toString()),
+          parsedLines.map((l) => l.line_total_minor.toString()),
+        ],
+      );
+      await tx.query("select set_config('nochase.imported_detail_edit', '', true)");
+
+      await writeAudit(tx, {
+        businessId: mm.businessId,
+        actor: user.id,
+        entity: "invoice",
+        entityId: id,
+        action: "imported_invoice_details_updated",
+        before: { subtotal_minor: inv!.subtotal_minor, tax_rate: inv!.tax_rate, tax_minor: inv!.tax_minor, lines: prevLines },
+        after: { subtotal_minor: subtotal.toString(), tax_rate: taxRateText, tax_minor: taxMinor.toString(), lines: parsedLines.length },
+      });
+
+      return {
+        id,
+        subtotal_minor: subtotal.toString(),
+        tax_rate: taxRateText,
+        tax_minor: taxMinor.toString(),
+        total_minor: inv!.total_minor,
+        lines: parsedLines.map((l) => ({
+          position: l.position,
+          description: l.description,
+          quantity: l.quantity,
+          unit_price_minor: l.unit_price_minor.toString(),
+          line_total_minor: l.line_total_minor.toString(),
+        })),
+      };
     });
   });
 

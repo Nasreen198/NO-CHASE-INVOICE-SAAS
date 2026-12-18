@@ -1,0 +1,108 @@
+import { useEffect, useState } from "react";
+import { Download, ExternalLink, FileText, X } from "lucide-react";
+import { Button, ErrorNote, Pill, SkeletonRows } from "./ui";
+import { apiFile, ApiError } from "../lib/api";
+
+export function PdfPreviewModal({
+  invoiceId,
+  invoiceNumber,
+  pdfKind,
+  pdfFileName,
+  onClose,
+}: {
+  invoiceId: string;
+  invoiceNumber: string;
+  pdfKind: "original" | "generated";
+  pdfFileName?: string | null;
+  onClose: () => void;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    apiFile(`/invoices/${invoiceId}/pdf`)
+      .then((blob) => {
+        objectUrl = URL.createObjectURL(blob);
+        if (active) setUrl(objectUrl);
+        else URL.revokeObjectURL(objectUrl);
+      })
+      .catch((e) => {
+        if (active) setError(e instanceof ApiError ? e.message : "Could not load the PDF preview.");
+      });
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      active = false;
+      window.removeEventListener("keydown", onKey);
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [invoiceId, onClose]);
+
+  const downloadName = pdfFileName || `Invoice ${invoiceNumber.replace(/[^A-Za-z0-9._-]+/g, "-")}.pdf`;
+
+  function download() {
+    if (!url) return;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = downloadName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pdf-preview-title"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="flex h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-[var(--radius-panel)] border border-edge bg-panel text-ink shadow-2xl">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-raised px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <FileText size={16} aria-hidden className="shrink-0 text-accent2" />
+            <h2 id="pdf-preview-title" className="text-[15px] font-semibold tracking-tight">
+              PDF Preview · {invoiceNumber}
+            </h2>
+            <Pill tone="ok">{pdfKind === "original" ? "Original uploaded PDF" : "Generated PDF"}</Pill>
+            {pdfFileName ? <span className="truncate text-[12px] text-muted">{pdfFileName}</span> : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="accent" className="px-3 py-1.5 text-xs" disabled={!url} onClick={download}>
+              <Download size={14} aria-hidden /> Download PDF
+            </Button>
+            {url ? (
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-edge bg-panel px-3 py-1.5 text-xs font-semibold text-ink hover:bg-card"
+              >
+                <ExternalLink size={13} aria-hidden /> Open tab
+              </a>
+            ) : null}
+            <Button variant="ghost" className="px-2.5 py-1.5 text-xs" aria-label="Close PDF preview" onClick={onClose}>
+              <X size={15} aria-hidden /> Close
+            </Button>
+          </div>
+        </div>
+        <div className="flex-1 overflow-auto bg-card p-2 sm:p-4">
+          {error ? (
+            <div className="mx-auto max-w-lg pt-8"><ErrorNote>{error}</ErrorNote></div>
+          ) : !url ? (
+            <div className="mx-auto max-w-lg pt-6"><SkeletonRows rows={5} label="Loading PDF preview…" /></div>
+          ) : (
+            <iframe
+              title={`PDF preview for invoice ${invoiceNumber}`}
+              src={url}
+              className="h-full min-h-[480px] w-full rounded-xl border border-edge bg-white"
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -145,7 +145,9 @@ export async function previewInvoiceSend(tx: Tx, businessId: string, invoiceId: 
   const pdfReady = Boolean(pdf && (pdf.original_pdf || hasCompletePdfDetails(pdf)));
   const p = await problem(tx, businessId, f, channel, msg.to, emailCfg, wa, mode, pdfReady);
   return {
-    channel, to: msg.to, subject: msg.subject, body: msg.body, attachment: pdfFileName(f.number),
+    channel, to: msg.to, subject: msg.subject, body: msg.body,
+    attachment: pdfReady ? (pdf?.original_pdf_name || pdfFileName(f.number)) : null,
+    pdf_kind: !pdfReady ? null : pdf?.original_pdf ? ("original" as const) : ("generated" as const),
     content_hash: hashOf(channel, msg.to, msg.subject, msg.body, f, mode, pdf ? pdfHash(pdf) : "missing"),
     whatsapp_template: mode === "template" || undefined,
     simulated: channel === "whatsapp" && f.sim, can_send: !p, problem: p ? { code: p.code, message: p.message } : null, sent_before: await history(tx, businessId, invoiceId),

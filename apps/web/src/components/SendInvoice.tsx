@@ -6,7 +6,8 @@ import { cn } from "../lib/cn";
 
 type Channel = "email" | "whatsapp";
 interface Preview {
-  channel: Channel; to: string | null; subject: string | null; body: string; attachment: string; content_hash: string; simulated: boolean;
+  channel: Channel; to: string | null; subject: string | null; body: string; attachment: string | null; pdf_kind?: "original" | "generated" | null;
+  content_hash: string; simulated: boolean;
   can_send: boolean; problem: { code: string; message: string } | null;
   sent_before: Array<{ id: string; at: string; channel: Channel; result: string; recipient: string }>;
 }
@@ -46,12 +47,14 @@ export function SendInvoice({
   canUploadOriginalPdf = false,
   originalPdfName = null,
   hasCompleteDetails = false,
+  onPreviewPdf,
 }: {
   invoiceId: string;
   onSent: () => void;
   canUploadOriginalPdf?: boolean;
   originalPdfName?: string | null;
   hasCompleteDetails?: boolean;
+  onPreviewPdf?: () => void;
 }) {
   const [channel, setChannel] = useState<Channel | null>(null);
   const [p, setP] = useState<Preview | null>(null);
@@ -158,14 +161,14 @@ export function SendInvoice({
         <Button variant={channel === "whatsapp" ? "accent" : "ghost"} className="px-3 py-1.5 text-xs" aria-pressed={channel === "whatsapp"} onClick={() => { setDone(null); setChannel("whatsapp"); }}>
           <MessageCircle size={14} aria-hidden /> On WhatsApp
         </Button>
-        <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={!pdfReady} onClick={() => void viewPdf()}><FileText size={14} aria-hidden /> View the PDF</Button>
+        <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={!pdfReady} onClick={() => onPreviewPdf ? onPreviewPdf() : void viewPdf()}><FileText size={14} aria-hidden /> Preview PDF</Button>
         {canUploadOriginalPdf ? <>
           <input ref={uploadRef} type="file" accept="application/pdf,.pdf" className="sr-only" aria-label="Choose original invoice PDF" onChange={(e) => void uploadPdf(e.target.files?.[0])} />
           <label className="flex w-full items-start gap-2 text-[12px] text-muted sm:col-span-2">
             <input type="checkbox" checked={confirmedPdfMatch} onChange={(e) => setConfirmedPdfMatch(e.target.checked)} />
             I checked that this original PDF matches the invoice number, client, and total shown above.
           </label>
-          <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={uploadBusy} onClick={() => uploadRef.current?.click()}>
+          <Button variant="ghost" className="px-3 py-1.5 text-xs" disabled={uploadBusy || !confirmedPdfMatch} onClick={() => uploadRef.current?.click()}>
             <Upload size={14} aria-hidden /> {uploadBusy ? "Attaching PDF…" : "Attach original PDF"}
           </Button>
         </> : null}
@@ -177,7 +180,18 @@ export function SendInvoice({
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             <dt className="text-muted">To</dt><dd className="break-all">{p.to ?? "–"}{p.simulated ? <span className="ml-2 text-[11.5px] text-muted">(the on-screen phone; nothing leaves NoChase)</span> : null}</dd>
             {p.subject ? <><dt className="text-muted">Subject</dt><dd>{p.subject}</dd></> : null}
-            <dt className="text-muted">Attached</dt><dd className="flex items-center gap-1.5"><FileText size={13} aria-hidden className="text-dim" />{p.attachment}</dd>
+            <dt className="text-muted">Attached</dt>
+            <dd className="flex flex-wrap items-center gap-1.5">
+              {p.attachment ? (
+                <>
+                  <FileText size={13} aria-hidden className="text-dim" />
+                  <span>{p.attachment}</span>
+                  {p.pdf_kind ? <Pill tone="ok">{p.pdf_kind === "original" ? "Original PDF" : "Generated PDF"}</Pill> : null}
+                </>
+              ) : (
+                <span className="text-warn">None (PDF required)</span>
+              )}
+            </dd>
           </dl>
           <p className="whitespace-pre-wrap rounded-lg border border-line bg-panel p-3 text-[12.5px] leading-relaxed">{p.body}</p>
           {sentBefore.length ? (

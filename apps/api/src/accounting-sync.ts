@@ -109,6 +109,7 @@ interface Existing {
   id: string; invoice_number: string; external_id: string | null; customer_id: string; currency: string; total_minor: string;
   issue_date: string | null; due_date: string; lifecycle: string; source: string; voided_reason: string | null;
   net_minor: string; sync_net_minor: string; subtotal_minor: string | null; tax_rate: string | null; tax_minor: string | null;
+  details_edited_manually: boolean;
 }
 
 /** Step 3: writes one snapshot of the books. Exported for tests. `org` is the company id in the tool. */
@@ -159,7 +160,7 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
     [businessId, provider, rows.map((r) => r.ext), rows.map((r) => r.number), deleted]);
   const { rows: existing } = await tx.query<Existing>(
     `select i.id, i.invoice_number, i.external_id, i.customer_id, i.currency, i.total_minor::text, i.issue_date::text, i.due_date::text,
-            i.subtotal_minor::text, i.tax_rate::text, i.tax_minor::text,
+            i.subtotal_minor::text, i.tax_rate::text, i.tax_minor::text, i.details_edited_manually,
             i.lifecycle::text, i.source::text, i.voided_reason, (i.total_minor - b.balance_minor)::text as net_minor,
             coalesce((select sum(case when p.kind = 'payment' then p.amount_minor when p.kind = 'reversal' then -p.amount_minor else 0 end)
                         from public.payments p where p.invoice_id = i.id and p.source = 'sync'), 0)::text as sync_net_minor
@@ -320,10 +321,15 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
     cmp("due_date", e.due_date, r.due);
     const existingLines = (storedById.get(e.id) ?? []).map((line) => ({ description: line.description, quantity: Number(line.quantity).toFixed(3), unitPrice: line.unit_price_minor, lineTotal: line.line_total_minor, taxAmount: line.tax_minor }));
     const nextLines = (r.lines ?? []).map((line) => ({ description: line.description, quantity: line.quantity, unitPrice: line.unitPrice.toString(), lineTotal: line.lineTotal.toString(), taxAmount: line.taxAmount?.toString() ?? null }));
-    const detailChanged = e.source !== "created" && (e.subtotal_minor !== (r.subtotal?.toString() ?? null) || e.tax_minor !== (r.taxTotal?.toString() ?? null) ||
-      e.tax_rate !== (r.taxRate ?? null) || JSON.stringify(existingLines) !== JSON.stringify(nextLines));
-    if (detailChanged) { before.invoice_detail = { subtotal_minor: e.subtotal_minor, tax_rate: e.tax_rate, tax_minor: e.tax_minor, lines: existingLines };
-      after.invoice_detail = { subtotal_minor: r.subtotal?.toString() ?? null, tax_rate: r.taxRate ?? null, tax_minor: r.taxTotal?.toString() ?? null, lines: nextLines }; }
+    const hasIncomingDetails = Boolean(r.lines?.length && r.subtotal !== null && r.taxTotal !== null);
+    const detailDiffers = e.source !== "created" && hasIncomingDetails && (e.subtotal_minor !== (r.subtotal?.toString() ?? null) ||
+      e.tax_minor !== (r.taxTotal?.toString() ?? null) || e.tax_rate !== (r.taxRate ?? null) || JSON.stringify(existingLines) !== JSON.stringify(nextLines));
+    if (e.details_edited_manually && detailDiffers) {
+      problems.push({ kind: "invoice", ref: r.number, reason: "Line/tax details were manually corrected in NoChase and differ from the books; manual details were kept for review" });
+    } else if (!e.details_edited_manually && detailDiffers) {
+      before.invoice_detail = { subtotal_minor: e.subtotal_minor, tax_rate: e.tax_rate, tax_minor: e.tax_minor, lines: existingLines };
+      after.invoice_detail = { subtotal_minor: r.subtotal?.toString() ?? null, tax_rate: r.taxRate ?? null, tax_minor: r.taxTotal?.toString() ?? null, lines: nextLines };
+    }
     const lifecycle = r.voided ? "void" : e.lifecycle === "void" || e.lifecycle === "draft" ? "open" : e.lifecycle;
     cmp("status", e.lifecycle, lifecycle);
     if (!Object.keys(after).length && e.external_id === r.ext) continue;
@@ -333,17 +339,18 @@ export async function applySnapshot(tx: Tx, businessId: string, actor: string, p
     await tx.query(
       `update public.invoices i set invoice_number = x.num, customer_id = x.cid,
               total_minor = case when x.total > 0 then x.total else i.total_minor end, issue_date = x.issue, due_date = x.due,
-              subtotal_minor = case when i.source <> 'created' then x.subtotal else i.subtotal_minor end,
-              tax_rate = case when i.source <> 'created' then x.tax_rate else i.tax_rate end,
-              tax_minor = case when i.source <> 'created' then x.tax else i.tax_minor end,
+              subtotal_minor = case when i.source <> 'created' and not i.details_edited_manually and x.has_detail then x.subtotal else i.subtotal_minor end,
+              tax_rate = case when i.source <> 'created' and not i.details_edited_manually and x.has_detail then x.tax_rate else i.tax_rate end,
+              tax_minor = case when i.source <> 'created' and not i.details_edited_manually and x.has_detail then x.tax else i.tax_minor end,
               lifecycle = x.lc::public.invoice_lifecycle, external_provider = $2, external_id = x.ext
-         from unnest($3::uuid[], $4::text[], $5::uuid[], $6::bigint[], $7::date[], $8::date[], $9::text[], $10::text[], $11::bigint[], $12::numeric[], $13::bigint[])
-              as x(id, num, cid, total, issue, due, lc, ext, subtotal, tax_rate, tax)
+         from unnest($3::uuid[], $4::text[], $5::uuid[], $6::bigint[], $7::date[], $8::date[], $9::text[], $10::text[], $11::bigint[], $12::numeric[], $13::bigint[], $14::boolean[])
+              as x(id, num, cid, total, issue, due, lc, ext, subtotal, tax_rate, tax, has_detail)
         where i.id = x.id and i.business_id = $1`,
       [businessId, provider, upd.map((u) => u.e.id), upd.map((u) => u.r.number), upd.map((u) => u.cid), upd.map((u) => u.r.total.toString()),
        upd.map((u) => u.r.issue), upd.map((u) => u.r.due), upd.map((u) => u.lifecycle), upd.map((u) => u.r.ext),
-       upd.map((u) => u.r.subtotal?.toString() ?? null), upd.map((u) => u.r.taxRate), upd.map((u) => u.r.taxTotal?.toString() ?? null)]);
-    const detailChanges = upd.filter((u) => u.e.source !== "created" && u.lifecycle !== "void" && Object.hasOwn(u.after, "invoice_detail"));
+       upd.map((u) => u.r.subtotal?.toString() ?? null), upd.map((u) => u.r.taxRate), upd.map((u) => u.r.taxTotal?.toString() ?? null),
+       upd.map((u) => Boolean(u.r.lines?.length && u.r.subtotal !== null && u.r.taxTotal !== null))]);
+    const detailChanges = upd.filter((u) => u.e.source !== "created" && !u.e.details_edited_manually && u.lifecycle !== "void" && Object.hasOwn(u.after, "invoice_detail"));
     if (detailChanges.length) {
       await tx.query("delete from public.invoice_lines where business_id = $1 and invoice_id = any($2::uuid[])", [businessId, detailChanges.map((u) => u.e.id)]);
       const lineRows = detailChanges.flatMap((u) => (u.r.lines ?? []).map((line, position) => ({ id: u.e.id, position: position + 1, line })));

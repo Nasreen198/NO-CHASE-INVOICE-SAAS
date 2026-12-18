@@ -202,9 +202,89 @@ describe("imported invoice PDF data (unit regression)", () => {
 
     const preview = await previewInvoiceSend(tx, "biz-1", "inv-1", "email", emailCfg, waCfg);
     expect(preview?.can_send).toBe(false);
+    expect(preview?.attachment).toBeNull();
+    expect(preview?.pdf_kind).toBeNull();
     expect(preview?.problem?.code).toBe("invoice_pdf_incomplete");
 
     await expect(prepareInvoiceSend(tx, "biz-1", "actor-1", "inv-1", "email", preview!.content_hash, false, null, emailCfg, waCfg))
       .rejects.toMatchObject({ statusCode: 422, code: "invoice_pdf_incomplete" });
+  });
+
+  it("Xero sync preserves manually corrected details and flags conflicts for review", async () => {
+    const queries: Array<{ sql: string; params: unknown[] | undefined }> = [];
+    const tx = {
+      query: async (sql: string, params?: unknown[]) => {
+        queries.push({ sql, params });
+        if (sql.includes("from public.businesses")) return { rows: [{ today: "2026-12-18" }], rowCount: 1 };
+        if (sql.includes("pg_advisory_xact_lock")) return { rows: [{ id: "inv-manual" }], rowCount: 1 };
+        if (sql.includes("from public.invoices i join public.invoice_balances")) {
+          return {
+            rows: [{
+              id: "inv-manual",
+              invoice_number: "XR-MAN-1",
+              external_id: "org1:xero-man-1",
+              customer_id: "cust-1",
+              currency: "EUR",
+              total_minor: "980000",
+              issue_date: "2026-12-01",
+              due_date: "2026-12-31",
+              subtotal_minor: "800000",
+              tax_rate: "22.50",
+              tax_minor: "180000",
+              details_edited_manually: true,
+              lifecycle: "open",
+              source: "sync",
+              voided_reason: null,
+              net_minor: "0",
+              sync_net_minor: "0",
+            }],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("from public.invoice_lines")) {
+          return {
+            rows: [{ invoice_id: "inv-manual", description: "Manual line", quantity: "1.000", unit_price_minor: "800000", line_total_minor: "800000", tax_minor: null }],
+            rowCount: 1,
+          };
+        }
+        if (sql.includes("select invoice_number from public.invoices")) return { rows: [{ invoice_number: "XR-MAN-1" }], rowCount: 1 };
+        if (sql.includes("from public.customers c")) return { rows: [{ id: "cust-1", name: "Sync Co", external_id: "org1:c1", matched_by: "Sync Co" }], rowCount: 1 };
+        if (sql.includes("from public.contacts")) return { rows: [{ customer_id: "cust-1" }], rowCount: 1 };
+        return { rows: [], rowCount: 1 };
+      },
+    } as unknown as Tx;
+
+    const result = await applySnapshot(tx, "biz-1", "actor-1", "xero", "org1", {
+      truncated: false,
+      lastPaid: {},
+      deletedIds: [],
+      invoices: [{
+        id: "xero-man-1",
+        number: "XR-MAN-1",
+        customerId: "c1",
+        customerName: "Sync Co",
+        email: "ap@sync.example.com",
+        currency: "EUR",
+        total: "9800.00",
+        balance: "9800.00",
+        issueDate: "2026-12-01",
+        dueDate: "2026-12-31",
+        voided: false,
+        subtotal: "9000.00",
+        taxTotal: "800.00",
+        taxRate: "8.89",
+        lines: [{ description: "Books line", quantity: "1", unitPrice: "9000.00", lineTotal: "9000.00", taxAmount: "800.00" }],
+      }],
+    });
+
+    expect(result.problems).toEqual([
+      {
+        kind: "invoice",
+        ref: "XR-MAN-1",
+        reason: "Line/tax details were manually corrected in NoChase and differ from the books; manual details were kept for review",
+      },
+    ]);
+    expect(queries.some((q) => q.sql.includes("delete from public.invoice_lines"))).toBe(false);
+    expect(queries.some((q) => q.sql.includes("insert into public.invoice_lines"))).toBe(false);
   });
 });
