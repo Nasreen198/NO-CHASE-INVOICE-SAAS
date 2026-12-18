@@ -1,7 +1,9 @@
 # Proposal: send invoices from NoChase, a WhatsApp invoice message, and automatic sync
 
-Asked for by Nasreen on 2026-12-17. Not built yet. Each part below says what needs a decision before it is built.
+Asked for by Nasreen on 2026-12-17. The invoice delivery work was built in M15; see its implementation report. The sync proposal below is superseded by the update recorded here.
 (Done on branch `improve/website-speed-and-contact`, same day: faster loading, skeleton loaders, contact number on the invoice page.)
+
+**Sync direction update (2026-12-18, Nasreen):** the hourly/after-change sync proposal below is superseded. Keep one automatic sync every morning before the daily check, including invoices and payments; keep manual Sync now; do not sync hourly or after pushes/other events.
 
 ## 1. Send the invoice to the client from NoChase (email with the PDF attached)
 

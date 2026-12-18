@@ -420,15 +420,6 @@ async function processInvoice(push: PushConfig, db: Db, row0: InvoicePushRow, ac
 }
 
 /** The push job: approved invoices first (a payment may wait for its invoice), then approved payments. */
-/** One light sync of the books in a minute, unless one is already waiting. */
-export async function queueSyncSoon(db: Db, businessId: string) {
-  await db.query(
-    `select pgmq.send('nochase_jobs', jsonb_build_object('name', 'accounting_sync', 'business_id', $1::uuid,
-            'payload', jsonb_build_object('business_id', $1::uuid, 'trigger', 'auto')), 60)
-      where not exists (select 1 from pgmq.q_nochase_jobs q where q.message->>'name' = 'accounting_sync'
-                          and q.message->>'business_id' = $1::text and q.read_ct = 0)`, [businessId]);
-}
-
 export function makePushJob(cfg: ConfigWithPush): JobHandler {
   return async (_payload, ctx) => {
     if (!ctx.businessId) throw new Error("push job without a business");
@@ -439,8 +430,6 @@ export function makePushJob(cfg: ConfigWithPush): JobHandler {
     let sent = 0;
     try { sent += (await runInvoicePushJob(cfg, ctx.db, ctx.businessId)).sent; } catch (e) { failed = e; } // never in the way of payments
     sent += (await runPushJob(cfg, ctx.db, ctx.businessId)).sent;
-    // M15 (D89): something reached the books, so read them back a minute later rather than at the next 15-minute run
-    if (sent > 0) await queueSyncSoon(ctx.db, ctx.businessId);
     if (failed) throw failed;
   };
 }

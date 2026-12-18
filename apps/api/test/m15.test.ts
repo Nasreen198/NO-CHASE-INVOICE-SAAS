@@ -1,5 +1,5 @@
 /**
- * Milestone 15 (D89): send an invoice from NoChase (email with the PDF, the PDF on WhatsApp), and the 15-minute sync.
+ * Milestone 15 (D89): send an invoice from NoChase (email with the PDF, the PDF on WhatsApp), and the morning sync.
  * TEST project only, synthetic data. FakeEmail, FakeWhatsApp and FakeBooks: nothing reaches Resend, Meta, Kapso or Xero.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -309,32 +309,62 @@ describe("M15-T03: the invoice PDF on WhatsApp", () => {
   });
 });
 
-// ============================================================================ the 15-minute sync
-describe("M15-T04: the books every hour", () => {
+// ============================================================================ the daily books sync
+describe("M15-T04: the books every morning", () => {
   beforeAll(async () => {
     await owner.query(`insert into accounting_connections (business_id, provider, connected_account_id, org_name, status, connected_at, org_id)
                        values ($1, 'quickbooks', $2, 'Sandbox Company', 'connected', now(), '9341')`, [biz, `qb_m15_${tag}`]);
   });
 
-  it("the schedule queues one light sync per connected business, not again within 55 minutes (checked in a rolled-back transaction)", async () => {
+  it("the morning schedule queues one sync before the daily check and suppresses duplicates and recent failures", async () => {
     const c = await owner.connect();
     try {
       await c.query("begin");
-      await c.query("select private.enqueue_auto_sync()");
-      const mine = async () => (await c.query(`select count(*)::int n from pgmq.q_nochase_jobs where message->>'name' = 'accounting_sync'
-                                               and message->>'business_id' = $1 and message->'payload'->>'trigger' = 'auto'`, [biz])).rows[0].n;
-      expect(await mine()).toBe(1);
-      await c.query("insert into sync_runs (business_id, provider, org_id, trigger, started_by, status, finished_at) values ($1, 'quickbooks', '9341', 'auto', $2, 'ok', now())", [biz, admin.id]);
-      await c.query("select private.enqueue_auto_sync()");
-      expect(await mine()).toBe(1);
-      expect((await c.query("select count(*)::int n from cron.job where jobname = 'nochase-books-sync' and schedule = '7 * * * *'")).rows[0].n).toBe(1);
+      const queued = async (name: string) => (await c.query(`select msg_id::text from pgmq.q_nochase_jobs
+        where message->>'name' = $1 and message->>'business_id' = $2 order by msg_id`, [name, biz])).rows;
+      await c.query("select private.enqueue_daily_jobs()");
+      const initialSync = await queued("accounting_sync");
+      expect(initialSync).toHaveLength(1);
+      expect((await queued("daily"))).toHaveLength(1);
+      expect(BigInt(initialSync[0].msg_id)).toBeLessThan(BigInt((await queued("daily"))[0].msg_id));
+
+      // Calling the daily enqueue again cannot add another sync while the first is still in the queue.
+      // Mark the message as leased to prove the guard covers an in-flight job too.
+      await c.query("update pgmq.q_nochase_jobs set read_ct = 1, vt = now() + interval '5 minutes' where msg_id = $1", [initialSync[0].msg_id]);
+      await c.query("select private.enqueue_daily_jobs()");
+      expect(await queued("accounting_sync")).toHaveLength(1);
+
+      // A recent latest failure is left to the next morning; the daily reminder job still queues.
+      await c.query("delete from pgmq.q_nochase_jobs where message->>'name' = 'accounting_sync' and message->>'business_id' = $1", [biz]);
+      await c.query(`insert into sync_runs (business_id, provider, org_id, trigger, started_by, status, started_at, finished_at)
+        values ($1, 'quickbooks', '9341', 'daily', $2, 'failed', now() - interval '1 hour', now())`, [biz, admin.id]);
+      await c.query("select private.enqueue_daily_jobs()");
+      expect(await queued("accounting_sync")).toHaveLength(0);
+      expect(await queued("daily")).toHaveLength(3);
+
+      expect((await c.query("select count(*)::int n from cron.job where jobname = 'nochase-books-sync'")).rows[0].n).toBe(0);
+      expect((await c.query("select count(*)::int n from cron.job where jobname = 'nochase-daily' and schedule = '30 1 * * *'")).rows[0].n).toBe(1);
     } finally {
       await c.query("rollback");
       c.release();
     }
   });
 
-  it("a quiet automatic run is recorded as 'auto' and leaves no audit entry; one that changes something does", async () => {
+  it("keeps the retired hourly automatic enqueuer inert", async () => {
+    const c = await owner.connect();
+    try {
+      await c.query("begin");
+      const mine = async () => (await c.query(`select count(*)::int n from pgmq.q_nochase_jobs where message->>'name' = 'accounting_sync'
+                                               and message->>'business_id' = $1 and message->'payload'->>'trigger' = 'auto'`, [biz])).rows[0].n;
+      await c.query("select private.enqueue_auto_sync()");
+      expect(await mine()).toBe(0);
+    } finally {
+      await c.query("rollback");
+      c.release();
+    }
+  });
+
+  it("a legacy queued automatic run is still understood while old queue entries drain", async () => {
     const job = makeAccountingSyncJob({ adapters: { quickbooks: books }, appUrl: null });
     const ctx = { msgId: "1", attempt: 1, businessId: biz, db };
     await job({ business_id: biz, trigger: "auto" }, ctx);
@@ -350,10 +380,10 @@ describe("M15-T04: the books every hour", () => {
     expect(await audits()).toBe(1);
   });
 
-  it("an unreachable service on an automatic run is not retried by the queue (the next run is an hour away)", async () => {
+  it("an unreachable morning sync is recorded once and handled for the daily back-off", async () => {
     books.fail = true;
     const job = makeAccountingSyncJob({ adapters: { quickbooks: books }, appUrl: null });
-    await expect(job({ business_id: biz, trigger: "auto" }, { msgId: "2", attempt: 1, businessId: biz, db })).resolves.toBeUndefined();
+    await expect(job({ business_id: biz }, { msgId: "2", attempt: 1, businessId: biz, db })).resolves.toBeUndefined();
     books.fail = false;
     expect((await owner.query("select status from sync_runs where business_id = $1 order by started_at desc limit 1", [biz])).rows[0].status).toBe("failed");
   });

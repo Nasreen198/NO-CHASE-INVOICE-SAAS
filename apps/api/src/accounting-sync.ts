@@ -467,7 +467,7 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
         `update public.sync_runs set status = $2, finished_at = now(), customers_added = $3, invoices_added = $4, invoices_updated = $5,
                 invoices_voided = $6, payments_recorded = $7, problems = $8 where id = $1`,
         [start.runId, status, counts.customers_added, counts.invoices_added, counts.invoices_updated, counts.invoices_voided, counts.payments_recorded, JSON.stringify(problems)]);
-      // M15: a 15-minute run that found nothing to change leaves no audit entry (96 a day would bury the real ones)
+      // Legacy automatic runs stay quiet in history; the supported automatic run is the existing morning sync.
       const quiet = trigger === "auto" && status === "ok" && Object.values(counts).every((n) => n === 0);
       if (!quiet) await tx.query(`insert into public.audit_events (business_id, actor, entity, entity_id, action, after)
                       values ($1, $2, 'accounting', $3, 'books_synced', $4)`,
@@ -489,7 +489,8 @@ export async function runSync(cfg: AccountingConfig, inTx: InTx, businessId: str
 }
 
 /**
- * The sync job for one business: nightly (D69 #3), every hour (trigger "auto", M15/D89; free-plan limit) and after a push to the books.
+ * The sync job for one business: once each morning before the daily check (D69 #3). Legacy queued "auto" jobs
+ * are still understood while the queue drains, but no hourly or post-push sync is scheduled.
  * The nightly sync job for one business (queued before its daily check, D69 #3). Acts as the business's earliest
  * Admin, like the daily job. Not connected any more, or a sync already running: nothing to do.
  */
@@ -504,8 +505,9 @@ export function makeAccountingSyncJob(cfg: AccountingConfig): JobHandler {
       await runSync(cfg, (fn) => withUser(ctx.db, { sub: actor, role: "authenticated" }, fn), ctx.businessId, actor, trigger);
     } catch (e) {
       if (e instanceof ApiError && ["not_connected", "already_running", "accounting_off", "company_unknown"].includes(e.code)) return;
-      // the run is already recorded as failed with its reason; one retry by the queue is enough
-      if (e instanceof ApiError && e.code === "accounting_unavailable" && (trigger === "auto" || ctx.attempt >= 2)) return; // the next run is an hour away
+      // Provider failures are already recorded in sync_runs. Do not immediately retry them through
+      // the queue; the next automatic attempt is the following morning after the 24-hour back-off.
+      if (e instanceof ApiError && e.code === "accounting_unavailable") return;
       throw e;
     }
   };
