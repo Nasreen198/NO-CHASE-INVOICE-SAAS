@@ -1,6 +1,6 @@
 # Security headers for Cloudflare Pages (decision D41). The API is the Supabase Edge Function (D42), so the browser
-# only talks to the demo project's *.supabase.co host (sign-in and API). _redirects + 404.html serve index.html for
-# app paths while ensuring missing /assets/* files return 404 rather than text/html.
+# only talks to the demo project's *.supabase.co host (sign-in and API). Pages serves index.html for app paths
+# (single-page app, no root 404.html), while assets/404.html ensures missing /assets/* files return HTTP 404.
 # Security review 2026-12 (S-06): connect-src names the demo project only (any other Supabase project could be used to
 # send data out); no websocket (the app uses no realtime); HSTS, Permissions-Policy and COOP added. If the web app is
 # ever built against another Supabase project, add its https://<ref>.supabase.co to connect-src.
