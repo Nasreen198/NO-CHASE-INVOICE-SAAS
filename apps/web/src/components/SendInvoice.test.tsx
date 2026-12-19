@@ -374,4 +374,38 @@ describe("SendInvoice original PDF upload", () => {
     ));
     expect(onSaved).toHaveBeenCalledTimes(1);
   });
+
+  it("renders single Open PDF in browser and Download PDF fallback instead of iframe on Android Chrome", async () => {
+    const { PdfPreviewModal, isAndroidBrowser } = await import("./PdfPreviewModal");
+    expect(isAndroidBrowser("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0", "Windows")).toBe(false);
+    expect(isAndroidBrowser("Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0.0.0", "Linux")).toBe(false);
+    expect(isAndroidBrowser("Mozilla/5.0 (Linux; Android 14; Pixel 7) Chrome/130.0.0.0 Mobile Safari/537.36")).toBe(true);
+    expect(isAndroidBrowser("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36", "Android")).toBe(true);
+
+    const uaSpy = vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
+      "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
+    );
+    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:http://localhost/pdf-android");
+    const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    apiMocks.apiFile.mockResolvedValueOnce(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
+
+    try {
+      const view = render(
+        <PdfPreviewModal invoiceId="inv-11" invoiceNumber="NC-1006" pdfKind="generated" onClose={vi.fn()} />,
+      );
+      expect(await screen.findByText("Open PDF to view on Android")).toBeInTheDocument();
+      expect(screen.queryByTitle("PDF preview for invoice NC-1006")).toBeNull();
+      expect(screen.queryByRole("link", { name: /open tab/i })).toBeNull();
+      const openLinks = screen.getAllByRole("link", { name: /open pdf in browser/i });
+      expect(openLinks).toHaveLength(1);
+      expect(openLinks[0]).toHaveAttribute("href", "blob:http://localhost/pdf-android");
+      expect(openLinks[0]).toHaveAttribute("target", "_blank");
+      expect(screen.getAllByRole("button", { name: /download pdf/i })).toHaveLength(1);
+      expect(createUrl).toHaveBeenCalledTimes(1);
+      view.unmount();
+      expect(revokeUrl).toHaveBeenCalledWith("blob:http://localhost/pdf-android");
+    } finally {
+      uaSpy.mockRestore();
+    }
+  });
 });
