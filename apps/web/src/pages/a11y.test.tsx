@@ -222,23 +222,24 @@ describe("M1-T13 accessibility (axe-core)", () => {
     unmount();
   });
 
-  it("Phase B: onboarding sends the contact number as phone_e164, and only when one is typed", async () => {
+  it("Phase B: onboarding sends the contact number as phone_e164, and the number is required", async () => {
     const { api } = await import("../lib/api");
     const view = render(<Onboarding />);
     const q = within(view.container);
     fireEvent.change(q.getByLabelText("Business name"), { target: { value: "Orbit Digital (test)" } });
     fireEvent.change(q.getByLabelText("Country code"), { target: { value: "IN" } });
-    fireEvent.change(q.getByLabelText("Contact number (optional)"), { target: { value: "98765 43210" } });
+    fireEvent.change(q.getByLabelText("Contact number"), { target: { value: "98765 43210" } });
     fireEvent.click(q.getByRole("button", { name: "Create business" }));
     await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/businesses", expect.objectContaining({ body: expect.objectContaining({ phone_e164: "+919876543210" }) })));
     view.unmount();
     vi.mocked(api).mockClear();
     const empty = render(<Onboarding />);
     const e = within(empty.container);
+    expect(e.getByLabelText("Contact number")).toBeRequired();
     fireEvent.change(e.getByLabelText("Business name"), { target: { value: "Orbit Digital (test)" } });
-    fireEvent.click(e.getByRole("button", { name: "Create business" }));
-    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/businesses", expect.anything()));
-    expect(vi.mocked(api).mock.calls.find(([p]) => p === "/businesses")![1]!.body).not.toHaveProperty("phone_e164");
+    fireEvent.submit(e.getByRole("button", { name: "Create business" }).closest("form")!);
+    expect(await e.findByText(/Add a contact number/)).toBeInTheDocument();
+    expect(vi.mocked(api).mock.calls.find(([p]) => p === "/businesses")).toBeUndefined();
     empty.unmount();
   });
 
