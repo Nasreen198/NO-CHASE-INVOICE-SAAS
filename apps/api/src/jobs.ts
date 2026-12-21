@@ -29,20 +29,23 @@ export const HANDLERS: Record<string, JobHandler> = {
     const actor = rows[0]?.actor;
     // No Admin (shouldn't happen): fail, so it is retried and then recorded in job_failures (shown to NoChase staff).
     if (!actor) throw new Error("daily job: the business has no Admin");
+    // A later batch of a run (queued by the previous batch) carries run_id and after; its trigger stays the run's own.
+    const runId = typeof _payload.run_id === "string" ? _payload.run_id : null;
+    const after = typeof _payload.after === "string" ? _payload.after : null;
+    const cont = runId && after ? { runId, after } : undefined;
     try {
-      // A later batch of a run (queued by the previous batch) carries run_id and after; its trigger stays the run's own.
-      const runId = typeof _payload.run_id === "string" ? _payload.run_id : null;
-      const after = typeof _payload.after === "string" ? _payload.after : null;
       const trigger = _payload.trigger === "manual" ? "manual" : "schedule";
       await withUser(ctx.db, { sub: actor, role: "authenticated" }, async (tx) => {
         // M11: the books first. While this business's accounting sync runs, the check waits (retried later, V11-A6).
         const { rowCount } = await tx.query("select 1 from public.sync_runs where business_id = $1 and status = 'running' and started_at > now() - interval '30 minutes'", [ctx.businessId]);
         if (rowCount) throw new Error("waiting for the accounting sync to finish");
-        return runDaily(tx, ctx.businessId!, actor, trigger, runId && after ? { runId, after } : undefined);
+        return runDaily(tx, ctx.businessId!, actor, trigger, cont);
       });
     } catch (e) {
       // Another run for this business is going right now (e.g. "Run it now"): it does the same work, so this one is done.
-      if (e instanceof ApiError && e.code === "already_running") return;
+      // Not for a later batch: the other run may be past these clients already, and nothing else would finish this run. It stays in
+      // the queue and is tried again after its visibility timeout, when the other batch (seconds long) is over (M13-76).
+      if (!cont && e instanceof ApiError && e.code === "already_running") return;
       throw e;
     }
   },
