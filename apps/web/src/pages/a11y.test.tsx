@@ -150,7 +150,8 @@ vi.mock("../auth/AuthProvider", () => ({
 }));
 const simulator = { simulation: true, phones: [{ contact_id: "ct1", contact_name: "Asha", customer_id: "c1", customer_name: "Nova Studios", phone: "+919000000001", opted_out: false, messages: [
   { id: "m1", direction: "to_client", body: "Reminder: INV-1 is overdue.", options: [{ id: "nc1.pay.r1", title: "I will pay" }, { id: "nc1.more.r1", title: "More options" }], at: "2026-12-16T10:00:00Z" },
-  { id: "m2", direction: "from_client", body: "hello", options: [], at: "2026-12-16T10:01:00Z" }] }] };
+  { id: "m2", direction: "from_client", body: "I will pay", options: [], at: "2026-12-16T10:01:00Z" },
+  { id: "m3", direction: "from_client", body: "hello", options: [], at: "2026-12-16T10:02:00Z" }] }] };
 vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
@@ -396,11 +397,15 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const view = render(inShell(<WhatsAppSimulator />, "/whatsapp-simulator"));
     const q = within(view.container);
     await q.findByText("Nothing here is sent to WhatsApp.");
+    expect(q.getAllByText("In reply to:")).toHaveLength(1); // the tap quotes the reminder it answered; the typed "hello" quotes nothing
     expect(await violations(view.container)).toEqual([]);
-    fireEvent.click(q.getByRole("button", { name: "I will pay" }));
+    fireEvent.click(q.getByRole("button", { name: "Reply options" }));
+    expect(await violations(view.container)).toEqual([]);
+    fireEvent.click(q.getByRole("radio", { name: "I will pay" }));
+    fireEvent.click(q.getByRole("button", { name: "Send reply" }));
     await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/whatsapp/simulator/messages", { method: "POST", body: { contact_id: "ct1", option: "nc1.pay.r1" } }));
     const box = q.getByRole("textbox", { name: "Write as the client" });
-    await vi.waitFor(() => expect((q.getByRole("button", { name: "I will pay" }) as HTMLButtonElement).disabled).toBe(false));
+    await vi.waitFor(() => expect(q.queryByRole("dialog", { name: "Reply options" })).toBeNull());
     fireEvent.change(box, { target: { value: " 20 December " } });
     fireEvent.click(q.getByRole("button", { name: "Send" }));
     await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/whatsapp/simulator/messages", { method: "POST", body: { contact_id: "ct1", text: "20 December" } }));

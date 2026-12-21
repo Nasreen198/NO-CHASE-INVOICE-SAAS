@@ -226,9 +226,10 @@ export function DraftReview() {
     const recipient = d.recipient;
     setBusy(true); setError(null); setNotice(null);
     try {
-      const r = await api<{ status: string; message: string }>(`/reminders/${id}/send`, { method: "POST", body: {} });
+      const r = await api<{ status: string; message: string; simulated?: boolean }>(`/reminders/${id}/send`, { method: "POST", body: {} });
       await load(); refreshAll();
-      if (r.status === "sent") setNotice(sendAcceptedNotice(channel, recipient)); else setError(r.message);
+      // simulation mode: say so (with the link to the on-screen phone), never "awaiting delivery" for a message that can't leave NoChase
+      if (r.status === "sent") setNotice(r.simulated ? r.message : sendAcceptedNotice(channel, recipient)); else setError(r.message);
     } catch (e) {
       if (e instanceof ApiError && e.code === "facts_changed" && (e.details as { new_draft_id?: string } | undefined)?.new_draft_id) {
         nav(`/approvals/${(e.details as { new_draft_id: string }).new_draft_id}`);
