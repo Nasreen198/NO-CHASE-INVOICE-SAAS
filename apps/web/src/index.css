@@ -154,3 +154,10 @@ aside :focus-visible, .nc-bar :focus-visible { outline-color: var(--color-side-g
     radial-gradient(60% 45% at 50% -5%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 70%),
     var(--color-bg);
 }
+
+/* WhatsApp simulator: messages slide in, and the business "types" before it answers */
+@keyframes nc-msg-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+.nc-msg { animation: nc-msg-in .25s ease-out; }
+@keyframes nc-dot { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+.nc-dot { animation: nc-dot 1s infinite ease-in-out; }
+@media (prefers-reduced-motion: reduce) { .nc-msg, .nc-dot { animation: none; } }

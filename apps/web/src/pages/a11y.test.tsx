@@ -397,8 +397,11 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const view = render(inShell(<WhatsAppSimulator />, "/whatsapp-simulator"));
     const q = within(view.container);
     await q.findByText("Nothing here is sent to WhatsApp.");
-    expect(q.getAllByText("In reply to:")).toHaveLength(1); // the tap quotes the reminder it answered; the typed "hello" quotes nothing
     expect(await violations(view.container)).toEqual([]);
+    // the chat plays in order: the business types, the reminder arrives first, then the client's answers
+    expect(await q.findByLabelText("Orbit Digital (test) is typing")).toBeTruthy();
+    await q.findByText("hello", undefined, { timeout: 6000 });
+    expect(q.getAllByText("In reply to:")).toHaveLength(1); // the tap quotes the reminder it answered; the typed "hello" quotes nothing
     fireEvent.click(q.getByRole("button", { name: "Reply options" }));
     expect(await violations(view.container)).toEqual([]);
     fireEvent.click(q.getByRole("radio", { name: "I will pay" }));
@@ -406,6 +409,8 @@ describe("M1-T13 accessibility (axe-core)", () => {
     await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/whatsapp/simulator/messages", { method: "POST", body: { contact_id: "ct1", option: "nc1.pay.r1" } }));
     const box = q.getByRole("textbox", { name: "Write as the client" });
     await vi.waitFor(() => expect(q.queryByRole("dialog", { name: "Reply options" })).toBeNull());
+    expect(q.getByText("sending…")).toBeTruthy(); // the client's tap shows at once, then the business "types"
+    await vi.waitFor(() => expect(q.queryByText("sending…")).toBeNull(), { timeout: 4000 });
     fireEvent.change(box, { target: { value: " 20 December " } });
     fireEvent.click(q.getByRole("button", { name: "Send" }));
     await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/whatsapp/simulator/messages", { method: "POST", body: { contact_id: "ct1", text: "20 December" } }));

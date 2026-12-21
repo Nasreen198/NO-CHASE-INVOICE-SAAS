@@ -39,31 +39,55 @@ export function WhatsAppSimulator() {
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<SimMessage | null>(null); // the message whose "Reply options" list is open
   const [choice, setChoice] = useState("");
+  const [sent, setSent] = useState<string | null>(null); // what the client just sent, shown at once while NoChase answers
+  const [typing, setTyping] = useState(false); // "typing…" before the business's next message appears, as on a phone
   const log = useRef<HTMLOListElement>(null);
+  const [shown, setShown] = useState(0); // the chat plays in order: how many messages of this phone are on screen so far
+  const calm = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
   const load = useCallback(async () => {
     try { setS(await api<SimState>("/whatsapp/simulator")); setError(null); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not load the simulator"); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // live: a reminder sent from another page (or another tab) arrives on the phone without a reload
+  useEffect(() => {
+    if (!s?.simulation) return;
+    const t = setInterval(() => { if (document.visibilityState === "visible" && !busy) void load(); }, 4000);
+    return () => clearInterval(t);
+  }, [s?.simulation, busy, load]);
 
   // the phone that got the latest message comes first, so a reminder just sent is what you see
   const phones = [...(s?.phones ?? [])].sort((a, b) => last(b).localeCompare(last(a)));
   const phone = phones.find((p) => p.contact_id === picked) ?? phones[0] ?? null;
   const count = phone?.messages.length ?? 0;
-  useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [count, phone?.contact_id]);
+  const msgs = phone?.messages.slice(0, shown) ?? [];
+  // play the chat: the business "types" before each of its messages (the reminder first), the client's answers follow
+  useEffect(() => { setShown(calm ? count : 0); }, [phone?.contact_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (shown >= count) { setTyping(false); return; }
+    const next = phone?.messages[shown];
+    const business = next?.direction === "to_client";
+    if (business) setTyping(true);
+    const t = setTimeout(() => { setTyping(false); setShown((n) => n + 1); }, calm ? 0 : business ? 700 : 400);
+    return () => clearTimeout(t);
+  }, [shown, count, phone, calm]);
+  useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [shown, phone?.contact_id, sent, typing]);
 
   async function press(body: { option: string } | { text: string }) {
     if (!phone) return;
     setPicked(phone.contact_id);
     setBusy(true); setError(null);
+    const shown = "text" in body ? body.text : menu?.options.find((o) => o.id === body.option)?.title ?? "";
+    setMenu(null); setChoice(""); setWords(""); setSent(shown);
     try {
+      const before = phone.messages.length;
       await api("/whatsapp/simulator/messages", { method: "POST", body: { contact_id: phone.contact_id, ...body } });
-      setWords(""); setMenu(null); setChoice("");
       refreshAll(); // the replies beside the phone, and the counts in the menu
       await load();
+      setShown(before + 1); // the client's message stays on screen; NoChase's answer then "types" in
     } catch (e) { setError(e instanceof Error ? e.message : "Could not do that"); }
-    finally { setBusy(false); }
+    finally { setSent(null); setBusy(false); }
   }
   const write = (e: FormEvent) => { e.preventDefault(); if (words.trim()) void press({ text: words.trim() }); };
 
@@ -82,7 +106,8 @@ export function WhatsAppSimulator() {
       {!phone ? (
         <Panel>
           <EmptyState icon={<Smartphone size={22} aria-hidden />} title="No client is on WhatsApp yet">
-            Open a client, add a made-up phone number to the contact and record that they agreed to WhatsApp.{" "}
+            To see a reminder arrive here: open a client, press <b>Add phone number</b> (a made-up number), then <b>Record WhatsApp opt-in</b> and
+            set <b>Reminders go by WhatsApp</b>. Then prepare, approve and send their reminder from Follow-up.{" "}
             <Link className="text-accent2 underline" to="/clients">Go to Clients</Link>
           </EmptyState>
         </Panel>
@@ -94,22 +119,36 @@ export function WhatsAppSimulator() {
                 {phones.map((p) => <option key={p.contact_id} value={p.contact_id}>{p.customer_name}{p.contact_name ? ` (${p.contact_name})` : ""}</option>)}
               </select>
             </Field>
+            {count ? (
+              <button type="button" onClick={() => setShown(0)} disabled={shown < count} className="mt-2 text-[12.5px] font-semibold text-accent2 underline disabled:no-underline disabled:opacity-60">
+                {shown < count ? "Playing the chat…" : "Replay the chat"}
+              </button>
+            ) : null}
             <div className="relative mt-3 overflow-hidden rounded-[26px] border-4 border-ink bg-[#efeae2]">
               <div className="flex items-center gap-2.5 bg-[#008069] px-3 py-2.5 text-white">
                 <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/25 text-[15px] font-semibold">{(me?.business?.name ?? "B").slice(0, 1).toUpperCase()}</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13.5px] font-semibold">{me?.business?.name ?? "Your business"}</p>
-                  <p className="truncate text-[11px] text-white/90">Business account · to {phone.phone}</p>
+                  <p className="truncate text-[11px] text-white/90" aria-live="polite">{typing ? "typing…" : `Business account · to ${phone.phone}`}</p>
                 </div>
                 <span className="rounded-full bg-accent px-2 py-0.5 text-[10.5px] font-semibold text-on-accent">Simulation</span>
               </div>
               <ol ref={log} tabIndex={0} aria-label="Messages on the client's phone" aria-live="polite" className="flex h-[440px] flex-col gap-1.5 overflow-y-auto px-2.5 py-3">
-                {count ? null : <li className="m-auto max-w-[240px] rounded-lg bg-white px-3 py-2 text-center text-[12.5px] text-[#54656f]">No messages yet. Approve a WhatsApp reminder for this client and press Send.</li>}
-                {phone.messages.map((m, i) => {
+                {count || sent ? null : (
+                  <li className="m-auto max-w-[270px] rounded-lg bg-white px-3 py-2.5 text-[12.5px] text-[#3b4a54]">
+                    <p className="mb-1 font-semibold text-[#111b21]">No reminder yet</p>
+                    <ol className="list-decimal space-y-0.5 pl-4">
+                      <li>Open <Link className="text-[#00664f] underline" to="/priority">Follow-up</Link> and press <b>Prepare reminder</b> for {phone.customer_name}.</li>
+                      <li>Press <b>Approve this text</b>, then <b>Send now</b>.</li>
+                      <li>Come back: the reminder arrives here, with <b>Reply options</b>.</li>
+                    </ol>
+                  </li>
+                )}
+                {msgs.map((m, i) => {
                   const mine = m.direction === "from_client";
-                  const quote = answered(phone.messages, i);
+                  const quote = answered(msgs, i);
                   return (
-                    <li key={m.id} className={cn("max-w-[85%]", mine ? "self-end" : "self-start")}>
+                    <li key={m.id} className={cn("nc-msg max-w-[85%]", mine ? "self-end" : "self-start")}>
                       <div className={cn("rounded-lg px-2 pb-1 pt-1.5 text-[12.5px] text-[#111b21] shadow-[0_1px_0.5px_rgba(11,20,26,.13)]", mine ? "bg-[#d9fdd3]" : "bg-white")}>
                         <span className="sr-only">{mine ? "The client: " : "Your business: "}</span>
                         {quote ? (
@@ -133,6 +172,21 @@ export function WhatsAppSimulator() {
                     </li>
                   );
                 })}
+                {sent ? (
+                  <li className="nc-msg max-w-[85%] self-end">
+                    <div className="rounded-lg bg-[#d9fdd3] px-2.5 pb-1 pt-1.5 text-[12.5px] text-[#111b21] shadow-[0_1px_0.5px_rgba(11,20,26,.13)]">
+                      <span className="sr-only">The client: </span><p className="whitespace-pre-wrap break-words">{sent}</p>
+                      <p className="mt-0.5 text-right text-[10.5px] text-[#54656f]">sending…</p>
+                    </div>
+                  </li>
+                ) : null}
+                {typing ? (
+                  <li className="nc-msg self-start" aria-label={`${me?.business?.name ?? "The business"} is typing`}>
+                    <div className="flex gap-1 rounded-lg bg-white px-3 py-3 shadow-[0_1px_0.5px_rgba(11,20,26,.13)]">
+                      {[0, 1, 2].map((d) => <span key={d} aria-hidden className="nc-dot h-2 w-2 rounded-full bg-[#8696a0]" style={{ animationDelay: `${d * 0.18}s` }} />)}
+                    </div>
+                  </li>
+                ) : null}
               </ol>
               <form onSubmit={write} className="flex items-center gap-2 bg-[#f0f2f5] p-2">
                 <input aria-label="Write as the client" placeholder="Type a message" maxLength={1000} value={words} disabled={!canPress || !s.simulation}
