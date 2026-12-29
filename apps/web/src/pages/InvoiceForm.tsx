@@ -4,6 +4,7 @@ import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Plus, Tr
 import { Button, ErrorNote, Field, fieldClass, Input, Panel, useMedia, FormSkeleton } from "../components/ui";
 import { useAuth } from "../auth/AuthProvider";
 import { api, ApiError, type InvoiceDetail } from "../lib/api";
+import { useAiInvoiceOn } from "../lib/features";
 import { currencies } from "../lib/locale";
 import { ISO_CURRENCIES } from "../lib/currencies";
 import { formatMoney } from "../lib/money";
@@ -88,6 +89,7 @@ export function InvoiceForm() {
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [tried, setTried] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const aiOn = useAiInvoiceOn(!editing);
 
   useEffect(() => {
     // the business's services (Settings > Services, D72) are suggested for each line; anything else can be typed
@@ -393,7 +395,7 @@ export function InvoiceForm() {
         <Link to={back} className="inline-flex items-center gap-1.5 text-[12px] text-muted hover:text-ink"><ArrowLeft size={14} /> {editing ? "Back to the invoice" : "Invoices"}</Link>
         <span className="text-[11.5px] text-dim">{editing && number ? <b className="font-semibold text-ink">Draft {number} · </b> : null}<span className="text-due" aria-hidden>*</span> required · saved as a draft until you issue it</span>
       </div>
-      {!editing ? <AiInvoiceDraft onApply={applyAi} onJump={(k) => { const f = aiFieldId(k); if (f) goTo(f); }} /> : null}
+      {aiOn ? <AiInvoiceDraft onApply={applyAi} onJump={(k) => { const f = aiFieldId(k); if (f) goTo(f); }} /> : null}
       <Panel>
         <div className="flex flex-col gap-6">
           <Section title="1. Client" hint="Who pays this invoice.">

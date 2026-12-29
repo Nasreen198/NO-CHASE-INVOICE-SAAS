@@ -25,6 +25,8 @@ export interface AiRouteHelpers {
   asUser: <T>(req: FastifyRequest, fn: (tx: Tx, user: { id: string }, m: Membership | null) => Promise<T>) => Promise<T>;
   requireRole: (m: Membership | null, roles: Role[]) => Membership;
   ai: AiConfig;
+  /** The FlagCore flag "ai-invoice" for this user (app.ts); always on without FlagCore. */
+  aiInvoiceOn: (userId: string) => Promise<boolean>;
 }
 
 export interface DraftLine { description: string; quantity: string | null; unit_price: string | null }
@@ -179,7 +181,7 @@ export function checkInvoiceDraft(raw: string, ctx: { original: string; redacted
 }
 
 export function registerAi(app: FastifyInstance, h: AiRouteHelpers) {
-  const { asUser, requireRole, ai } = h;
+  const { asUser, requireRole, ai, aiInvoiceOn } = h;
   const AI_WRITE = { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } };
   const bad = (message: string, field?: string) => new ApiError(400, "validation_failed", message, field ? { field } : undefined);
 
@@ -200,8 +202,10 @@ export function registerAi(app: FastifyInstance, h: AiRouteHelpers) {
 
   // ---- an email or a description -> suggested invoice fields (Admin, Accounts team). Nothing is saved. ----
   app.post("/ai/invoice-draft", AI_WRITE, async (req) => {
-    const input = await asUser(req, async (tx, _user, m) => {
+    const input = await asUser(req, async (tx, user, m) => {
       const mm = requireRole(m, ["admin", "member"]);
+      // the form hides the box too, but only this check protects the feature
+      if (!(await aiInvoiceOn(user.id))) throw new ApiError(403, "feature_off", "Create with AI is switched off right now. Fill in the invoice yourself; everything else works as usual.");
       if (!ai.provider) return null;
       const b = (req.body ?? {}) as Record<string, unknown>;
       if (typeof b !== "object" || Array.isArray(b)) throw bad("The request body must be a JSON object.");

@@ -50,7 +50,7 @@ export function AiInvoiceDraft({ onApply, onJump }: { onApply: (a: DraftAnswer) 
 
   const n = text.trim().length;
   return (
-    <section aria-labelledby="ai-fill-title" className={cn("rounded-[var(--radius-panel)] border bg-panel px-4 py-3 transition-colors", open ? "border-accent/60" : "border-dashed border-edge hover:border-accent/60")}>
+    <section data-flag="ai-invoice" aria-labelledby="ai-fill-title" className={cn("rounded-[var(--radius-panel)] border bg-panel px-4 py-3 transition-colors", open ? "border-accent/60" : "border-dashed border-edge hover:border-accent/60")}>
       <button type="button" aria-expanded={open} aria-controls="ai-fill-body" onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 text-left">
         <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-need text-accent2"><Sparkles size={15} /></span>
         <span className="min-w-0">
