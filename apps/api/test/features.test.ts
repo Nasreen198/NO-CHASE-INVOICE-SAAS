@@ -67,6 +67,14 @@ describe("the flag ai-invoice", () => {
     expect((await draft("user-2")).statusCode).toBe(403);
   });
 
+  it("tells the web app who is in a running test, and nobody else gets the header", async () => {
+    const testHeaders = vi.fn(async (user: string): Promise<Record<string, string>> => user === "user-1" ? { "flagcore-test": "pass" } : {});
+    await start({ isEnabled: async () => true, testHeaders });
+    const [first, second] = [await features("user-1"), await features("user-2")];
+    expect([first.headers["flagcore-test"], second.headers["flagcore-test"], first.json()]).toEqual(["pass", undefined, { ai_invoice: true }]);
+    expect(testHeaders.mock.calls).toEqual([["user-1", ["ai-invoice"]], ["user-2", ["ai-invoice"]]]);
+  });
+
   it("asks for sign-in", async () => {
     await start({ isEnabled: async () => true });
     expect((await app.inject({ url: "/features" })).statusCode).toBe(401);
@@ -78,6 +86,6 @@ describe("the flag ai-invoice", () => {
     expect(readdirSync(src).filter(loads)).toEqual(["server.ts"]);
     const edge = readFileSync(resolve(src, "../../../supabase/functions/api/index.ts"), "utf8");
     expect(edge).toContain('from "./_app/flagcore-sdk/index.js"');
-    expect(edge).toMatch(/sdkKey && baseUrl \? createFlagCoreClient\(\{ sdkKey, baseUrl \}\) : undefined/);
+    expect(edge).toMatch(/sdkKey && baseUrl \? createFlagCoreClient\(\{ sdkKey, baseUrl, shareUserIds: true \}\) : undefined/);
   });
 });

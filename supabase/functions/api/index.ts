@@ -35,9 +35,9 @@ const db = createPool(env("DATABASE_URL"), 2, 25_000);
 const clientIpHeader = (env("CLIENT_IP_HEADER") || "cf-connecting-ip").toLowerCase();
 
 // FlagCore (feature flags): off without both settings. The SDK asks nothing until the first check, so the job tick,
-// which wakes a worker every minute, never calls FlagCore.
+// which wakes a worker every minute, never calls FlagCore. Users are shown there by their random Supabase ID only.
 const [sdkKey, baseUrl] = [env("FLAGCORE_SDK_KEY"), env("FLAGCORE_BASE_URL")];
-const flags = sdkKey && baseUrl ? createFlagCoreClient({ sdkKey, baseUrl }) : undefined;
+const flags = sdkKey && baseUrl ? createFlagCoreClient({ sdkKey, baseUrl, shareUserIds: true }) : undefined;
 
 const app = await buildApp({
   db,

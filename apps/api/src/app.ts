@@ -76,7 +76,11 @@ export interface AppDeps {
   /** M11 (D69): the accounting tool through Composio (read only); off without its settings. */
   accounting?: ConfigWithPush;
   /** FlagCore: is a feature on for this user? Set by server.ts and the Edge Function; without it every feature is on, as before. */
-  flags?: { isEnabled: (flagKey: string, userId: string, fallback: boolean) => Promise<boolean> };
+  flags?: {
+    isEnabled: (flagKey: string, userId: string, fallback: boolean) => Promise<boolean>;
+    /** Tells the web app that this user is in a running test (FlagCore's Evaluation Lab). Empty for everyone else. */
+    testHeaders?: (userId: string, flagKeys: string[]) => Promise<Record<string, string>>;
+  };
   /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
   stripPrefix?: RegExp;
 }
@@ -308,7 +312,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // ---- which features are on for me (FlagCore). No database: the invoice form asks every few seconds ----
   const aiInvoiceOn = async (userId: string) => deps.flags ? deps.flags.isEnabled("ai-invoice", userId, false) : true;
-  app.get("/features", async (req) => ({ ai_invoice: await aiInvoiceOn((await deps.verify(req)).id) }));
+  app.get("/features", async (req, reply) => {
+    const { id } = await deps.verify(req);
+    const ai_invoice = await aiInvoiceOn(id);
+    reply.headers(await deps.flags?.testHeaders?.(id, ["ai-invoice"]) ?? {});
+    return { ai_invoice };
+  });
 
   // ---- create a business (sign-up step) ----
   app.post(
