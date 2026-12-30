@@ -9,7 +9,7 @@ import { buildApp } from "../src/app.js";
 import { createVerifier } from "../src/auth.js";
 import { createPool, type Db } from "../src/db.js";
 import { FakeEmail } from "../src/email.js";
-import { runJobs } from "../src/jobs.js";
+import { HANDLERS, runJobs } from "../src/jobs.js";
 import { createUser, localStack, ownerPool } from "./local.js";
 
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 180_000 });
@@ -398,5 +398,38 @@ describe("V6-08-R: the daily check works in batches (Edge CPU limit)", () => {
     } finally {
       delete process.env.DAILY_BATCH;
     }
+  });
+
+  it("M13-76: a later batch that meets another check is kept for a retry, not dropped; a new check still steps aside", async () => {
+    await owner.query("update reminders set status = 'cancelled' where business_id = $1 and status in ('draft','blocked')", [biz]);
+    // The unfinished run is made by hand, so nothing is in the shared queue that the TEST project's own worker could take.
+    const runId = (await owner.query("insert into job_runs (business_id, trigger, run_on, started_by) values ($1, 'manual', current_date, $2) returning id", [biz, admin.id])).rows[0].id as string;
+    const later = { business_id: biz, trigger: "manual", run_id: runId, after: "00000000-0000-0000-0000-000000000000" };
+    const run = (payload: J) => HANDLERS.daily!(payload, { msgId: "0", attempt: 1, businessId: biz, db });
+    const runs = async () => (await owner.query("select count(*)::int n from job_runs where business_id = $1", [biz])).rows[0].n as number;
+    const before = await runs();
+    const busy = await owner.connect();
+    try {
+      await busy.query("begin");
+      await busy.query("select pg_advisory_xact_lock(hashtext('nochase_daily:' || $1::text))", [biz]); // another check is going
+      await expect(run(later)).rejects.toMatchObject({ code: "already_running" }); // runJobs then puts it back for a retry
+      await run({ business_id: biz, trigger: "schedule" }); // a new check: the one that is going does the same work
+      expect(await runs()).toBe(before);
+    } finally {
+      await busy.query("rollback");
+      busy.release();
+    }
+    // the retry does the clients that were left, and closes the run; once more changes nothing
+    await run(later);
+    const row = async () => (await owner.query("select finished_at, summary from job_runs where id = $1", [runId])).rows[0];
+    const done = await row();
+    expect(done.finished_at).not.toBeNull();
+    const s = done.summary;
+    expect(s.ready_clients).toBeGreaterThan(0);
+    expect(s.drafted + s.escalated + s.skipped_open + s.skipped_other + s.failed).toBe(s.ready_clients);
+    await run(later);
+    expect(await row()).toEqual(done);
+    expect((await owner.query("select coalesce(max(n), 0)::int m from (select count(*) n from reminders where business_id = $1 and status in ('draft','blocked') group by customer_id) x", [biz])).rows[0].m).toBe(1);
+    expect(fake.sent.length).toBe(0);
   });
 });
