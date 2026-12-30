@@ -4,6 +4,8 @@
 # Security review 2026-12 (S-06): connect-src names the demo project only (any other Supabase project could be used to
 # send data out); no websocket (the app uses no realtime); HSTS, Permissions-Policy and COOP added. If the web app is
 # ever built against another Supabase project, add its https://<ref>.supabase.co to connect-src.
+# FlagCore (feature flags, 2026-12-30): flagcore-app.vercel.app is allowed in script-src and connect-src for the live log
+# of a test. Its script is only loaded for a user whom the owner put into a running test.
 # The Composio, Google, Microsoft, Intuit and Xero sign-ins are full-page navigations, which the CSP does not restrict.
 /*
   X-Frame-Options: DENY
@@ -12,7 +14,7 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
-  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self' https://ikaavqmrfbjlokujauag.supabase.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; frame-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://flagcore-app.vercel.app; connect-src 'self' https://ikaavqmrfbjlokujauag.supabase.co https://flagcore-app.vercel.app; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; frame-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests
 # Built files have a new name whenever they change, so the browser can reuse them for a day, then check in the background.
 # Not "forever": a missing file is answered with index.html here, and that must not be kept for long.
 /assets/*

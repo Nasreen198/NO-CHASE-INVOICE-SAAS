@@ -116,11 +116,11 @@ describe("S-05: CSV exports neutralise every formula start", () => {
 describe("S-06: web security headers (apps/web/public/_headers)", () => {
   const text = readFileSync(resolve(import.meta.dirname, "../../web/public/_headers"), "utf8");
   const header = (name: string) => text.split(/\r?\n/).find((l) => l.trim().toLowerCase().startsWith(`${name.toLowerCase()}:`))?.split(/:(.*)/s)[1]?.trim() ?? "";
-  it("pins connect-src to the demo project, allows no inline script, and denies framing", () => {
+  it("pins connect-src to the demo project and FlagCore, allows no inline script, and denies framing", () => {
     const csp = header("Content-Security-Policy");
     const dir = (d: string) => csp.split(";").map((s) => s.trim()).find((s) => s.startsWith(`${d} `)) ?? "";
-    expect(dir("connect-src")).toBe("connect-src 'self' https://ikaavqmrfbjlokujauag.supabase.co");
-    expect(dir("script-src")).toBe("script-src 'self'");
+    expect(dir("connect-src")).toBe("connect-src 'self' https://ikaavqmrfbjlokujauag.supabase.co https://flagcore-app.vercel.app");
+    expect(dir("script-src")).toBe("script-src 'self' https://flagcore-app.vercel.app");
     expect(dir("frame-ancestors")).toBe("frame-ancestors 'none'");
     expect(dir("object-src")).toBe("object-src 'none'");
     expect(csp).not.toMatch(/\*\.supabase\.co|'unsafe-eval'|wss:/);

@@ -17,7 +17,7 @@ const db = createPool(config.databaseUrl);
 // FlagCore (feature flags): off without both settings. Only here, never in app.ts: the Edge Function loads the SDK
 // from its own copy (scripts/prepare-edge.mjs).
 const { FLAGCORE_SDK_KEY: sdkKey, FLAGCORE_BASE_URL: baseUrl } = process.env;
-const flags = sdkKey && baseUrl ? createFlagCoreClient({ sdkKey, baseUrl }) : undefined;
+const flags = sdkKey && baseUrl ? createFlagCoreClient({ sdkKey, baseUrl, shareUserIds: true }) : undefined;
 let stopping = false;
 let poller: ReturnType<typeof setInterval> | undefined;
 let running: Promise<unknown> | undefined;
