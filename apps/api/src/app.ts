@@ -75,7 +75,7 @@ export interface AppDeps {
   mail?: MailConfig;
   /** M11 (D69): the accounting tool through Composio (read only); off without its settings. */
   accounting?: ConfigWithPush;
-  /** FlagCore: is a feature on for this user? Only server.ts sets it; without it every feature is on, as before. */
+  /** FlagCore: is a feature on for this user? Set by server.ts and the Edge Function; without it every feature is on, as before. */
   flags?: { isEnabled: (flagKey: string, userId: string, fallback: boolean) => Promise<boolean> };
   /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
   stripPrefix?: RegExp;

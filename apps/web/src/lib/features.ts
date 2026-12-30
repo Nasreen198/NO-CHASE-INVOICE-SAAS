@@ -5,8 +5,8 @@ const ASK_MS = 5000;
 
 /**
  * Is "Create with AI" on for me? The API asks FlagCore (GET /features). Asked again every few seconds while the form is
- * open, so the kill switch works without a reload. If a check fails, the last answer stays. An API without this route
- * (the online Edge API) has no flags: the feature is on, and it isn't asked again.
+ * open, so the kill switch works without a reload. If a check fails, the last answer stays. An older API without this
+ * route has no flags: the feature is on, and it isn't asked again.
  */
 export function useAiInvoiceOn(ask: boolean): boolean {
   const [on, setOn] = useState(false); // hidden until the first answer, so a switched-off box never flashes up

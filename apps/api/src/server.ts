@@ -14,8 +14,8 @@ import { withPushFromEnv } from "./accounting-push.js";
 
 const config = loadConfig();
 const db = createPool(config.databaseUrl);
-// FlagCore (feature flags): off without both settings. Only here, never in app.ts: the SDK needs a server that keeps
-// running, and the Edge Function (which doesn't load this file) has none.
+// FlagCore (feature flags): off without both settings. Only here, never in app.ts: the Edge Function loads the SDK
+// from its own copy (scripts/prepare-edge.mjs).
 const { FLAGCORE_SDK_KEY: sdkKey, FLAGCORE_BASE_URL: baseUrl } = process.env;
 const flags = sdkKey && baseUrl ? createFlagCoreClient({ sdkKey, baseUrl }) : undefined;
 let stopping = false;

@@ -72,10 +72,12 @@ describe("the flag ai-invoice", () => {
     expect((await app.inject({ url: "/features" })).statusCode).toBe(401);
   });
 
-  it("only server.ts loads the SDK: the Edge Function can't keep it running", () => {
+  it("only the two entry points load the SDK: server.ts from npm's folder, the Edge Function from its own copy", () => {
     const src = resolve(import.meta.dirname, "../src");
     const loads = (f: string) => /from "flagcore-sdk"/.test(readFileSync(resolve(src, f), "utf8"));
     expect(readdirSync(src).filter(loads)).toEqual(["server.ts"]);
-    expect(readFileSync(resolve(src, "../../../supabase/functions/api/index.ts"), "utf8")).not.toMatch(/from "[^"]*(flagcore-sdk|server\.ts)"/);
+    const edge = readFileSync(resolve(src, "../../../supabase/functions/api/index.ts"), "utf8");
+    expect(edge).toContain('from "./_app/flagcore-sdk/index.js"');
+    expect(edge).toMatch(/sdkKey && baseUrl \? createFlagCoreClient\(\{ sdkKey, baseUrl \}\) : undefined/);
   });
 });
