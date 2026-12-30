@@ -156,7 +156,7 @@ vi.mock("../lib/api", async (orig) => ({
   ...(await orig<typeof import("../lib/api")>()),
   warmUp: vi.fn(async () => true),
   api: vi.fn(async (path: string) => (path === "/whatsapp/simulator" ? simulator : path === "/whatsapp/simulator/messages" ? { ok: true } : path.endsWith("/match") ? { number: "NC-1008", status: "DRAFT", contact_name: "Zed Ltd", same_contact: false, total: "3.28", currency: "USD", date: "2026-12-01", due_date: "2026-12-31" } : path.startsWith("/accounting/push/invoices") ? sales.list : path === "/accounting/push/invoice-settings/options" ? salesOptions : path === "/accounting/push/invoice-settings" ? sales.settings : path === "/accounting/push" ? pushList : path === "/accounting/push/candidates" ? pushCands : path === "/accounting/imported/invoices" ? imported
-    : path === "/accounting/imported/contacts" ? importedContacts : path === "/ai/invoice-draft" ? aiDraft.answer : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : path === "/clients" ? clientsByPath : path === "/invoices" ? { id: "new-1" } : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
+    : path === "/accounting/imported/contacts" ? importedContacts : path === "/ai/invoice-draft" ? aiDraft.answer : path === "/features" ? { ai_invoice: true } : path === "/businesses" ? { id: "b1" } : path === "/services" ? { services: [{ id: "s1", name: "Support" }, { id: "s2", name: "Website design" }] } : path === "/accounting/connection" ? booksConn : path === "/mail/connection" ? mailConn : path === "/mail/new" ? mailNew : path === "/clients" ? clientsByPath : path === "/invoices" ? { id: "new-1" } : /^\/clients\/[^/]+\/emails$/.test(path) ? clientEmails
     : path === "/nav-counts" ? navCounts : path === "/settings" ? settings : path.endsWith("/detail") ? detail : path.startsWith("/payments?") ? paymentsList : path.startsWith("/invoices") ? invoiceList
     : path === "/dashboard/outstanding" ? outstanding : path.startsWith("/dashboard/overview") ? overview : path.startsWith("/dashboard/recent") ? recent : path === "/needs-you-today" ? needsYou : path === "/priority" ? priority
     : path.startsWith("/clients/overview") ? clientsList : path.startsWith("/clients/") ? clientDetail : path === "/dashboard/activity" ? activity : path === "/tasks" ? tasks : path.startsWith("/responses") ? replies : path.startsWith("/audit") ? audit : path === "/team" ? team
@@ -661,7 +661,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const view = shell();
     const q = within(view.container);
     await q.findByLabelText("Item 1: Description");
-    fireEvent.click(q.getByRole("button", { name: /Create with AI/ }));
+    fireEvent.click(await q.findByRole("button", { name: /Create with AI/ }));
     fireEvent.change(q.getByLabelText(/Paste the client's email/), { target: { value: "Invoice Acme Studio for 3 days of design at 1250 USD, PO-7781" } });
     fireEvent.click(q.getByRole("button", { name: /Suggest invoice details/ }));
     await q.findByText(/Suggestions filled in below/);
@@ -691,7 +691,7 @@ describe("M1-T13 accessibility (axe-core)", () => {
     const off = shell();
     const o = within(off.container);
     await o.findByLabelText("Item 1: Description");
-    fireEvent.click(o.getByRole("button", { name: /Create with AI/ }));
+    fireEvent.click(await o.findByRole("button", { name: /Create with AI/ }));
     fireEvent.change(o.getByLabelText(/Paste the client's email/), { target: { value: "three days of design" } });
     fireEvent.click(o.getByRole("button", { name: /Suggest invoice details/ }));
     expect(await o.findByText("AI isn't set up yet.")).toBeTruthy();

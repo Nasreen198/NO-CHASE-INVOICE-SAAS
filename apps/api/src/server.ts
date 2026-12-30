@@ -1,3 +1,4 @@
+import { createFlagCoreClient } from "flagcore-sdk";
 import { buildApp } from "./app.js";
 import { createVerifier } from "./auth.js";
 import { loadConfig } from "./config.js";
@@ -13,6 +14,10 @@ import { withPushFromEnv } from "./accounting-push.js";
 
 const config = loadConfig();
 const db = createPool(config.databaseUrl);
+// FlagCore (feature flags): off without both settings. Only here, never in app.ts: the Edge Function loads the SDK
+// from its own copy (scripts/prepare-edge.mjs).
+const { FLAGCORE_SDK_KEY: sdkKey, FLAGCORE_BASE_URL: baseUrl } = process.env;
+const flags = sdkKey && baseUrl ? createFlagCoreClient({ sdkKey, baseUrl }) : undefined;
 let stopping = false;
 let poller: ReturnType<typeof setInterval> | undefined;
 let running: Promise<unknown> | undefined;
@@ -30,6 +35,7 @@ const app = await buildApp({
   mail: mailConfigFromEnv((k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_GMAIL_AUTH_CONFIG_ID, COMPOSIO_WEBHOOK_SECRET, WEB_APP_URL
   // M12: push to Xero only with ACCOUNTING_PUSH_ENABLED=true and COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID (both unset by default)
   accounting: withPushFromEnv(accountingConfigFromEnv((k) => process.env[k]), (k) => process.env[k]), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)
+  flags,
 });
 
 // D17 guard: the API's own database login must not be able to bypass row-level security.
@@ -71,6 +77,7 @@ const shutdown = async (signal: string) => {
   const force = setTimeout(() => process.exit(1), 15_000);
   force.unref();
   if (poller) clearInterval(poller);
+  flags?.close();
   await running; // let an in-flight job finish before the pool closes (audit V4b-07)
   for (const step of [() => app.close(), () => db.end()]) {
     try {

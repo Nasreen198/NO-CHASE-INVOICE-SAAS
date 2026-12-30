@@ -9,6 +9,7 @@
  *   CORS_ORIGINS     the web app's public address(es), comma-separated
  *   JOBS_SECRET      shared with pg_cron through Vault (nochase_jobs_secret) for POST /jobs/run
  *   CLIENT_IP_HEADER cf-connecting-ip (set by Cloudflare in front of Supabase; callers can't forge it)
+ *   FLAGCORE_SDK_KEY, FLAGCORE_BASE_URL  feature flags (optional; without both, every feature is on, as before)
  * SUPABASE_URL is provided by Supabase.
  */
 import { buildApp } from "./_app/app.ts";
@@ -20,6 +21,8 @@ import { mailConfigFromEnv } from "./_app/mail.ts";
 import { whatsappConfigFromEnv } from "./_app/whatsapp.ts";
 import { accountingConfigFromEnv } from "./_app/accounting.ts";
 import { withPushFromEnv } from "./_app/accounting-push.ts";
+// @ts-types="./_app/flagcore-sdk/index.d.ts"
+import { createFlagCoreClient } from "./_app/flagcore-sdk/index.js";
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 const port = Number(env("PORT") || 8000);
@@ -30,6 +33,11 @@ const db = createPool(env("DATABASE_URL"), 2, 25_000);
 // Rate limits need the caller's real IP. Supabase's edge sets cf-connecting-ip (Cloudflare; callers can't forge it).
 // Without a header every caller would share one bucket (audit V4b-04b), so this is the default.
 const clientIpHeader = (env("CLIENT_IP_HEADER") || "cf-connecting-ip").toLowerCase();
+
+// FlagCore (feature flags): off without both settings. The SDK asks nothing until the first check, so the job tick,
+// which wakes a worker every minute, never calls FlagCore.
+const [sdkKey, baseUrl] = [env("FLAGCORE_SDK_KEY"), env("FLAGCORE_BASE_URL")];
+const flags = sdkKey && baseUrl ? createFlagCoreClient({ sdkKey, baseUrl }) : undefined;
 
 const app = await buildApp({
   db,
@@ -44,6 +52,7 @@ const app = await buildApp({
   mail: mailConfigFromEnv((k) => Deno.env.get(k)), // COMPOSIO_API_KEY, COMPOSIO_GMAIL_AUTH_CONFIG_ID, COMPOSIO_WEBHOOK_SECRET, WEB_APP_URL (email is off without them)
   // M12: push to Xero only with ACCOUNTING_PUSH_ENABLED=true and COMPOSIO_XERO_WRITE_AUTH_CONFIG_ID (both unset by default)
   accounting: withPushFromEnv(accountingConfigFromEnv((k) => Deno.env.get(k)), (k) => Deno.env.get(k)), // COMPOSIO_API_KEY, COMPOSIO_QUICKBOOKS_AUTH_CONFIG_ID, COMPOSIO_XERO_AUTH_CONFIG_ID, WEB_APP_URL (each tool is offered only when its setting is there)
+  flags,
   stripPrefix: /^\/(functions\/v1\/)?api(?=\/|\?|$)/,
 });
 

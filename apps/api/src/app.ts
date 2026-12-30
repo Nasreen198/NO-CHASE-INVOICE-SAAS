@@ -75,6 +75,8 @@ export interface AppDeps {
   mail?: MailConfig;
   /** M11 (D69): the accounting tool through Composio (read only); off without its settings. */
   accounting?: ConfigWithPush;
+  /** FlagCore: is a feature on for this user? Set by server.ts and the Edge Function; without it every feature is on, as before. */
+  flags?: { isEnabled: (flagKey: string, userId: string, fallback: boolean) => Promise<boolean> };
   /** Path prefix to remove before routing, e.g. /functions/v1/api when running as a Supabase Edge Function (D42). */
   stripPrefix?: RegExp;
 }
@@ -304,6 +306,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     }),
   );
 
+  // ---- which features are on for me (FlagCore). No database: the invoice form asks every few seconds ----
+  const aiInvoiceOn = async (userId: string) => deps.flags ? deps.flags.isEnabled("ai-invoice", userId, false) : true;
+  app.get("/features", async (req) => ({ ai_invoice: await aiInvoiceOn((await deps.verify(req)).id) }));
+
   // ---- create a business (sign-up step) ----
   app.post(
     "/businesses",
@@ -439,7 +445,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // ---- Milestone 6: replies, daily job, tasks, audit log, team, dashboard activity, staff health ----
   registerM6(app, { asUser, requireRole });
   registerM7(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } });
-  registerAi(app, { asUser, requireRole, ai: deps.ai ?? { provider: null } }); // AI invoice draft: suggestions only
+  registerAi(app, { asUser, requireRole, ai: deps.ai ?? { provider: null }, aiInvoiceOn }); // AI invoice draft: suggestions only
   registerM9(app, { asUser, requireRole });
   // M15: send an invoice to the client (email with the PDF, or the PDF on WhatsApp). Same gates as reminders.
   registerM15(app, { asUser, requireRole, email: deps.email ?? { provider: null, allowlist: [], dailyLimit: 100 }, whatsapp: deps.whatsapp });
